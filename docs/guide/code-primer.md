@@ -1,0 +1,71 @@
+# Code primer (for lighting designers)
+
+Iridian shows are written in **TypeScript**, JavaScript with type annotations. You only need a small part of the language. This page covers it.
+
+## Files and imports
+
+A project is a folder of `.ts` files. Each file can **export** things for other files to **import**:
+
+```ts
+// rig.ts
+import { fixture } from '@iridian/sdk'
+import { GenericRGB } from '@iridian/fixtures-generic'
+
+export const par1 = fixture(GenericRGB, { id: 'par1', universe: 1, address: 1 })
+```
+
+```ts
+// controls.ts
+import { surface } from '@iridian/sdk'
+import { par1 } from './rig'
+
+const main = surface('Main')
+const level = main.fader('Par 1', { at: [0, 0] })
+par1.dimmer.set(() => level.value)
+```
+
+## Values
+
+```ts
+const universe = 1             // number
+const name = 'Front wash'      // text (string)
+const on = true                // boolean
+const pos = [0, 6, -2]         // array: [x, y, z] in metres
+const opts = { universe: 1, address: 17 }   // object
+```
+
+`const` means the name always refers to the same thing. You'll rarely need `let`.
+
+## Functions
+
+Most of Iridian is "when X happens, do Y" or "this value is computed from that value". Both use **arrow functions**:
+
+```ts
+() => master.value * 0.5            // takes nothing and returns a number
+v => console.log('fader moved', v)  // takes v and does something
+```
+
+So:
+
+```ts
+washes.dimmer.set(() => master.value)       // dimmer is always master's value
+button.onPress(() => strobes.flash(0.2))    // when pressed, flash for 0.2 s
+```
+
+## Loops for many fixtures
+
+```ts
+const pars = [1, 2, 3, 4, 5, 6].map(i =>
+  fixture(GenericRGB, { id: `par${i}`, universe: 1, address: 1 + (i - 1) * 3 })
+)
+```
+
+`.map` turns each number into a fixture. The backtick string `` `par${i}` `` inserts `i`, producing `par1`, `par2`, and so on.
+
+## Types help you
+
+When you type `par1.` the editor lists everything that fixture can do. If you misspell an attribute or pass the wrong kind of value, the editor underlines it *before* you hit save. Iridian refuses to load code with type errors in Show Lock, and warns in Programming mode.
+
+## When something goes wrong
+
+If your code throws an error, Iridian keeps the lights running on the last working version and shows the error with the file and line. Fix it, save, and the change applies.

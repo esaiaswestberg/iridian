@@ -1,0 +1,29 @@
+name: Feature
+description: A single, small piece of functionality
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What this adds and why, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Docs
+      description: Link to the relevant doc section.
+  - type: input
+    id: deps
+    attributes:
+      label: Depends on
+      placeholder: "#12, #34"

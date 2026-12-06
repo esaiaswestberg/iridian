@@ -1,0 +1,52 @@
+# Scripting runtime
+
+## Engine choice
+
+User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0003-v8-deno-core.md)). TypeScript is transpiled with `swc` (type-stripping, no type-check) on load. Type-checking runs separately (see below).
+
+## Environment
+
+- An ES module graph rooted at the manifest `entry`.
+- `@iridian/sdk` is provided by the runtime as a built-in module. The SDK's JS half calls into Rust through deno_core **ops**.
+- Bare specifiers resolve to `node_modules/` (pure-ESM or CJS through a small shim). `@fixtures/*` resolves to `fixtures/`.
+- **No** Node or Deno built-ins (`fs`, `net`, `process`, `fetch`). The sandbox can only reach the outside world through the SDK. (Future: a capability-gated `fetch` for HTTP integrations.)
+- Timers: `setTimeout`/`setInterval` are provided, driven by the engine clock.
+- `console.*` goes to the app's Log panel, with source locations.
+
+## Lifecycle
+
+1. **Load:** transpile and evaluate the module graph. Declarations register into a *pending show graph*.
+2. **Validate:** check for patch overlaps, duplicate ids, surface overlaps and unknown modes.
+3. **Commit:** diff the pending graph against the live graph and send it to the engine atomically at a frame boundary.
+4. **Run:** the engine evaluates. The script thread services callbacks, signal computations, events and timers.
+
+## Hot reload
+
+- A file watcher (debounced, ~100 ms) detects changes in `src/`, `fixtures/` and `iridian.json`.
+- v1 strategy: **re-evaluate the whole module graph in a fresh V8 context**, then diff-commit. A full re-evaluation is simpler and more predictable than module-level HMR. Shows are small enough that this should take well under 200 ms. This is to be confirmed by the M0 spike.
+- **State carry-over by identity:** controls (by surface + label/id), effects (by name), cue stacks (by name plus current cue name), and layers keep their runtime state if a declaration with the same identity exists after reload.
+- On a load error, the old context stays live, and the error and its location are reported.
+
+## Type-checking
+
+A background TypeScript language service (`tsc` running in a separate worker process with bundled `typescript`) checks the project on change and feeds diagnostics to the editor and to Show Lock's Apply gate. The embedded Monaco editor uses the same SDK typings.
+
+## Isolation and the watchdog
+
+- The script thread is separate from the engine thread. The engine never blocks on it.
+- Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback.
+- If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. The isolate is then torn down and rebuilt from the last good code, and the engine keeps outputting the last values meanwhile.
+- The V8 heap limit is configured, and near-OOM triggers the same recovery.
+
+## SDK ↔ engine protocol
+
+The SDK's JS side never touches engine memory. It sends:
+
+- **Graph declarations** (serde-serialised structs) at load and commit.
+- **Value updates** for script-evaluated sources, batched once per frame.
+- **Commands** (`wave.start()`, `song1.go()`, `transport.seek()`).
+
+It receives:
+
+- **Signal updates** (control values, inputs, transport, tempo) delivered before callbacks run each frame.
+- **Events** (button press, MIDI note, `at()` triggers, beats).

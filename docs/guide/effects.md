@@ -1,0 +1,116 @@
+# Effects
+
+Iridian has two playback models that work together:
+
+- **Generators and effects:** functions of time and beat, composed with operators. Covered on this page.
+- **Cue stacks:** classic stored looks with crossfades. See [Cue stacks](cues.md).
+
+Both write into **layers**, which the engine merges every frame.
+
+## Generators
+
+A generator produces a value from `(time, beat, index, count)`:
+
+```ts
+import { sine, square, saw, ramp, triangle, random, noise, steps } from '@iridian/sdk'
+
+sine({ bpm: 120 })                         // 0..1, one cycle per beat
+sine({ beats: 4, from: 0.2, to: 1 })       // one cycle per 4 beats
+square({ bpm: speed, duty: 0.25 })         // bpm can be a signal
+steps(['red', 'white', 'blue'], { beats: 1 })
+noise({ hz: 0.5 })
+```
+
+`from`/`to` can be any attribute value type, including colours (interpolated in OKLCH), degrees and gobo slots (stepped).
+
+Write a custom generator as a plain function:
+
+```ts
+const pulse = gen(({ beat, index, count }) => (beat + index / count) % 1 < 0.1 ? 1 : 0)
+```
+
+## Operators
+
+```ts
+sine({ bpm: 120 })
+  .fan(washes.leftToRight())     // phase-offset across the group's order
+  .offset(0.25)                  // shift phase by 1/4 cycle
+  .scale(0.5, 1)                 // remap output range
+  .reverse()
+  .every(2)                      // apply to every 2nd fixture, others hold
+  .blocks(4)                     // fixtures in blocks of 4 share a phase
+```
+
+Using a generator directly as an attribute source:
+
+```ts
+washes.dimmer.set(sine({ bpm: 120 }).fan(washes.leftToRight()))
+```
+
+## Effects (with a lifecycle)
+
+`effect()` wraps generators so they can be started, stopped, faded and controlled:
+
+```ts
+import { effect } from '@iridian/sdk'
+
+const wave = effect('Wave', {
+  target: washes.leftToRight(),
+  layer: 'fx',
+  attributes: {
+    dimmer: sine({ beats: 2 }).fan(),
+    color: steps(['red', 'blue'], { beats: 4 }),
+  },
+  fadeIn: 1,        // seconds
+  fadeOut: 2,
+  size: 1,          // 0..1 effect amount, can be a signal
+  speed: 1,         // tempo multiplier, can be a signal
+})
+
+wave.start()
+wave.stop()
+wave.toggle()
+fxButton.bind(wave)    // flash/toggle buttons can drive effects directly
+```
+
+## Tempo
+
+There is one global tempo, `tempo`, which is a signal. Generators use it unless they are given their own `bpm`.
+
+```ts
+import { tempo } from '@iridian/sdk'
+
+tempo.source = 'link'          // 'manual' | 'tap' | 'midi-clock' | 'link' | 'audio'
+tempo.bpm = 128                // when manual
+tapButton.onPress(() => tempo.tap())
+tempo.onBeat(b => ...)         // b.beat, b.bar, b.phase
+tempo.onBar(...)
+```
+
+Effects can also use a private tempo signal, e.g. `bpm: speedFader`.
+
+## Layers
+
+Every write to an attribute goes into a layer. Layers are merged from lowest to highest priority.
+
+```ts
+import { layer } from '@iridian/sdk'
+
+layer('base',   { priority: 0 })                     // implicit default
+layer('fx',     { priority: 10, blend: 'ltp' })
+layer('strobe', { priority: 50, blend: 'override' })
+layer('master', { priority: 90, blend: 'multiply', attributes: ['dimmer'] })
+// 'programmer' is built in at priority 100
+```
+
+| Blend | Behaviour |
+|---|---|
+| `htp` | Highest value wins (numeric attributes) |
+| `ltp` | This layer's value replaces lower ones where it is *active* |
+| `override` | Like `ltp`, but also replaces values from higher-priority `htp` merges |
+| `add` | Added to the value below, then clamped |
+| `multiply` | Scales the value below (useful for masters) |
+
+Default blend modes per attribute are **HTP for `dimmer`** and **LTP for everything else**, matching console conventions. A layer only affects attributes it currently writes, so a stopped effect releases its values.
+
+Layers have their own `level` (`0..1`, can be a signal) for fading the whole layer in or out.

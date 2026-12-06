@@ -1,0 +1,42 @@
+# Outputs & devices
+
+Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which writes to that file), with machine-specific details in `.iridian/local.json`.
+
+```json
+"outputs": [
+  { "type": "artnet", "universes": [1, 2, 3, 4], "host": "2.0.0.10", "startUniverse": 0 },
+  { "type": "sacn", "universes": "5-260", "multicast": true, "priority": 100 },
+  { "type": "enttec-pro", "universe": 1, "device": "auto" },
+  { "type": "open-dmx", "universe": 2, "device": "EN123456" },
+  { "type": "dmxking", "universes": [3, 4], "device": "auto" }
+]
+```
+
+| Type | Notes |
+|---|---|
+| `artnet` | Art-Net 4. Unicast to `host` or broadcast. Supports ArtPoll discovery and ArtSync |
+| `sacn` | E1.31. Multicast or unicast, configurable priority and source name, with universe sync |
+| `enttec-pro` | Enttec DMX USB Pro / Pro Mk2 (both ports), with RDM |
+| `open-dmx` | Enttec Open DMX and other FTDI bit-bang adapters (timing is best-effort) |
+| `dmxking` | DMXking ultraDMX family |
+| `udmx` | Anyma uDMX and clones |
+| `eurolite` | Eurolite USB-DMX512 PRO |
+
+One universe can be sent to several outputs, and an output can carry many universes. Iridian internally supports any number of universes. The practical limit depends on the network and the hardware.
+
+## Output control
+
+- **Output enable:** a global toggle, plus one per output. When an output is disabled it stops sending, which is not the same as sending zeros.
+- **Blackout:** sends zeros on all outputs. Mapped to a keyboard shortcut and available from code as `output.blackout()`.
+- **DMX monitor:** a live grid of channel values per universe, showing which fixture owns each channel.
+
+## RDM
+
+On outputs that support it (Enttec Pro, Art-Net RDM, DMXking), Iridian can:
+
+- discover devices on a universe (manufacturer, model, DMX footprint, current address and mode),
+- set the DMX address, personality (mode) and device label,
+- identify a device (flash it),
+- read sensors and status where reported.
+
+The **RDM panel** lists discovered devices next to the patch and flags mismatches (wrong address or mode, unpatched devices). It can generate the `fixture()` code for unpatched devices.

@@ -1,0 +1,39 @@
+# App & UI
+
+## Shell
+
+**Tauri 2** ([ADR-0002](../adr/0002-tauri.md)). The Rust core runs in-process. The UI is a web frontend in the system WebView (WKWebView on macOS).
+
+## Frontend
+
+- Framework: **SolidJS or React**, decided in the M0 spike. Fine-grained reactivity matters, because surfaces can have hundreds of controls updating at 44 Hz.
+- Editor: **Monaco**, loaded with the `@iridian/sdk` typings and the project's own files, so autocomplete matches what VS Code shows.
+- Panels, dockable and saved per project in `.iridian/layout.json`:
+  - Surfaces (tabs)
+  - Editor
+  - 3D view / 2D plan
+  - Timeline
+  - Programmer
+  - Playback (effects and cue stacks)
+  - DMX monitor
+  - Outputs and devices, RDM
+  - Log and errors
+  - Library browser
+
+## IPC
+
+- **Commands** (UI → core): Tauri `invoke`. Examples: set a control value, programmer edits, transport, apply in Show Lock, open a project.
+- **State** (core → UI): an initial snapshot, then diffs at most every 16 ms over a Tauri channel. High-rate binary data (visual frames, DMX monitor) uses dedicated binary channels.
+- The UI never computes show logic. A control the user moves sends a command, and the authoritative value comes back from the core.
+
+## Status bar
+
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs.
+
+## Panic controls
+
+These are always visible and work even if the UI is otherwise busy:
+
+- **Blackout** (toggle)
+- **Release all** (stops effects, releases cue stacks, clears the programmer)
+- **Output enable** (stop sending)

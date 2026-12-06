@@ -1,0 +1,27 @@
+name: Spike
+description: Time-boxed research to de-risk a decision
+labels: ["type:spike"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What do we need to find out?
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Approach
+  - type: input
+    id: timebox
+    attributes:
+      label: Time-box
+      placeholder: "3 days"
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+      value: |
+        - [ ] Findings written up
+        - [ ] ADR in docs/adr/ (if a decision is made)

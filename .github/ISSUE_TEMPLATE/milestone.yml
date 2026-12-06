@@ -1,0 +1,23 @@
+name: Milestone tracking
+description: Tracking issue for a milestone (maintainers)
+labels: ["type:milestone"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+    validations:
+      required: true
+  - type: textarea
+    id: exit
+    attributes:
+      label: Exit criteria
+      value: |
+        - [ ] 
+  - type: textarea
+    id: issues
+    attributes:
+      label: Issues
+      description: Task list of every issue in this milestone.
+      value: |
+        - [ ] #

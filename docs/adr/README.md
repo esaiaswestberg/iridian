@@ -1,0 +1,16 @@
+# Architecture Decision Records
+
+Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](0000-template.md), take the next number, and open a PR. Spike issues end with an ADR.
+
+| ADR | Decision |
+|---|---|
+| [0001](0001-user-code-typescript.md) | User code is written in TypeScript |
+| [0002](0002-tauri.md) | App shell: Tauri with a web UI |
+| [0003](0003-v8-deno-core.md) | Embed V8 via deno_core for user scripts |
+| [0004](0004-rust-core.md) | Core engine in Rust |
+| [0005](0005-surfaces-declared-in-code.md) | Control surfaces are declared in code only |
+| [0006](0006-layered-merge.md) | Layered merge with priorities and blend modes |
+| [0007](0007-gpl-3.md) | License: GPL-3.0 |
+| [0008](0008-coordinate-system.md) | Stage coordinate system |
+| [0009](0009-macos-first.md) | macOS-only for v1 |
+| [0010](0010-show-lock.md) | Programming mode and Show Lock |

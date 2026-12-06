@@ -1,0 +1,111 @@
+# Fixtures
+
+## Declaring a fixture
+
+```ts
+import { fixture } from '@iridian/sdk'
+import { MacAura } from '@iridian/fixtures-martin'
+
+export const wash1 = fixture(MacAura, {
+  id: 'wash1',              // unique, stable id (used in state, UI and logs)
+  name: 'Wash SR 1',        // optional display name
+  universe: 1,
+  address: 1,
+  mode: 'Extended',         // typed: only the modes MacAura defines
+  position: [-3, 6, 0],     // metres [x, y, z]
+  rotation: [0, 0, 180],    // degrees [x, y, z], applied in order Y, X, Z
+  tags: ['wash', 'sr'],
+})
+```
+
+The first argument is a **fixture definition**. It comes from a package, from an imported file in `fixtures/`, or from code you write yourself.
+
+`patch: '1.1'` is accepted as shorthand for `universe: 1, address: 1`.
+
+Patching is validated when the code loads. Overlapping addresses, addresses past 512, and unknown modes are errors, reported with the file and line of the `fixture()` call.
+
+## Attributes
+
+Each fixture exposes the attributes its definition supports, already typed:
+
+| Attribute | Value | Notes |
+|---|---|---|
+| `dimmer` | `0..1` | Intensity |
+| `color` | `Color` | Accepts `'red'`, `'#ff8800'`, `rgb(1, .5, 0)`, `hsv(30, 1, 1)`, `kelvin(3200)` |
+| `pan`, `tilt` | degrees | Relative to the fixture's home, within its physical range |
+| `zoom` | degrees | Beam angle |
+| `focus`, `iris`, `frost` | `0..1` | |
+| `strobe` | Hz or `'open'`/`'closed'` | |
+| `gobo` | slot name or index | |
+| `prism`, `prismRotation` | | |
+| `fog`, `fan` | `0..1` | Hazers and smoke machines |
+| `control` | named actions | Lamp on, reset, etc. |
+
+How an attribute maps to channels depends on the definition. Colour is mapped to the best available method: RGB/RGBW/RGBA mixing, CMY, a colour wheel (nearest slot), or a combination. See [Fixture model](../architecture/fixture-model.md).
+
+## Setting attributes
+
+There are three ways to set an attribute, all of which write into a **layer** (see [Effects](effects.md#layers)):
+
+```ts
+wash1.dimmer.set(0.8)                         // constant
+wash1.dimmer.set(() => master.value)          // reactive: re-evaluated every frame
+wash1.color.set(sine({ bpm: 120, from: 'red', to: 'blue' }))   // generator
+```
+
+Calls at the top level of your code write to the **base** layer. Effects, cue stacks and the programmer use their own layers.
+
+Reading:
+
+```ts
+wash1.dimmer.output   // the final merged value currently being sent
+```
+
+## Raw channels
+
+When no attribute covers what you need:
+
+```ts
+wash1.raw(14).set(255)           // channel 14 of this fixture's mode (1-based)
+wash1.raw('Macro').set(40)       // by channel name from the definition
+```
+
+`universe(1).channel(100).set(128)` writes outside any fixture. Raw writes also go through the layer system.
+
+## Multi-cell fixtures
+
+```ts
+const bar = fixture(LedBar16, { id: 'bar', patch: '2.1', mode: '48ch' })
+bar.cells             // Fixture[]: one per pixel, each with its own color/dimmer
+bar.cells[0].color.set('red')
+```
+
+Cells have positions derived from the definition's physical layout, so spatial effects treat them like individual fixtures.
+
+## Defining your own fixture type
+
+```ts
+import { defineFixture } from '@iridian/sdk'
+
+export const MyPar = defineFixture({
+  name: 'My RGBW Par',
+  manufacturer: 'Generic',
+  shape: 'par',
+  physical: { beamAngle: 25, weight: 2.1 },
+  modes: {
+    '4ch': [
+      { name: 'Red',   attribute: 'color.red' },
+      { name: 'Green', attribute: 'color.green' },
+      { name: 'Blue',  attribute: 'color.blue' },
+      { name: 'White', attribute: 'color.white' },
+    ],
+    '5ch': [
+      { name: 'Dimmer', attribute: 'dimmer' },
+      { name: 'Red',   attribute: 'color.red' },
+      // ...
+    ],
+  },
+})
+```
+
+See [Fixture model](../architecture/fixture-model.md) for the full definition schema.

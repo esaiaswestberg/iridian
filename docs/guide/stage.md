@@ -1,0 +1,49 @@
+# Stage & visualizer
+
+## Coordinate system
+
+- Units: **metres**. Angles: **degrees**.
+- **Origin:** downstage centre, at stage floor height.
+- **+X:** towards the audience's right (stage left).
+- **+Y:** up.
+- **+Z:** towards the audience.
+- **Rotation** `[x, y, z]` is applied in **Y → X → Z** order (yaw, then pitch, then roll). A fixture with rotation `[0, 0, 0]` hangs pointing straight **down** (−Y), front facing +Z. A floor-standing fixture is `[0, 0, 180]`.
+
+This is a right-handed, Y-up system, the same as glTF and three.js.
+
+## Stage geometry in code
+
+```ts
+import { stage, truss, deck, box, screen, model } from '@iridian/sdk/stage'
+
+stage.floor({ width: 12, depth: 8 })
+deck({ position: [0, 0, -2], size: [4, 0.6, 2], name: 'Drum riser' })
+export const frontTruss = truss({ from: [-6, 6, 1], to: [6, 6, 1], profile: 'box-30' })
+const backTruss = truss({ from: [-6, 7, -6], to: [6, 7, -6] })
+screen({ position: [0, 4, -7.5], size: [8, 4.5] })
+model('assets/venue.glb', { position: [0, 0, 0], scale: 1 })   // glTF/GLB or OBJ
+```
+
+Fixtures can be positioned relative to geometry:
+
+```ts
+fixture(MacAura, { id: 'w1', patch: '1.1', on: frontTruss.at(0.25) })   // 25% along the truss, hung below it
+```
+
+## The 3D view
+
+The visualizer renders, from the **actual DMX output** (after merging, so you see what the lights get):
+
+- fixture bodies: generic shapes per fixture type, or the GDTF model when available,
+- beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,
+- hazer output as increased beam visibility,
+- stage geometry and venue models.
+
+Interaction:
+
+- Orbit, pan and zoom the camera. Use the preset views (front, top, side) and saved camera positions.
+- Click or box-select fixtures to send the selection to the **programmer**.
+- Hover a fixture to see its id, patch, and current attribute values.
+- Toggle labels, beams and the address overlay.
+
+There is also a **2D plan view** (top-down, orthographic), which is the same scene rendered from above with simplified symbols, useful for patching and focusing.
