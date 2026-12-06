@@ -1,0 +1,27 @@
+{
+  "name": "spike-webview",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build",
+    "spike": "tauri build --no-bundle && src-tauri/target/release/spike-webview"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "solid-js": "~1.9.20",
+    "three": "~0.187.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "~0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
+    "vite-plugin-solid": "^2.11.17"
+  }
+}

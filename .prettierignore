@@ -1,6 +1,6 @@
 dist/
 target/
-app/src-tauri/gen/
+**/src-tauri/gen/
 pnpm-lock.yaml
 *.md
 .github/ISSUE_TEMPLATE/
