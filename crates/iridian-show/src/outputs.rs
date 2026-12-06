@@ -194,6 +194,28 @@ impl OutputManager {
         output.map_err(|e| e.to_string())
     }
 
+    /// Enables or disables an output until the manifest says otherwise. Nothing happens if it is not
+    /// the one that the caller thinks, according to how it is written in the manifest.
+    pub fn set_enabled(&mut self, index: usize, json: &Value, enabled: bool) {
+        if self.json.get(index) == Some(json)
+            && let Some(running) = self.running.get_mut(index)
+        {
+            running.config = running.config.clone().with_enabled(enabled);
+            if let Ok(output) = &running.output {
+                output.set_enabled(enabled);
+            }
+        }
+    }
+
+    /// Whether any output may send.
+    pub fn all_enabled(&self) -> bool {
+        self.outputs.enabled()
+    }
+
+    pub fn set_all_enabled(&self, enabled: bool) {
+        self.outputs.set_enabled(enabled);
+    }
+
     pub fn info(&self) -> Vec<OutputInfo> {
         let outputs = self
             .running

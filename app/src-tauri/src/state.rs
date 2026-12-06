@@ -2,7 +2,10 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::Duration,
 };
 
@@ -10,7 +13,7 @@ use iridian_show::{Log, LogRecord, Session};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
-use crate::{dmx::Watching, outputs::OutputsView, project::Open, recent::Recent};
+use crate::{dmx::Watching, menu, outputs::OutputsView, project::Open, recent::Recent};
 
 /// How often the UI is told what has changed.
 const INTERVAL: Duration = Duration::from_millis(50);
@@ -19,6 +22,10 @@ pub struct State {
     pub log: Arc<Log>,
     pub open: Mutex<Option<Open>>,
     pub recent: Mutex<Recent>,
+    /// Whether any output may send. Outlives projects, so that opening one does not turn it back on.
+    pub outputs_enabled: AtomicBool,
+    /// The blackout and output enable that the menu shows.
+    menu: Mutex<(bool, bool)>,
     /// The universe that the UI is watching.
     pub watching: Mutex<Option<Watching>>,
     /// To the UI, with what it was told last.
@@ -39,6 +46,9 @@ pub struct Snapshot {
     project: Option<ProjectInfo>,
     recent: Vec<PathBuf>,
     outputs: OutputsView,
+    blackout: bool,
+    /// Whether any may send.
+    outputs_enabled: bool,
     /// Those in use.
     universes: Vec<u32>,
 }
@@ -63,6 +73,8 @@ impl State {
             log: Arc::new(Log::new()),
             open: Mutex::new(None),
             recent: Mutex::new(recent),
+            outputs_enabled: AtomicBool::new(true),
+            menu: Mutex::new((false, true)),
             watching: Mutex::new(None),
             ui: Mutex::new(None),
         }
@@ -76,10 +88,23 @@ impl State {
                 name: session.name().into(),
                 path: session.project().into(),
             }),
+            blackout: session.is_some_and(Session::blackout),
+            outputs_enabled: self.outputs_enabled.load(Relaxed),
             universes: session.map(universes).unwrap_or_default(),
             outputs: session.map(OutputsView::of).unwrap_or_default(),
             recent: self.recent.lock().unwrap().projects().to_vec(),
         }
+    }
+
+    pub fn blackout(&self) -> bool {
+        let open = self.open.lock().unwrap();
+        open.as_ref().is_some_and(|open| open.session.blackout())
+    }
+
+    /// Whether the menu shows something else than the current state.
+    fn menu_is_outdated(&self) -> bool {
+        let current = (self.blackout(), self.outputs_enabled.load(Relaxed));
+        std::mem::replace(&mut *self.menu.lock().unwrap(), current) != current
     }
 
     fn update_ui(&self) {
@@ -107,7 +132,12 @@ fn universes(session: &Session) -> Vec<u32> {
 pub fn start_updates(app: AppHandle) {
     std::thread::spawn(move || {
         loop {
-            app.state::<State>().update_ui();
+            let state = app.state::<State>();
+            state.update_ui();
+            // Scripts can change it too.
+            if state.menu_is_outdated() {
+                menu::update(&app);
+            }
             std::thread::sleep(INTERVAL);
         }
     });

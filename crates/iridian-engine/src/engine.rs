@@ -2,7 +2,10 @@
 
 use std::{
     io,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 
 use arc_swap::ArcSwap;
@@ -13,6 +16,7 @@ use crate::{FrameLoop, FrameRate, LoopStats, Renderer};
 struct Shared {
     show: ArcSwap<ShowGraph>,
     frame: ArcSwap<Frame>,
+    blackout: AtomicBool,
 }
 
 /// Computes frames on a real-time thread, until dropped. Starts with an empty show.
@@ -32,6 +36,7 @@ impl Engine {
         let shared = Arc::new(Shared {
             show: ArcSwap::default(),
             frame: ArcSwap::default(),
+            blackout: AtomicBool::new(false),
         });
         let mut renderer = Renderer::new();
         let frames = FrameLoop::start(rate, {
@@ -39,6 +44,7 @@ impl Engine {
             move |tick| {
                 // Read once, so that a frame never mixes two versions of the show.
                 let show = shared.show.load();
+                renderer.set_blackout(shared.blackout.load(Relaxed));
                 let frame = Arc::new(renderer.render(&show, tick));
                 shared.frame.store(frame.clone());
                 publish(frame);
@@ -65,6 +71,15 @@ impl Engine {
     /// The latest frame.
     pub fn frame(&self) -> Arc<Frame> {
         self.shared.frame.load_full()
+    }
+
+    pub fn blackout(&self) -> bool {
+        self.shared.blackout.load(Relaxed)
+    }
+
+    /// While on, every channel is zero.
+    pub fn set_blackout(&self, on: bool) {
+        self.shared.blackout.store(on, Relaxed);
     }
 
     pub fn set_rate(&self, rate: FrameRate) {

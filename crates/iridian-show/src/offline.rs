@@ -8,7 +8,9 @@ use std::{
     time::Duration,
 };
 
-use iridian_core::{Frame, Problem, ShowGraph, UNIVERSE_SIZE, UniverseFrame, UniverseId};
+use iridian_core::{
+    Frame, Problem, ShowGraph, UNIVERSE_SIZE, UniverseFrame, UniverseId, show::Command,
+};
 use iridian_engine::{Clock, FakeClock, FrameRate, Pacer, Renderer, Tick};
 use iridian_project::Manifest;
 use iridian_script::{LOAD_LIMIT, LogEntry, Script, ScriptOptions, TranspileCache};
@@ -62,6 +64,11 @@ pub fn record(
     let clock = FakeClock::new();
     let mut pacer = Pacer::new(rate, clock.now());
     let mut renderer = Renderer::new();
+    for command in &loaded.declarations.commands {
+        match command {
+            Command::Blackout { on } => renderer.set_blackout(*on),
+        }
+    }
     let mut frames = Vec::new();
     for number in 0.. {
         let (time, _) = pacer.wait(&clock);

@@ -127,6 +127,45 @@ fn a_dimmer_goes_out_over_art_net_and_sacn_and_errors_do_not_stop_it() {
 }
 
 #[test]
+fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
+    let a = Receiver::new();
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path();
+    fs::create_dir(project.join("src")).unwrap();
+    manifest(project, &[output("artnet", a.port(), "")]);
+    save(project, "front.dimmer.set(0.5)");
+    let session = Session::open_with(project, Arc::new(Log::new()), false).unwrap();
+    let level = |value| move |p: &[u8]| artnet(p).is_some_and(|v| v[0] == value);
+    assert_eq!(a.count(|p| artnet(p).is_some()), 0);
+    session.set_outputs_enabled(true);
+    a.expect(level(128));
+
+    session.set_blackout(true);
+    a.expect(level(0));
+    session.set_blackout(false);
+    a.expect(level(128));
+
+    let json = session.outputs()[0].json.clone();
+    session.set_output_enabled(0, &json, false);
+    while a.count(|p| artnet(p).is_some()) > 0 {}
+    session.set_output_enabled(0, &json, true);
+    a.expect(level(128));
+
+    // From code, only once it has loaded.
+    let code = "import { output } from '@iridian/sdk'\noutput.blackout()";
+    save(project, &format!("{code}\nthrow 1"));
+    assert!(a.count(level(128)) >= 30);
+    assert!(!session.blackout());
+    save(project, code);
+    a.expect(level(0));
+    save(
+        project,
+        "import { output } from '@iridian/sdk'\noutput.blackout(false)\nfront.dimmer.set(1)",
+    );
+    a.expect(level(255));
+}
+
+#[test]
 fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
     let (a, s) = (Receiver::new(), Receiver::new());
     let dir = tempfile::tempdir().unwrap();

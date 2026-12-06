@@ -42,8 +42,8 @@ Shows mode (Programming or Show Lock), engine fps and late frames, script load (
 
 ## Panic controls
 
-These are always visible and work even if the UI is otherwise busy:
+These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck:
 
-- **Blackout** (toggle)
+- **Blackout** (toggle, ⌘B)
 - **Release all** (stops effects, releases cue stacks, clears the programmer)
-- **Output enable** (stop sending)
+- **Output enable** (stop sending, ⇧⌘E)
