@@ -6,11 +6,11 @@ use std::{
     time::Duration,
 };
 
-use iridian_show::{Log, LogRecord};
+use iridian_show::{Log, LogRecord, Session};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
-use crate::{outputs::OutputsView, project::Open, recent::Recent};
+use crate::{dmx::Watching, outputs::OutputsView, project::Open, recent::Recent};
 
 /// How often the UI is told what has changed.
 const INTERVAL: Duration = Duration::from_millis(50);
@@ -19,6 +19,8 @@ pub struct State {
     pub log: Arc<Log>,
     pub open: Mutex<Option<Open>>,
     pub recent: Mutex<Recent>,
+    /// The universe that the UI is watching.
+    pub watching: Mutex<Option<Watching>>,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -37,6 +39,8 @@ pub struct Snapshot {
     project: Option<ProjectInfo>,
     recent: Vec<PathBuf>,
     outputs: OutputsView,
+    /// Those in use.
+    universes: Vec<u32>,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -59,6 +63,7 @@ impl State {
             log: Arc::new(Log::new()),
             open: Mutex::new(None),
             recent: Mutex::new(recent),
+            watching: Mutex::new(None),
             ui: Mutex::new(None),
         }
     }
@@ -71,6 +76,7 @@ impl State {
                 name: session.name().into(),
                 path: session.project().into(),
             }),
+            universes: session.map(universes).unwrap_or_default(),
             outputs: session.map(OutputsView::of).unwrap_or_default(),
             recent: self.recent.lock().unwrap().projects().to_vec(),
         }
@@ -90,6 +96,11 @@ impl State {
             let _ = ui.channel.send(Event::Log(records));
         }
     }
+}
+
+fn universes(session: &Session) -> Vec<u32> {
+    let frame = session.frame();
+    frame.universes.iter().map(|u| u.id.get()).collect()
 }
 
 /// Keeps the UI up to date for as long as the app runs.
