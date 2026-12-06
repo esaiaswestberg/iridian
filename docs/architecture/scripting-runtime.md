@@ -23,9 +23,9 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 ## Hot reload
 
 - A file watcher (debounced, ~100 ms) detects changes in `src/`, `fixtures/` and `iridian.json`.
-- v1 strategy: **re-evaluate the whole module graph in a fresh V8 context**, then diff-commit. A full re-evaluation is simpler and more predictable than module-level HMR. Shows are small enough that this should take well under 200 ms. This is to be confirmed by the M0 spike.
+- v1 strategy: **re-evaluate the whole module graph in a fresh V8 isolate on its own thread**, then diff-commit. A full re-evaluation is simpler and more predictable than module-level HMR, and takes about 20 ms for 50 modules. The new thread is needed because isolates sharing a thread cannot be swapped ([ADR-0003](../adr/0003-v8-deno-core.md)).
 - **State carry-over by identity:** controls (by surface + label/id), effects (by name), cue stacks (by name plus current cue name), and layers keep their runtime state if a declaration with the same identity exists after reload.
-- On a load error, the old context stays live, and the error and its location are reported.
+- On a load error, the old isolate stays live, and the error and its location are reported.
 
 ## Type-checking
 
@@ -34,9 +34,9 @@ A background TypeScript language service (`tsc` running in a separate worker pro
 ## Isolation and the watchdog
 
 - The script thread is separate from the engine thread. The engine never blocks on it.
-- Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback.
-- If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. The isolate is then torn down and rebuilt from the last good code, and the engine keeps outputting the last values meanwhile.
-- The V8 heap limit is configured, and near-OOM triggers the same recovery.
+- Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
+- If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. A new isolate is started from the last good code straight away, without waiting for the old one to stop, and the engine keeps outputting the last values meanwhile.
+- The V8 heap limit is configured, and near-OOM triggers the same recovery. The limit is soft: native calls can exceed it, and typed arrays are not counted.
 
 ## SDK ↔ engine protocol
 
