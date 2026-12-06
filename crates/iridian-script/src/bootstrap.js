@@ -6,7 +6,8 @@
   /** The place in the project that called Iridian, as [url, line, column]. */
   const caller = () => {
     const stack = new Error().stack
-    const match = typeof stack === 'string' && /\(?(file:\/\/\/[^\n]*?):(\d+):(\d+)\)?(?:\n|$)/.exec(stack)
+    const match =
+      typeof stack === 'string' && /\(?(file:\/\/\/[^\n]*?):(\d+):(\d+)\)?(?:\n|$)/.exec(stack)
     return match ? [match[1], Number(match[2]), Number(match[3])] : ['', 0, 0]
   }
 
@@ -36,7 +37,8 @@
       const stack = String(value.stack ?? value)
       return stack.replace(/\n\s+at (?:\S+ \()?iridian:[^\n]*/g, '')
     }
-    if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()
+    if (value instanceof Date)
+      return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()
     if (value instanceof RegExp) return String(value)
     if (parents.includes(value)) return '[Circular]'
     const name = value.constructor?.name
@@ -66,7 +68,9 @@
       })
     }
     if (total > items.length) items.push(`… ${total - items.length} more`)
-    return items.length === 0 ? `${prefix}${open}${close}`.replace('  ', '') : `${prefix}${open}${items.join(', ')}${close}`
+    return items.length === 0
+      ? `${prefix}${open}${close}`.replace('  ', '')
+      : `${prefix}${open}${items.join(', ')}${close}`
   }
 
   const format = (args) =>
@@ -102,7 +106,11 @@
     console[name] = nothing
   }
   for (const name of ['time', 'timeEnd', 'timeLog']) console[name] = nothing
-  Object.defineProperty(globalThis, 'console', { value: console, writable: true, configurable: true })
+  Object.defineProperty(globalThis, 'console', {
+    value: console,
+    writable: true,
+    configurable: true,
+  })
 
   // The SDK picks this up while it loads. It is gone by the time that project code runs.
   globalThis.__iridian = { ops, caller, inspect: (value) => inspect(value, 1, []) }
