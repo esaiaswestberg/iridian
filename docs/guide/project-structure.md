@@ -30,7 +30,13 @@ my-show/
 | `fixtureLibraries` | array | Extra fixture library sources |
 | `persistState` | boolean | Default `true`. Set to `false` to always start from code defaults |
 
-Machine-specific overrides (e.g. which USB device or which network interface) go in `.iridian/local.json` with the same shape. That file is merged on top of the manifest and is not committed.
+Machine-specific overrides (e.g. which USB device or which network interface) go in `.iridian/local.json` with the same shape. That file is merged on top of the manifest and is not committed. Objects are merged key by key, `null` removes a key, and lists such as `outputs` are replaced as a whole.
+
+For autocomplete and error checking in your editor, add this to `iridian.json`:
+
+```json
+"$schema": "https://raw.githubusercontent.com/esaiaswestberg/iridian/main/packages/sdk/iridian.schema.json"
+```
 
 ## Entry and modules
 
