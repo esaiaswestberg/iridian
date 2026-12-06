@@ -1,11 +1,15 @@
 //! Frame loop, layers, cue stacks, transport, scheduling.
 
 mod clock;
+mod engine;
 mod frame_loop;
 mod realtime;
+mod render;
 mod universes;
 
 pub use clock::{Clock, FakeClock, MonotonicClock};
+pub use engine::Engine;
 pub use frame_loop::{FrameLoop, FrameRate, InvalidFrameRate, LoopStats, Pacer, Tick};
 pub use realtime::make_current_thread_realtime;
+pub use render::Renderer;
 pub use universes::Universes;

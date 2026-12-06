@@ -2241,6 +2241,7 @@ dependencies = [
 name = "iridian-engine"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "iridian-core",
  "mach2",
  "thiserror 2.0.21",
@@ -2297,6 +2298,19 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "iridian-show"
+version = "0.0.0"
+dependencies = [
+ "iridian-core",
+ "iridian-engine",
+ "iridian-project",
+ "iridian-script",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
