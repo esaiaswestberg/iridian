@@ -42,7 +42,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
         />
         {!project && <Welcome />}
       </main>
-      <StatusBar />
+      <StatusBar api={api} />
     </div>
   )
 }

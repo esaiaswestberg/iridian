@@ -13,7 +13,14 @@ use iridian_show::{Log, LogRecord, Session};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
-use crate::{dmx::Watching, menu, outputs::OutputsView, project::Open, recent::Recent};
+use crate::{
+    dmx::Watching,
+    menu,
+    outputs::OutputsView,
+    project::Open,
+    recent::Recent,
+    status::{EngineView, Meter, ScriptView},
+};
 
 /// How often the UI is told what has changed.
 const INTERVAL: Duration = Duration::from_millis(50);
@@ -26,6 +33,7 @@ pub struct State {
     pub outputs_enabled: AtomicBool,
     /// The blackout and output enable that the menu shows.
     menu: Mutex<(bool, bool)>,
+    meter: Mutex<Meter>,
     /// The universe that the UI is watching.
     pub watching: Mutex<Option<Watching>>,
     /// To the UI, with what it was told last.
@@ -45,6 +53,8 @@ struct Ui {
 pub struct Snapshot {
     project: Option<ProjectInfo>,
     recent: Vec<PathBuf>,
+    engine: Option<EngineView>,
+    script: Option<ScriptView>,
     outputs: OutputsView,
     blackout: bool,
     /// Whether any may send.
@@ -75,12 +85,14 @@ impl State {
             recent: Mutex::new(recent),
             outputs_enabled: AtomicBool::new(true),
             menu: Mutex::new((false, true)),
+            meter: Mutex::default(),
             watching: Mutex::new(None),
             ui: Mutex::new(None),
         }
     }
 
     fn snapshot(&self) -> Snapshot {
+        let mut meter = self.meter.lock().unwrap();
         let open = self.open.lock().unwrap();
         let session = open.as_ref().map(|open| &open.session);
         Snapshot {
@@ -92,6 +104,14 @@ impl State {
             outputs_enabled: self.outputs_enabled.load(Relaxed),
             universes: session.map(universes).unwrap_or_default(),
             outputs: session.map(OutputsView::of).unwrap_or_default(),
+            engine: match session {
+                Some(session) => Some(meter.read(session)),
+                None => {
+                    meter.reset();
+                    None
+                }
+            },
+            script: session.map(|session| session.script().into()),
             recent: self.recent.lock().unwrap().projects().to_vec(),
         }
     }

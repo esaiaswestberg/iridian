@@ -138,15 +138,30 @@ button:focus-visible {
 
 .status-bar {
   display: flex;
+  align-items: center;
   gap: 20px;
-  padding: 4px 12px;
+  min-height: 28px;
+  padding: 0 12px;
   border-top: 1px solid #2a3142;
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
 }
 
+/* So that the text lines up with the rest. */
+.status-bar button {
+  margin: 0 -6px;
+  padding: 2px 6px;
+}
+
+.leds {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .status-value {
+  font-variant-numeric: tabular-nums;
   color: #7d869a;
 }
 

@@ -11,6 +11,7 @@ mod panic;
 mod project;
 mod recent;
 mod state;
+mod status;
 
 use std::path::PathBuf;
 
