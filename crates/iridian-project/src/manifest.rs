@@ -1,0 +1,287 @@
+//! `iridian.json` and its machine-local overrides.
+
+use std::{
+    fs, io,
+    path::{Component, Path},
+};
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::OutputConfig;
+
+pub const MANIFEST_FILE: &str = "iridian.json";
+pub const LOCAL_FILE: &str = ".iridian/local.json";
+
+/// An Iridian project.
+#[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "Iridian project")]
+pub struct Manifest {
+    #[serde(rename = "$schema", default)]
+    _schema: Option<String>,
+    /// The show's name.
+    pub name: String,
+    /// The versions of the SDK that the project works with, such as `^1.0.0`.
+    #[serde(default)]
+    pub sdk: Option<String>,
+    /// The module that is run first.
+    #[serde(default = "default_entry")]
+    pub entry: String,
+    /// Frames per second.
+    #[serde(default = "default_frame_rate")]
+    #[schemars(range(min = 1, max = 200))]
+    pub frame_rate: f64,
+    /// Where DMX is sent.
+    #[serde(default)]
+    pub outputs: Vec<OutputConfig>,
+    /// MIDI and OSC device aliases.
+    #[serde(default)]
+    pub inputs: serde_json::Map<String, Value>,
+    /// Extra sources of fixture definitions.
+    #[serde(default)]
+    pub fixture_libraries: Vec<Value>,
+    /// Whether control values are kept between launches.
+    #[serde(default = "default_persist_state")]
+    pub persist_state: bool,
+}
+
+fn default_entry() -> String {
+    "src/main.ts".into()
+}
+
+fn default_frame_rate() -> f64 {
+    44.0
+}
+
+fn default_persist_state() -> bool {
+    true
+}
+
+/// What is wrong with a manifest, in terms that its author can act on.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{file}: {message}")]
+pub struct ManifestError {
+    /// Relative to the project.
+    pub file: &'static str,
+    pub message: String,
+}
+
+impl Manifest {
+    /// Reads a project's manifest, with its local overrides applied.
+    pub fn load(project: &Path) -> Result<Self, ManifestError> {
+        let mut value = match read(project, MANIFEST_FILE)? {
+            Some(value) => value,
+            None => {
+                return Err(error(
+                    MANIFEST_FILE,
+                    "not found. Every Iridian project has this file",
+                ));
+            }
+        };
+        let manifest = Self::from_value(&value, MANIFEST_FILE)?;
+        match read(project, LOCAL_FILE)? {
+            Some(local) => {
+                merge(&mut value, local);
+                // The manifest was valid on its own, so this is about the overrides.
+                Self::from_value(&value, LOCAL_FILE)
+            }
+            None => Ok(manifest),
+        }
+    }
+
+    fn from_value(value: &Value, file: &'static str) -> Result<Self, ManifestError> {
+        let manifest: Self = serde_path_to_error::deserialize(value).map_err(|e| {
+            let path = e.path().to_string();
+            match path.as_str() {
+                "." => error(file, e.inner()),
+                path => error(file, format!("{path}: {}", e.inner())),
+            }
+        })?;
+        manifest.check().map_err(|message| error(file, message))?;
+        Ok(manifest)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if !(1.0..=200.0).contains(&self.frame_rate) {
+            let rate = self.frame_rate;
+            return Err(format!("frameRate: must be between 1 and 200, not {rate}"));
+        }
+        let inside = |c| matches!(c, Component::Normal(_) | Component::CurDir);
+        if self.entry.is_empty() || !Path::new(&self.entry).components().all(inside) {
+            return Err(format!(
+                "entry: must be a path inside the project, not {:?}",
+                self.entry
+            ));
+        }
+        for (i, output) in self.outputs.iter().enumerate() {
+            output
+                .check()
+                .map_err(|message| format!("outputs[{i}]: {message}"))?;
+        }
+        Ok(())
+    }
+}
+
+fn error(file: &'static str, message: impl ToString) -> ManifestError {
+    let message = message.to_string();
+    ManifestError { file, message }
+}
+
+/// Reads a JSON object, if the file exists.
+fn read(project: &Path, file: &'static str) -> Result<Option<Value>, ManifestError> {
+    let text = match fs::read_to_string(project.join(file)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(error(file, format!("could not be read: {e}"))),
+    };
+    // The message says which line and column.
+    let value: Value = serde_json::from_str(&text).map_err(|e| error(file, e))?;
+    if !value.is_object() {
+        return Err(error(file, "must contain an object, in curly braces"));
+    }
+    Ok(Some(value))
+}
+
+/// Applies a JSON Merge Patch (RFC 7396): objects are merged, `null` removes a key, and anything
+/// else, including an array, is replaced.
+fn merge(target: &mut Value, patch: Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch;
+        return;
+    };
+    if !target.is_object() {
+        *target = Value::Object(Default::default());
+    }
+    let target = target.as_object_mut().expect("made an object above");
+    for (key, value) in patch {
+        if value.is_null() {
+            target.remove(&key);
+        } else {
+            merge(target.entry(key).or_insert(Value::Null), value);
+        }
+    }
+}
+
+/// Describes `iridian.json` to editors.
+pub fn json_schema() -> Value {
+    schemars::schema_for!(Manifest).to_value()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn load(manifest: &str, local: Option<&str>) -> Result<Manifest, ManifestError> {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(MANIFEST_FILE), manifest).unwrap();
+        if let Some(local) = local {
+            fs::create_dir(dir.path().join(".iridian")).unwrap();
+            fs::write(dir.path().join(LOCAL_FILE), local).unwrap();
+        }
+        Manifest::load(dir.path())
+    }
+
+    fn load_error(manifest: &str) -> String {
+        load(manifest, None).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn only_the_name_is_required() {
+        let manifest = load(r#"{ "name": "My Show" }"#, None).unwrap();
+        assert_eq!(manifest.name, "My Show");
+        assert_eq!(manifest.entry, "src/main.ts");
+        assert_eq!(manifest.frame_rate, 44.0);
+        assert!(manifest.outputs.is_empty() && manifest.persist_state);
+    }
+
+    #[test]
+    fn the_documented_examples_are_valid() {
+        let outputs = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/outputs.md"),
+        )
+        .unwrap();
+        let example = outputs.split("```json\n").nth(1).unwrap();
+        let example = example.split("```").next().unwrap();
+        let manifest = load(&format!(r#"{{ "name": "x", {example} }}"#), None).unwrap();
+        assert_eq!(manifest.outputs.len(), 5);
+    }
+
+    #[test]
+    fn errors_say_what_is_wrong_and_where() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = Manifest::load(dir.path()).unwrap_err().to_string();
+        assert!(missing.contains("iridian.json: not found"), "{missing}");
+
+        for (manifest, expected) in [
+            ("{\n  \"name\": \"x\"\n  \"entry\": 1\n}", "line 3"),
+            ("[]", "must contain an object"),
+            ("{}", "missing field `name`"),
+            (
+                r#"{ "name": "x", "framerate": 1 }"#,
+                "unknown field `framerate`, expected one of",
+            ),
+            (r#"{ "name": 5 }"#, "name: invalid type"),
+            (
+                r#"{ "name": "x", "frameRate": 500 }"#,
+                "frameRate: must be between 1 and 200, not 500",
+            ),
+            (
+                r#"{ "name": "x", "entry": "../main.ts" }"#,
+                "entry: must be a path inside the project",
+            ),
+            (
+                r#"{ "name": "x", "outputs": [{ "type": "dmx" }] }"#,
+                "outputs[0].type: unknown variant `dmx`, expected one of `artnet`, `sacn`",
+            ),
+            (
+                r#"{ "name": "x", "outputs": [{ "type": "sacn", "universe": 1 }, { "type": "artnet", "universe": 1, "hots": "" }] }"#,
+                "outputs[1]: unknown field `hots`, expected one of",
+            ),
+        ] {
+            let error = load_error(manifest);
+            assert!(error.starts_with("iridian.json: "), "{error}");
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn local_overrides_are_merged_on_top() {
+        let manifest = r#"{ "name": "x", "frameRate": 30, "inputs": { "a": 1, "b": { "c": 2, "d": 3 } },
+            "outputs": [{ "type": "artnet", "universe": 1 }, { "type": "sacn", "universe": 2 }] }"#;
+        let local = r#"{ "frameRate": null, "inputs": { "b": { "c": 9 } },
+            "outputs": [{ "type": "sacn", "universe": 5 }] }"#;
+        let manifest = load(manifest, Some(local)).unwrap();
+        assert_eq!(manifest.frame_rate, 44.0);
+        assert_eq!(
+            Value::Object(manifest.inputs),
+            serde_json::json!({ "a": 1, "b": { "c": 9, "d": 3 } })
+        );
+        assert_eq!(manifest.outputs.len(), 1);
+    }
+
+    #[test]
+    fn errors_in_overrides_name_that_file() {
+        for local in ["{", r#"{ "frameRate": 0 }"#] {
+            let error = load(r#"{ "name": "x" }"#, Some(local)).unwrap_err();
+            assert_eq!(error.file, LOCAL_FILE);
+        }
+    }
+
+    /// Run with `UPDATE_SCHEMA=1` to update the file.
+    #[test]
+    fn the_published_schema_is_up_to_date() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/sdk/iridian.schema.json");
+        let schema = json_schema();
+        if std::env::var_os("UPDATE_SCHEMA").is_some() {
+            let text = serde_json::to_string_pretty(&schema).unwrap() + "\n";
+            fs::write(&path, text).unwrap();
+        }
+        let published: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(published, schema, "run the tests with UPDATE_SCHEMA=1");
+    }
+}

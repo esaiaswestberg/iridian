@@ -1,0 +1,471 @@
+{
+  "$defs": {
+    "OutputConfig": {
+      "description": "Where some of the universes are sent.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Art-Net 4, over the network.",
+          "properties": {
+            "artnetUniverse": {
+              "default": null,
+              "description": "The Art-Net universe, from 0, that `universe` goes to.",
+              "format": "uint16",
+              "maximum": 32767,
+              "minimum": 0,
+              "type": ["integer", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "host": {
+              "default": null,
+              "description": "The node's IP address. Packets are broadcast if this is left out.",
+              "format": "ipv4",
+              "type": ["string", "null"]
+            },
+            "interface": {
+              "default": null,
+              "description": "The network interface to broadcast on: a name such as `en0`, or its IP address.",
+              "type": ["string", "null"]
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "port": {
+              "default": null,
+              "description": "The UDP port, if it is not the standard 6454.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "startUniverse": {
+              "default": null,
+              "description": "The Art-Net universe, from 0, that the first of `universes` goes to. The rest follow it.",
+              "format": "uint16",
+              "maximum": 32767,
+              "minimum": 0,
+              "type": ["integer", "null"]
+            },
+            "sync": {
+              "default": false,
+              "description": "Send ArtSync after each frame.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "artnet",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "sACN (E1.31), over the network.",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "host": {
+              "default": null,
+              "description": "A receiver's IP address. Packets are multicast if this is left out.",
+              "format": "ipv4",
+              "type": ["string", "null"]
+            },
+            "interface": {
+              "default": null,
+              "description": "The network interface to multicast on: a name such as `en0`, or its IP address.",
+              "type": ["string", "null"]
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "port": {
+              "default": null,
+              "description": "The UDP port, if it is not the standard 5568.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "priority": {
+              "default": 100,
+              "description": "Receivers follow the source with the highest priority.",
+              "format": "uint8",
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sourceName": {
+              "default": null,
+              "description": "The name that receivers show. Defaults to the name of the show.",
+              "type": ["string", "null"]
+            },
+            "syncUniverse": {
+              "default": null,
+              "description": "Makes receivers show all universes of a frame at the same moment, using this universe\nnumber for synchronisation.",
+              "format": "uint16",
+              "maximum": 63999,
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "type": {
+              "const": "sacn",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "maximum": 63999,
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Enttec DMX USB Pro or Pro Mk2.",
+          "properties": {
+            "device": {
+              "default": null,
+              "description": "The device's serial number, or `auto`.",
+              "type": ["string", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "type": {
+              "const": "enttec-pro",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Enttec Open DMX or another plain FTDI adapter.",
+          "properties": {
+            "device": {
+              "default": null,
+              "description": "The device's serial number, or `auto`.",
+              "type": ["string", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "type": {
+              "const": "open-dmx",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "DMXking ultraDMX.",
+          "properties": {
+            "device": {
+              "default": null,
+              "description": "The device's serial number, or `auto`.",
+              "type": ["string", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "type": {
+              "const": "dmxking",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Anyma uDMX or a clone.",
+          "properties": {
+            "device": {
+              "default": null,
+              "description": "The device's serial number, or `auto`.",
+              "type": ["string", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "type": {
+              "const": "udmx",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Eurolite USB-DMX512 PRO.",
+          "properties": {
+            "device": {
+              "default": null,
+              "description": "The device's serial number, or `auto`.",
+              "type": ["string", "null"]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Whether the output is in use.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "A name for this output.",
+              "type": ["string", "null"]
+            },
+            "type": {
+              "const": "eurolite",
+              "type": "string"
+            },
+            "universe": {
+              "default": null,
+              "description": "The universe to send.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": ["integer", "null"]
+            },
+            "universes": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UniverseList"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The universes to send, instead of `universe`."
+            }
+          },
+          "required": ["type"],
+          "type": "object"
+        }
+      ]
+    },
+    "UniverseList": {
+      "description": "Universe numbers, such as [1, 2, 5] or \"1-4, 7\".",
+      "oneOf": [
+        {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        {
+          "pattern": "^\\s*\\d+\\s*(-\\s*\\d+\\s*)?(,\\s*\\d+\\s*(-\\s*\\d+\\s*)?)*$",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An Iridian project.",
+  "properties": {
+    "$schema": {
+      "default": null,
+      "type": ["string", "null"]
+    },
+    "entry": {
+      "default": "src/main.ts",
+      "description": "The module that is run first.",
+      "type": "string"
+    },
+    "fixtureLibraries": {
+      "default": [],
+      "description": "Extra sources of fixture definitions.",
+      "items": true,
+      "type": "array"
+    },
+    "frameRate": {
+      "default": 44.0,
+      "description": "Frames per second.",
+      "format": "double",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "number"
+    },
+    "inputs": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "MIDI and OSC device aliases.",
+      "type": "object"
+    },
+    "name": {
+      "description": "The show's name.",
+      "type": "string"
+    },
+    "outputs": {
+      "description": "Where DMX is sent.",
+      "items": {
+        "$ref": "#/$defs/OutputConfig"
+      },
+      "type": "array"
+    },
+    "persistState": {
+      "default": true,
+      "description": "Whether control values are kept between launches.",
+      "type": "boolean"
+    },
+    "sdk": {
+      "default": null,
+      "description": "The versions of the SDK that the project works with, such as `^1.0.0`.",
+      "type": ["string", "null"]
+    }
+  },
+  "required": ["name"],
+  "title": "Iridian project",
+  "type": "object"
+}

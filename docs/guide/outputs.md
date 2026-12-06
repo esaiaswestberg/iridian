@@ -22,6 +22,10 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 | `udmx` | Anyma uDMX and clones |
 | `eurolite` | Eurolite USB-DMX512 PRO |
 
+All outputs also accept a `name`, and `"enabled": false` to leave one out. Network outputs accept a `port`, if it is not the standard one, and the `interface` to broadcast or multicast on: a name such as `en0`, or its IP address. If left out, macOS chooses.
+
+`universes` is a list such as `[1, 2, 5]` or a string such as `"1-4, 7"`.
+
 ### Art-Net
 
 | Key | Description |

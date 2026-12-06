@@ -12,7 +12,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "iridian.schema.json"
   ],
   "scripts": {
     "build": "tsc",
