@@ -1,0 +1,109 @@
+// Runs before any other code, to set up what scripts can use.
+;(() => {
+  'use strict'
+  const { ops } = globalThis.Deno.core
+
+  /** The place in the project that called Iridian, as [url, line, column]. */
+  const caller = () => {
+    const stack = new Error().stack
+    const match = typeof stack === 'string' && /\(?(file:\/\/\/[^\n]*?):(\d+):(\d+)\)?(?:\n|$)/.exec(stack)
+    return match ? [match[1], Number(match[2]), Number(match[3])] : ['', 0, 0]
+  }
+
+  const MAX_DEPTH = 4
+  const MAX_ITEMS = 100
+  const MAX_STRING = 10_000
+
+  const cut = (text) =>
+    text.length > MAX_STRING ? `${text.slice(0, MAX_STRING)}… (${text.length} characters)` : text
+
+  /** Formats a value for the log. */
+  const inspect = (value, depth, parents) => {
+    switch (typeof value) {
+      case 'string':
+        return depth === 0 ? cut(value) : JSON.stringify(cut(value))
+      case 'bigint':
+        return `${value}n`
+      case 'function':
+        return `[Function${value.name ? `: ${value.name}` : ''}]`
+      case 'object':
+        break
+      default:
+        return Object.is(value, -0) ? '-0' : String(value)
+    }
+    if (value === null) return 'null'
+    if (value instanceof Error) {
+      const stack = String(value.stack ?? value)
+      return stack.replace(/\n\s+at (?:\S+ \()?iridian:[^\n]*/g, '')
+    }
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()
+    if (value instanceof RegExp) return String(value)
+    if (parents.includes(value)) return '[Circular]'
+    const name = value.constructor?.name
+    const prefix = name && name !== 'Object' && name !== 'Array' ? `${name} ` : ''
+    if (depth >= MAX_DEPTH) return Array.isArray(value) ? '[Array]' : `[${name || 'Object'}]`
+
+    const inner = (item) => inspect(item, depth + 1, [...parents, value])
+    let items
+    let total
+    let [open, close] = ['{ ', ' }']
+    if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
+      total = value.length
+      items = Array.from({ length: Math.min(total, MAX_ITEMS) }, (_, i) => inner(value[i]))
+      ;[open, close] = ['[', ']']
+    } else if (value instanceof Map) {
+      total = value.size
+      items = [...value.entries().take(MAX_ITEMS)].map(([k, v]) => `${inner(k)} => ${inner(v)}`)
+    } else if (value instanceof Set) {
+      total = value.size
+      items = [...value.values().take(MAX_ITEMS)].map(inner)
+    } else {
+      const keys = Object.keys(value)
+      total = keys.length
+      items = keys.slice(0, MAX_ITEMS).map((key) => {
+        const shown = /^[\w$]+$/.test(key) ? key : JSON.stringify(key)
+        return `${shown}: ${inner(value[key])}`
+      })
+    }
+    if (total > items.length) items.push(`… ${total - items.length} more`)
+    return items.length === 0 ? `${prefix}${open}${close}`.replace('  ', '') : `${prefix}${open}${items.join(', ')}${close}`
+  }
+
+  const format = (args) =>
+    args
+      .map((arg) => {
+        try {
+          return inspect(arg, 0, [])
+        } catch {
+          return '[unprintable]'
+        }
+      })
+      .join(' ')
+
+  const write =
+    (level) =>
+    (...args) =>
+      ops.op_log(level, format(args), ...caller())
+  const nothing = () => {}
+  const console = {
+    debug: write('debug'),
+    log: write('info'),
+    info: write('info'),
+    dir: (value) => write('info')(value),
+    table: write('info'),
+    warn: write('warn'),
+    error: write('error'),
+    trace: (...args) => write('info')(...args, new Error('Trace')),
+    assert: (condition, ...args) => {
+      if (!condition) write('error')('Assertion failed', ...args)
+    },
+  }
+  for (const name of ['clear', 'count', 'countReset', 'group', 'groupCollapsed', 'groupEnd']) {
+    console[name] = nothing
+  }
+  for (const name of ['time', 'timeEnd', 'timeLog']) console[name] = nothing
+  Object.defineProperty(globalThis, 'console', { value: console, writable: true, configurable: true })
+
+  // The SDK picks this up while it loads. It is gone by the time that project code runs.
+  globalThis.__iridian = { ops, caller, inspect: (value) => inspect(value, 1, []) }
+})()

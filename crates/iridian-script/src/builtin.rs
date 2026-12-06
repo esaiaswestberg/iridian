@@ -1,0 +1,25 @@
+//! Modules that come with Iridian instead of from the project.
+
+use deno_core::ModuleSpecifier;
+
+/// The scheme of built-in modules. Project code can only reach them by their public names.
+pub const SCHEME: &str = "iridian";
+
+pub const SDK: &str = "iridian://sdk/index.ts";
+
+const FILES: &[(&str, &str)] = &[(SDK, include_str!("../../../packages/sdk/src/index.ts"))];
+
+/// The built-in module that a package name stands for.
+pub fn package(name: &str) -> Option<ModuleSpecifier> {
+    let url = match name {
+        "@iridian/sdk" => SDK,
+        _ => return None,
+    };
+    Some(ModuleSpecifier::parse(url).expect("a valid URL"))
+}
+
+/// The source of a built-in module.
+pub fn source(specifier: &ModuleSpecifier) -> Option<&'static str> {
+    let file = FILES.iter().find(|(url, _)| *url == specifier.as_str());
+    file.map(|(_, source)| *source)
+}

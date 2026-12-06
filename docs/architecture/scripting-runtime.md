@@ -8,7 +8,7 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 
 - An ES module graph rooted at the manifest `entry`.
 - `@iridian/sdk` is provided by the runtime as a built-in module. The SDK's JS half calls into Rust through deno_core **ops**.
-- Bare specifiers resolve to `node_modules/` (pure-ESM or CJS through a small shim). `@fixtures/*` resolves to `fixtures/`.
+- Bare specifiers resolve to `node_modules/`, for packages that contain ES modules. (Future: CommonJS packages, through a small shim.) `@fixtures/*` resolves to `fixtures/`.
 - **No** Node or Deno built-ins (`fs`, `net`, `process`, `fetch`). The sandbox can only reach the outside world through the SDK. (Future: a capability-gated `fetch` for HTTP integrations.)
 - Timers: `setTimeout`/`setInterval` are provided, driven by the engine clock.
 - `console.*` goes to the app's Log panel, with source locations.
@@ -35,6 +35,7 @@ The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescrip
 
 - The script thread is separate from the engine thread. The engine never blocks on it.
 - Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
+- If loading takes more than **5 s**, the script is terminated and counts as failed to load.
 - If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. A new isolate is started from the last good code straight away, without waiting for the old one to stop, and the engine keeps outputting the last values meanwhile.
 - The V8 heap limit is configured, and near-OOM triggers the same recovery. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
 

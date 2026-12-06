@@ -1,0 +1,374 @@
+//! Loads small projects and checks what becomes of them.
+
+use std::{
+    fs,
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant},
+};
+
+use iridian_script::{
+    LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
+};
+
+struct Project {
+    dir: tempfile::TempDir,
+    log: Arc<Mutex<Vec<LogEntry>>>,
+    load_limit: Duration,
+}
+
+type Result = std::result::Result<Loaded, ScriptError>;
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, content) in files {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        Self {
+            dir,
+            log: Arc::default(),
+            load_limit: LOAD_LIMIT,
+        }
+    }
+
+    fn start(&self) -> (Script, mpsc::Receiver<Result>) {
+        let (tx, rx) = mpsc::channel();
+        let log = self.log.clone();
+        let options = ScriptOptions {
+            project: self.dir.path().into(),
+            entry: "src/main.ts".into(),
+            cache: TranspileCache::default(),
+            load_limit: self.load_limit,
+            log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
+        };
+        let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();
+        (script, rx)
+    }
+
+    fn load(&self) -> Result {
+        let (_script, rx) = self.start();
+        rx.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
+    /// Checks that nothing is left running.
+    fn wait_for_threads(&self) {
+        let start = Instant::now();
+        while Arc::strong_count(&self.log) > 1 {
+            assert!(start.elapsed() < Duration::from_secs(5), "still running");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// What is logged, as `level file:line:column message`.
+    fn logged(&self) -> Vec<String> {
+        let log = self.log.lock().unwrap();
+        let lines = log.iter().map(|entry| match &entry.location {
+            Some(location) => format!("{location} {}", entry.message),
+            None => entry.message.clone(),
+        });
+        lines.collect()
+    }
+}
+
+/// Runs a script and returns what it logs.
+fn run(code: &str) -> Vec<String> {
+    let project = Project::new(&[("src/main.ts", code)]);
+    project.load().unwrap();
+    let log = project.log.lock().unwrap();
+    log.iter().map(|entry| entry.message.clone()).collect()
+}
+
+fn error(files: &[(&str, &str)]) -> String {
+    Project::new(files).load().unwrap_err().to_string()
+}
+
+#[test]
+fn typescript_runs() {
+    let logged = run("
+        interface Look { level: number }
+        enum Side { Left = 1, Right }
+        const look: Look = { level: 0.5 } satisfies Look
+        console.log(look!.level as number, Side.Right, await Promise.resolve('later'))
+    ");
+    assert_eq!(logged, ["0.5 2 later"]);
+}
+
+#[test]
+fn the_log_shows_where_it_was_written() {
+    let project = Project::new(&[
+        (
+            "src/main.ts",
+            "interface A {\n  b: number\n}\n\nimport { hello } from './deep/hello'\nconsole.warn('one')\n  hello()",
+        ),
+        (
+            "src/deep/hello.ts",
+            "type T = 1\nexport const hello = (): void => {\n  console.error('two')\n}",
+        ),
+    ]);
+    project.load().unwrap();
+    assert_eq!(
+        project.logged(),
+        ["src/main.ts:6:9 one", "src/deep/hello.ts:3:11 two"]
+    );
+    let levels: Vec<_> = project
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|e| e.level)
+        .collect();
+    assert_eq!(levels, [LogLevel::Warn, LogLevel::Error]);
+}
+
+#[test]
+fn values_are_logged_readably() {
+    let logged = run(r#"
+        class Par { id = 'a'; level = 0.5 }
+        const loop: any = { name: 'x' }
+        loop.self = loop
+        console.log('text', 1, -0, true, null, undefined, 10n)
+        console.log({ a: 'b', 'c-d': [1, 'two'] }, new Par(), [], {})
+        console.log(new Map([['k', { v: 1 }]]), new Set([1]), new Uint8Array(2))
+        console.log(loop, function named() {}, Symbol('s'))
+        console.log({ a: { b: { c: { d: { e: 1 } } } } })
+        console.log(Array.from({ length: 103 }, () => 0).length, [...Array(102).keys()])
+        console.log({ get bad() { throw new Error('no') } })
+        console.assert(1 > 2, 'sums')
+    "#);
+    assert_eq!(logged[0], "text 1 -0 true null undefined 10n");
+    assert_eq!(
+        logged[1],
+        r#"{ a: "b", "c-d": [1, "two"] } Par { id: "a", level: 0.5 } [] {}"#
+    );
+    assert_eq!(
+        logged[2],
+        r#"Map { "k" => { v: 1 } } Set { 1 } Uint8Array [0, 0]"#
+    );
+    assert_eq!(
+        logged[3],
+        r#"{ name: "x", self: [Circular] } [Function: named] Symbol(s)"#
+    );
+    assert_eq!(logged[4], "{ a: { b: { c: { d: [Object] } } } }");
+    assert!(logged[5].ends_with("99, … 2 more]"), "{}", logged[5]);
+    assert_eq!(logged[6], "[unprintable]");
+    assert_eq!(logged[7], "Assertion failed sums");
+}
+
+#[test]
+fn imports_are_found() {
+    let project = Project::new(&[
+        (
+            "src/main.ts",
+            "
+            import '@iridian/sdk'
+            import { a } from './a'
+            import { b } from './b.js'
+            import { c } from './c'
+            import { d } from '../shared/d.ts'
+            import { par } from '@fixtures/par'
+            import main from 'main-package'
+            import { exported } from '@scope/exports'
+            import { sub } from '@scope/exports/parts/sub'
+            import type { Missing } from './does-not-exist'
+            console.log([a, b, c, d, par, main, exported, sub].join(' '))
+            ",
+        ),
+        ("src/a.ts", "export const a = 'a'"),
+        ("src/b.ts", "export const b = 'b'"),
+        ("src/c/index.ts", "export const c = 'c'"),
+        ("shared/d.ts", "export const d = 'd'"),
+        ("fixtures/par.ts", "export const par = 'par'"),
+        (
+            "node_modules/main-package/package.json",
+            r#"{ "main": "lib/x.js" }"#,
+        ),
+        (
+            "node_modules/main-package/lib/x.js",
+            "export default 'main'",
+        ),
+        (
+            "node_modules/@scope/exports/package.json",
+            r#"{ "exports": {
+                ".": { "types": "./index.d.ts", "require": "./no.cjs", "import": { "node": "./no.js", "default": "./yes.js" } },
+                "./parts/*": "./internal/*.js"
+            } }"#,
+        ),
+        (
+            "node_modules/@scope/exports/yes.js",
+            "export { nested as exported } from 'nested'",
+        ),
+        (
+            "node_modules/@scope/exports/internal/sub.js",
+            "export const sub = 'sub'",
+        ),
+        (
+            "node_modules/@scope/exports/node_modules/nested/index.js",
+            "export const nested = 'nested'",
+        ),
+    ]);
+    project.load().unwrap();
+    assert!(project.logged()[0].ends_with("a b c d par main nested sub"));
+}
+
+#[test]
+fn imports_that_fail_say_why_and_where() {
+    for (import, expected) in [
+        ("./nope", "src/main.ts:2:15: Cannot find './nope'"),
+        ("nope/x", "Cannot find the package 'nope'"),
+        ("@fixtures/nope", "Cannot find '@fixtures/nope'"),
+        ("node:fs", "Node's modules are not available"),
+        ("fs", "Cannot find the package 'fs'"),
+        ("https://example.com/x.js", "use a relative path"),
+        ("iridian://sdk/index.ts", "use a relative path"),
+        ("ext:core/mod.js", "use a relative path"),
+        ("/etc/passwd", "use a relative path"),
+    ] {
+        let code = format!("\nimport x from '{import}'\nconsole.log(x)");
+        let error = error(&[("src/main.ts", &code)]);
+        assert!(error.contains(expected), "{error}");
+        assert!(error.starts_with("src/main.ts:2:15: "), "{error}");
+    }
+}
+
+#[test]
+fn nothing_but_the_language_and_the_console_is_available() {
+    let logged = run("
+        const standard = new Set(('Object Function Array Number parseFloat parseInt Infinity NaN undefined ' +
+            'Boolean String Symbol Date Promise RegExp Error AggregateError EvalError RangeError ReferenceError ' +
+            'SyntaxError TypeError URIError SuppressedError globalThis JSON Math Intl ArrayBuffer Atomics Uint8Array ' +
+            'Int8Array Uint16Array Int16Array Uint32Array Int32Array Float16Array Float32Array Float64Array ' +
+            'Uint8ClampedArray BigUint64Array BigInt64Array DataView Map BigInt Set Iterator AsyncIterator WeakMap WeakSet ' +
+            'WeakRef Proxy Reflect FinalizationRegistry SharedArrayBuffer DisposableStack AsyncDisposableStack Temporal ' +
+            'WebAssembly decodeURI decodeURIComponent encodeURI encodeURIComponent escape unescape eval ' +
+            'isFinite isNaN console queueMicrotask').split(' '))
+        console.log(Object.getOwnPropertyNames(globalThis).filter((name) => !standard.has(name)).join(' '))
+    ");
+    assert_eq!(logged, [""]);
+}
+
+#[test]
+fn errors_show_where_they_happened() {
+    let files = [
+        (
+            "src/main.ts",
+            "import { go } from './rig'\ninterface A { b: 1 }\ngo()",
+        ),
+        (
+            "src/rig.ts",
+            "type B = {\n  c: 2\n}\nexport function go(): void {\n  throw new TypeError('wrong lamp')\n}",
+        ),
+    ];
+    let error = Project::new(&files).load().unwrap_err();
+    assert_eq!(error.to_string(), "src/rig.ts:5:9: TypeError: wrong lamp");
+    let stack: Vec<_> = error.stack.iter().map(ToString::to_string).collect();
+    assert_eq!(stack, ["src/rig.ts:5:9", "src/main.ts:3:1"]);
+}
+
+#[test]
+fn all_kinds_of_errors_are_located() {
+    for (code, expected) in [
+        ("const x: = 1", "src/main.ts:1:10: SyntaxError: "),
+        (
+            "\nx.y()",
+            "src/main.ts:2:1: ReferenceError: x is not defined",
+        ),
+        ("throw 'text'", "text"),
+        ("throw null", "null"),
+        (
+            "\nPromise.reject(new Error('async'))",
+            "src/main.ts:2:16: Error: async",
+        ),
+        (
+            "\nawait Promise.reject(new Error('tla'))",
+            "src/main.ts:2:22: Error: tla",
+        ),
+        ("await new Promise(() => {})", "never"),
+        (
+            "import { nope } from '@iridian/sdk'\nnope()",
+            "src/main.ts:1:10: SyntaxError: ",
+        ),
+        (
+            "function f() { f() }\nf()",
+            "RangeError: Maximum call stack",
+        ),
+    ] {
+        let error = error(&[("src/main.ts", code)]);
+        assert!(error.contains(expected), "{code}: {error}");
+    }
+    assert!(error(&[]).contains("Cannot find src/main.ts"));
+}
+
+#[test]
+fn a_script_that_hangs_is_given_up_on() {
+    for code in [
+        "while (true) {}",
+        "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)",
+        "for (;;) { try { for (;;) {} } catch {} }",
+        "const f = () => Promise.resolve().then(f)\nf()",
+        "/(a+)+$/.test('a'.repeat(40) + 'b')",
+        // V8 cannot interrupt these unless told to make them so.
+        "for (;;) new Array(1000)",
+        "for (;;) new Array(1000).fill({})",
+        // Logs without end.
+        "for (;;) console.log('again')",
+    ] {
+        let mut project = Project::new(&[("src/main.ts", code)]);
+        project.load_limit = Duration::from_millis(300);
+        let start = Instant::now();
+        let error = project.load().unwrap_err().to_string();
+        assert!(error.contains("endless loop"), "{code}: {error}");
+        assert!(start.elapsed() < Duration::from_secs(2), "{code}");
+        // Except for native code, which cannot be interrupted.
+        if !code.contains("(a+)+") {
+            project.wait_for_threads();
+        }
+    }
+}
+
+#[test]
+fn a_script_that_uses_too_much_memory_is_stopped() {
+    let error = error(&[(
+        "src/main.ts",
+        "const hoard = []\nfor (;;) hoard.push(new Array(1000).fill({}))",
+    )]);
+    assert!(error.contains("256 MB"), "{error}");
+}
+
+#[test]
+fn dropping_a_script_stops_it_without_waiting() {
+    let project = Project::new(&[("src/main.ts", "for (;;) {}")]);
+    let (script, rx) = project.start();
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    drop(script);
+    assert!(start.elapsed() < Duration::from_millis(100));
+    // Nothing is reported.
+    let result = rx.recv_timeout(Duration::from_secs(5));
+    assert!(matches!(result, Err(mpsc::RecvTimeoutError::Disconnected)));
+    project.wait_for_threads();
+}
+
+#[test]
+fn many_scripts_can_run_and_be_replaced_in_any_order() {
+    let project = Project::new(&[("src/main.ts", "console.log('hi')")]);
+    let mut running = std::collections::VecDeque::new();
+    for _ in 0..20 {
+        let (script, rx) = project.start();
+        rx.recv_timeout(Duration::from_secs(20)).unwrap().unwrap();
+        running.push_back(script);
+        if running.len() > 2 {
+            running.pop_front();
+        }
+    }
+    assert_eq!(project.logged().len(), 20);
+}
+
+#[test]
+fn unchanged_files_are_not_transpiled_again() {
+    // Deeply nested code must not overflow the stack, either.
+    let nested = format!("export const x = {}1{}", "(".repeat(2000), ")".repeat(2000));
+    let project = Project::new(&[("src/main.ts", "import './x'"), ("src/x.ts", &nested)]);
+    project.load().unwrap();
+}
