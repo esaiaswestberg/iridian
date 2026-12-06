@@ -38,8 +38,8 @@ impl Shared {
     }
 
     pub fn publish(&self, bytes: &[u8], frame: u64) {
-        for (slot, b) in self.values.iter().zip(bytes.chunks_exact(8)) {
-            slot.store(u64::from_ne_bytes(b.try_into().unwrap()), Relaxed);
+        for (slot, b) in self.values.iter().zip(bytes.as_chunks::<8>().0) {
+            slot.store(u64::from_ne_bytes(*b), Relaxed);
         }
         self.completed.store(frame, Release);
     }
