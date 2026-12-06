@@ -29,7 +29,7 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 
 ## Type-checking
 
-A background TypeScript language service (`tsc` running in a separate worker process with bundled `typescript`) checks the project on change and feeds diagnostics to the editor and to Show Lock's Apply gate. The embedded Monaco editor uses the same SDK typings.
+The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescript-native-sidecar.md)). It runs as a language server in a separate process, giving the Monaco editor diagnostics and completion. Show Lock's Apply gate runs a fresh check of the whole project, which takes about 40 ms. Both use the same SDK typings.
 
 ## Isolation and the watchdog
 
