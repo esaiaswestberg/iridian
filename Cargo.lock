@@ -2233,6 +2233,7 @@ version = "0.0.0"
 name = "iridian-core"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -2290,6 +2291,7 @@ dependencies = [
  "deno_ast",
  "deno_core",
  "deno_error",
+ "iridian-core",
  "serde",
  "serde_json",
  "tempfile",

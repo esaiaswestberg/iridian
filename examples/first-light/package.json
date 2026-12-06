@@ -1,0 +1,11 @@
+{
+  "name": "first-light",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@iridian/sdk": "workspace:*"
+  }
+}

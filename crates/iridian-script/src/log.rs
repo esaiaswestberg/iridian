@@ -1,6 +1,5 @@
+use iridian_core::Location;
 use serde::{Deserialize, Serialize};
-
-use crate::Location;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

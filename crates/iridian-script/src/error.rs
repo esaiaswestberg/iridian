@@ -6,35 +6,18 @@ use deno_core::{
     ModuleSpecifier,
     error::{CoreError, CoreErrorKind, JsError},
 };
+use iridian_core::Location;
 use serde::{Deserialize, Serialize};
 
-/// A place in the project's code.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Location {
-    /// Relative to the project, if inside it.
-    pub file: String,
-    /// From 1.
-    pub line: u32,
-    /// From 1.
-    pub column: u32,
-}
-
-impl fmt::Display for Location {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}:{}:{}", self.file, self.line, self.column)
-    }
-}
-
-impl Location {
-    /// Returns nothing for code that is not in a file, such as Iridian's own.
-    pub(crate) fn from_url(project: &Path, url: &str, line: i64, column: i64) -> Option<Self> {
-        let path = ModuleSpecifier::parse(url).ok()?.to_file_path().ok()?;
-        Some(Self {
-            file: relative(project, &path),
-            line: line.try_into().ok()?,
-            column: column.try_into().ok()?,
-        })
-    }
+/// Finds a place in the project's code. Returns nothing for code that is not in a file, such as
+/// Iridian's own.
+pub(crate) fn locate(project: &Path, url: &str, line: i64, column: i64) -> Option<Location> {
+    let path = ModuleSpecifier::parse(url).ok()?.to_file_path().ok()?;
+    Some(Location {
+        file: relative(project, &path),
+        line: line.try_into().ok()?,
+        column: column.try_into().ok()?,
+    })
 }
 
 pub(crate) fn relative(project: &Path, path: &Path) -> String {
@@ -83,7 +66,7 @@ impl ScriptError {
             .iter()
             .filter_map(|frame| {
                 let url = frame.file_name.as_deref()?;
-                Location::from_url(project, url, frame.line_number?, frame.column_number?)
+                locate(project, url, frame.line_number?, frame.column_number?)
             })
             .collect();
         let message = error.exception_message.as_str();

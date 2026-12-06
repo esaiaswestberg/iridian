@@ -2,10 +2,15 @@
 
 use std::{
     fs,
+    path::Path,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
+use iridian_core::{
+    Location,
+    show::{Command, Target, Write},
+};
 use iridian_script::{
     LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
 };
@@ -34,17 +39,7 @@ impl Project {
     }
 
     fn start(&self) -> (Script, mpsc::Receiver<Result>) {
-        let (tx, rx) = mpsc::channel();
-        let log = self.log.clone();
-        let options = ScriptOptions {
-            project: self.dir.path().into(),
-            entry: "src/main.ts".into(),
-            cache: TranspileCache::default(),
-            load_limit: self.load_limit,
-            log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
-        };
-        let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();
-        (script, rx)
+        start(self.dir.path(), self.load_limit, self.log.clone())
     }
 
     fn load(&self) -> Result {
@@ -70,6 +65,23 @@ impl Project {
         });
         lines.collect()
     }
+}
+
+fn start(
+    project: &Path,
+    load_limit: Duration,
+    log: Arc<Mutex<Vec<LogEntry>>>,
+) -> (Script, mpsc::Receiver<Result>) {
+    let (tx, rx) = mpsc::channel();
+    let options = ScriptOptions {
+        project: project.into(),
+        entry: "src/main.ts".into(),
+        cache: TranspileCache::default(),
+        load_limit,
+        log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
+    };
+    let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();
+    (script, rx)
 }
 
 /// Runs a script and returns what it logs.
@@ -371,4 +383,85 @@ fn unchanged_files_are_not_transpiled_again() {
     let nested = format!("export const x = {}1{}", "(".repeat(2000), ")".repeat(2000));
     let project = Project::new(&[("src/main.ts", "import './x'"), ("src/x.ts", &nested)]);
     project.load().unwrap();
+}
+
+#[test]
+fn the_sdk_declares_what_the_show_is() {
+    let code = "
+import { output, universe } from '@iridian/sdk'
+universe(1).channel(2).set(100)
+universe(1).channel(2).set(128)
+universe(7).channel(512).set(999)
+universe(9).channel(1)
+output.blackout()
+output.blackout(false)";
+    let loaded = Project::new(&[("src/main.ts", code)]).load().unwrap();
+    let channel = |universe, channel, value, line| Write {
+        target: Target::UniverseChannel { universe, channel },
+        value,
+        written_at: Some(Location {
+            file: "src/main.ts".into(),
+            line,
+            column: 13,
+        }),
+    };
+    let declarations = loaded.declarations;
+    assert_eq!(
+        declarations.values,
+        [channel(1, 2, 128.0, 3), channel(7, 512, 255.0, 5)]
+    );
+    assert_eq!(
+        declarations.commands,
+        [
+            Command::Blackout { on: true },
+            Command::Blackout { on: false }
+        ]
+    );
+}
+
+#[test]
+fn the_sdk_rejects_nonsense_where_it_was_written() {
+    for (code, expected) in [
+        (
+            "universe(0)",
+            "RangeError: A universe must be a whole number from 1 to 4294967295, not 0",
+        ),
+        (
+            "universe(1).channel(513)",
+            "RangeError: A channel must be a whole number from 1 to 512, not 513",
+        ),
+        (
+            "universe('1' as any)",
+            r#"RangeError: A universe must be a whole number from 1 to 4294967295, not "1""#,
+        ),
+        (
+            "universe(1).channel(1).set(NaN)",
+            "TypeError: A channel value must be a number, not NaN",
+        ),
+        (
+            "universe(1).channel(1).set({ a: 1 } as any)",
+            "TypeError: A channel value must be a number, not { a: 1 }",
+        ),
+    ] {
+        let code = format!("import {{ universe }} from '@iridian/sdk'\n{code}");
+        let error = error(&[("src/main.ts", &code)]);
+        assert!(error.starts_with("src/main.ts:2:"), "{error}");
+        assert!(error.ends_with(expected), "{error}");
+    }
+}
+
+#[test]
+fn the_examples_load() {
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let mut count = 0;
+    for entry in fs::read_dir(examples).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            let (_script, rx) = start(&path, LOAD_LIMIT, Arc::default());
+            let result = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            result.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            count += 1;
+        }
+    }
+    assert!(count > 0);
 }

@@ -1,0 +1,8 @@
+{
+  "$schema": "../../packages/sdk/iridian.schema.json",
+  "name": "First Light",
+  "outputs": [
+    { "type": "artnet", "universe": 1, "host": "127.0.0.1" },
+    { "type": "sacn", "universe": 1, "host": "127.0.0.1" }
+  ]
+}

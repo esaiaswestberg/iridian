@@ -1,0 +1,61 @@
+/**
+ * The connection to Iridian, which is written in Rust. Nothing here is part of the public API.
+ *
+ * The other half is in crates/iridian-script: `bootstrap.js` provides the functions and `ops.rs`
+ * implements them.
+ */
+
+export interface ChannelSpec {
+  readonly name: string
+  readonly attribute?: string
+  readonly default?: number
+}
+
+export type Target =
+  | { type: 'attribute'; fixture: string; attribute: string }
+  | { type: 'fixtureChannel'; fixture: string; channel: number }
+  | { type: 'universeChannel'; universe: number; channel: number }
+
+export type Command = { type: 'blackout'; on: boolean }
+
+export interface Bridge {
+  declareFixture(
+    id: string,
+    patch: { universe: number; address: number; channels: readonly ChannelSpec[] },
+  ): void
+  /** Returns a number that stands for the target. */
+  target(target: Target): number
+  setValue(target: number, value: number): void
+  /** Has an effect once the show has loaded successfully. */
+  command(command: Command): void
+  /** Describes a value, for error messages. */
+  inspect(value: unknown): string
+}
+
+// Iridian removes this before it runs the project's code.
+const iridian = (globalThis as { __iridian?: Bridge }).__iridian
+
+export function bridge(): Bridge {
+  if (!iridian) throw new Error('@iridian/sdk only works inside Iridian')
+  return iridian
+}
+
+/** Throws unless the value is a number. Infinity is fine, as values are clamped anyway. */
+export function checkNumber(value: unknown, what: string): asserts value is number {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    throw new TypeError(`${what} must be a number, not ${bridge().inspect(value)}`)
+  }
+}
+
+/** Throws unless the value is a whole number in the range. */
+export function checkInteger(value: unknown, what: string, min: number, max: number): void {
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    throw new RangeError(
+      `${what} must be a whole number from ${min} to ${max}, not ${bridge().inspect(value)}`,
+    )
+  }
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max)
+}
