@@ -20,6 +20,12 @@
   - Log and errors
   - Library browser
 
+## Projects
+
+One project is open at a time. Opening another closes the first, so that the two never send at the same time, but only once the new project's manifest has been read without errors. The last ten are remembered, in `recent.json` next to `layout.json`. A path given on the command line is opened at launch.
+
+While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
+
 ## IPC
 
 - **Commands** (UI → core): Tauri `invoke`. Examples: set a control value, programmer edits, transport, apply in Show Lock, open a project.

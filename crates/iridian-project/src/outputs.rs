@@ -173,6 +173,19 @@ impl OutputConfig {
         }
     }
 
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        match &mut self {
+            Self::Artnet(c) => c.enabled = enabled,
+            Self::Sacn(c) => c.enabled = enabled,
+            Self::EnttecPro(c)
+            | Self::OpenDmx(c)
+            | Self::Dmxking(c)
+            | Self::Udmx(c)
+            | Self::Eurolite(c) => c.enabled = enabled,
+        }
+        self
+    }
+
     /// The universes to send, in order. Never empty in a valid manifest.
     pub fn universes(&self) -> Vec<u32> {
         let (one, many) = match self {

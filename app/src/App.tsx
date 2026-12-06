@@ -5,18 +5,26 @@ import {
   themeAbyss,
 } from 'dockview-react'
 import { useState } from 'react'
+import { useCore } from './core'
 import { autosaveLayout, restoreLayout } from './layout'
 import { applyDefaultLayout, panelComponents } from './panels'
 import { PanelMenu } from './PanelMenu'
 import { StatusBar } from './StatusBar'
+import { Welcome } from './Welcome'
 
 export function App({ savedLayout }: { savedLayout: SerializedDockview | null }) {
   const [api, setApi] = useState<DockviewApi>()
+  const project = useCore((core) => core.project)
 
   return (
     <div className="app">
       <header className="toolbar">
         {api && <PanelMenu api={api} onReset={() => applyDefaultLayout(api)} />}
+        {project && (
+          <span className="project" title={project.path}>
+            {project.name}
+          </span>
+        )}
       </header>
       <main className="dock">
         <DockviewReact
@@ -28,6 +36,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
             setApi(api)
           }}
         />
+        {!project && <Welcome />}
       </main>
       <StatusBar />
     </div>

@@ -1,0 +1,262 @@
+//! The outputs that a manifest asks for.
+
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddrV4},
+    path::Path,
+    sync::Arc,
+};
+
+use iridian_core::UniverseId;
+use iridian_io_dmx::{
+    Output, OutputStatus, Outputs,
+    artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, PortAddress},
+    sacn::{self, SacnConfig, SacnOutput, SacnTarget},
+};
+use iridian_project::{Manifest, OutputConfig, sacn_cid};
+use iridian_script::LogLevel;
+use uuid::Uuid;
+
+use crate::Log;
+
+/// An output of the manifest, and how it is doing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputInfo {
+    pub config: OutputConfig,
+    /// A name for showing to the user.
+    pub name: String,
+    /// Where it sends to, such as `2.0.0.10`.
+    pub destination: String,
+    pub enabled: bool,
+    /// Or why it could not be started.
+    pub status: Result<OutputStatus, String>,
+}
+
+struct Running {
+    config: OutputConfig,
+    source_name: String,
+    output: Result<Output, String>,
+}
+
+impl Running {
+    /// Whether this is what an output with the given configuration would be.
+    fn matches(&self, config: &OutputConfig, source_name: &str) -> bool {
+        self.config.clone().with_enabled(true) == config.clone().with_enabled(true)
+            // Only sACN has a name of its own.
+            && (self.source_name == source_name || !matches!(config, OutputConfig::Sacn(_)))
+    }
+}
+
+/// Keeps outputs running that match the manifest.
+pub struct OutputManager {
+    outputs: Arc<Outputs>,
+    /// In the order of the manifest.
+    running: Vec<Running>,
+    artnet: Option<Arc<ArtNet>>,
+    cid: Option<Uuid>,
+}
+
+impl OutputManager {
+    pub fn new(outputs: Arc<Outputs>) -> Self {
+        Self {
+            outputs,
+            running: Vec::new(),
+            artnet: None,
+            cid: None,
+        }
+    }
+
+    /// Starts and stops outputs to match the manifest. Those that stay the same are not interrupted.
+    pub fn apply(&mut self, manifest: &Manifest, project: &Path, log: &Log) {
+        let mut old = std::mem::take(&mut self.running);
+        let mut keep: Vec<Option<Running>> = manifest
+            .outputs
+            .iter()
+            .map(|config| {
+                let i = old
+                    .iter()
+                    .position(|o| o.output.is_ok() && o.matches(config, &manifest.name))?;
+                Some(old.remove(i))
+            })
+            .collect();
+        // The rest stop before any new ones start, so that two never send the same thing.
+        drop(old);
+
+        for (config, kept) in manifest.outputs.iter().zip(&mut keep) {
+            let running = match kept.take() {
+                Some(mut kept) => {
+                    if let Ok(output) = &kept.output
+                        && kept.config.enabled() != config.enabled()
+                    {
+                        output.set_enabled(config.enabled());
+                    }
+                    kept.config = config.clone();
+                    kept
+                }
+                None => {
+                    let output = self.start(config, manifest, project, log);
+                    if let Err(error) = &output {
+                        let name = display_name(config);
+                        log.write(LogLevel::Error, format!("Output {name}: {error}"));
+                    }
+                    Running {
+                        config: config.clone(),
+                        source_name: manifest.name.clone(),
+                        output,
+                    }
+                }
+            };
+            self.running.push(running);
+        }
+    }
+
+    fn start(
+        &mut self,
+        config: &OutputConfig,
+        manifest: &Manifest,
+        project: &Path,
+        log: &Log,
+    ) -> Result<Output, String> {
+        let name = display_name(config);
+        let universe = |id: u32| UniverseId::new(id).map_err(|e| e.to_string());
+        let output = match config {
+            OutputConfig::Artnet(c) => {
+                let mapping = c.mapping().into_iter().map(|(id, address)| {
+                    let address = u16::try_from(address).ok().and_then(PortAddress::new);
+                    let address = address.ok_or("the Art-Net universe is too high")?;
+                    Ok((universe(id)?, address))
+                });
+                let universes = mapping.collect::<Result<_, String>>()?;
+                let target = match (c.host, &c.interface) {
+                    (Some(host), _) => host,
+                    (None, Some(interface)) => find_interface(interface)?
+                        .broadcast
+                        .ok_or(format!("{interface} cannot broadcast"))?,
+                    (None, None) => Ipv4Addr::BROADCAST,
+                };
+                let network = match &self.artnet {
+                    Some(network) => network.clone(),
+                    None => {
+                        let network = ArtNet::open(artnet::PORT).map_err(|e| e.to_string())?;
+                        self.artnet.insert(network).clone()
+                    }
+                };
+                let config = ArtNetConfig {
+                    target: SocketAddrV4::new(target, c.port.unwrap_or(artnet::PORT)),
+                    universes,
+                    sync: c.sync,
+                };
+                let driver = ArtNetOutput::new(&network, config);
+                self.outputs.start(&name, c.enabled, driver)
+            }
+            OutputConfig::Sacn(c) => {
+                let cid = *self.cid.get_or_insert_with(|| {
+                    let (cid, saved) = sacn_cid(project);
+                    if let Err(e) = saved {
+                        let message = format!("The sACN id could not be saved: {e}");
+                        log.write(LogLevel::Warn, message);
+                    }
+                    cid
+                });
+                let universes = config.universes().into_iter().map(universe);
+                let target = match (c.host, &c.interface) {
+                    (Some(host), _) => SacnTarget::Unicast(host),
+                    (None, interface) => {
+                        let interface = interface.as_deref().map(find_interface).transpose()?;
+                        let interface = interface.map(|i| i.ip);
+                        SacnTarget::Multicast { interface }
+                    }
+                };
+                let config = SacnConfig {
+                    target,
+                    port: c.port.unwrap_or(sacn::PORT),
+                    universes: universes.collect::<Result<_, _>>()?,
+                    priority: c.priority,
+                    source_name: c.source_name.clone().unwrap_or(manifest.name.clone()),
+                    cid,
+                    sync_universe: c.sync_universe,
+                };
+                let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
+                self.outputs.start(&name, c.enabled, driver)
+            }
+            _ => return Err("USB outputs are not supported yet".into()),
+        };
+        output.map_err(|e| e.to_string())
+    }
+
+    pub fn info(&self) -> Vec<OutputInfo> {
+        let outputs = self.running.iter().map(|running| OutputInfo {
+            name: display_name(&running.config),
+            destination: destination(&running.config),
+            enabled: running.config.enabled(),
+            status: match &running.output {
+                Ok(output) => Ok(output.status()),
+                Err(error) => Err(error.clone()),
+            },
+            config: running.config.clone(),
+        });
+        outputs.collect()
+    }
+
+    /// The Art-Net nodes that have been found.
+    pub fn artnet_nodes(&self) -> Vec<artnet::Node> {
+        self.artnet
+            .as_ref()
+            .map_or(vec![], |network| network.nodes())
+    }
+}
+
+fn display_name(config: &OutputConfig) -> String {
+    if let Some(name) = config.name() {
+        return name.into();
+    }
+    let kind = match config {
+        OutputConfig::Artnet(_) => "Art-Net",
+        OutputConfig::Sacn(_) => "sACN",
+        OutputConfig::EnttecPro(_) => "Enttec Pro",
+        OutputConfig::OpenDmx(_) => "Open DMX",
+        OutputConfig::Dmxking(_) => "DMXking",
+        OutputConfig::Udmx(_) => "uDMX",
+        OutputConfig::Eurolite(_) => "Eurolite",
+    };
+    kind.into()
+}
+
+fn destination(config: &OutputConfig) -> String {
+    let (host, interface, all) = match config {
+        OutputConfig::Artnet(c) => (c.host, &c.interface, "broadcast"),
+        OutputConfig::Sacn(c) => (c.host, &c.interface, "multicast"),
+        OutputConfig::EnttecPro(c)
+        | OutputConfig::OpenDmx(c)
+        | OutputConfig::Dmxking(c)
+        | OutputConfig::Udmx(c)
+        | OutputConfig::Eurolite(c) => return c.device.clone().unwrap_or("auto".into()),
+    };
+    match (host, interface) {
+        (Some(host), _) => host.to_string(),
+        (None, Some(interface)) => format!("{all} on {interface}"),
+        (None, None) => all.into(),
+    }
+}
+
+struct Interface {
+    ip: Ipv4Addr,
+    broadcast: Option<Ipv4Addr>,
+}
+
+/// Finds a network interface by name or address.
+fn find_interface(wanted: &str) -> Result<Interface, String> {
+    let interfaces = if_addrs::get_if_addrs().map_err(|e| e.to_string())?;
+    let found = interfaces
+        .iter()
+        .find_map(|interface| match &interface.addr {
+            if_addrs::IfAddr::V4(addr) => {
+                let matches = interface.name == wanted || IpAddr::V4(addr.ip).to_string() == wanted;
+                matches.then_some(Interface {
+                    ip: addr.ip,
+                    broadcast: addr.broadcast,
+                })
+            }
+            if_addrs::IfAddr::V6(_) => None,
+        });
+    found.ok_or_else(|| format!("there is no network interface '{wanted}' with an IPv4 address"))
+}

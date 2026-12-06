@@ -13,12 +13,13 @@ use std::{
 
 use iridian_core::{Frame, ShowGraph};
 use iridian_engine::{Engine, FrameRate, LoopStats};
+use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
     LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
 };
 
-use crate::Log;
+use crate::{Log, OutputInfo, outputs::OutputManager};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
@@ -62,6 +63,7 @@ struct Shared {
     project: PathBuf,
     name: String,
     engine: Engine,
+    outputs: Mutex<OutputManager>,
     log: Arc<Log>,
     script: Mutex<ScriptStatus>,
 }
@@ -83,11 +85,16 @@ impl Session {
             .canonicalize()
             .map_err(|e| OpenError::Folder(project.into(), e))?;
         let manifest = Manifest::load(&project)?;
-        let engine = Engine::start(frame_rate(&manifest), |_| {}).map_err(OpenError::Engine)?;
+        let outputs = Arc::new(Outputs::new());
+        let mut manager = OutputManager::new(outputs.clone());
+        manager.apply(&manifest, &project, &log);
+        let publish = move |frame| outputs.publish(frame);
+        let engine = Engine::start(frame_rate(&manifest), publish).map_err(OpenError::Engine)?;
         let shared = Arc::new(Shared {
             project,
             name: manifest.name,
             engine,
+            outputs: Mutex::new(manager),
             log,
             script: Mutex::default(),
         });
@@ -148,6 +155,16 @@ impl Session {
     /// The latest frame.
     pub fn frame(&self) -> Arc<Frame> {
         self.shared.engine.frame()
+    }
+
+    /// The outputs, in the order of the manifest.
+    pub fn outputs(&self) -> Vec<OutputInfo> {
+        self.shared.outputs.lock().unwrap().info()
+    }
+
+    /// The Art-Net nodes that have been found.
+    pub fn artnet_nodes(&self) -> Vec<Node> {
+        self.shared.outputs.lock().unwrap().artnet_nodes()
     }
 
     pub fn engine_stats(&self) -> LoopStats {
@@ -223,6 +240,9 @@ impl Controller {
         let project = &self.shared.project;
         let manifest = Manifest::load(project).map_err(|e| problem(e.to_string()))?;
         self.shared.engine.set_rate(frame_rate(&manifest));
+        let mut outputs = self.shared.outputs.lock().unwrap();
+        outputs.apply(&manifest, project, &self.shared.log);
+        drop(outputs);
         let options = ScriptOptions {
             project: project.clone(),
             entry: manifest.entry,
