@@ -67,4 +67,4 @@ Running scripts in a separate process would keep a script crash from stopping ou
 
 ### Engine timing
 
-The 44 Hz loop woke a median of 4 ms late, and up to 10 ms, **with no V8 running**. This comes from macOS scheduling an ordinary thread. The engine thread's planned real-time policy has to solve it, and the spike did not test that.
+The 44 Hz loop woke a median of 4 ms late, and up to 10 ms, **with no V8 running**. This comes from macOS scheduling an ordinary thread. The engine thread's planned real-time policy has to solve it, and the spike did not test that. It does: see [the engine's measured timing](../architecture/engine.md#measured-timing).
