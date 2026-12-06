@@ -3,6 +3,7 @@
 use std::net::Ipv4Addr;
 
 use iridian_project::Manifest;
+use iridian_script::LogLevel;
 use iridian_show::{OutputInfo, OutputState, Session};
 use serde::Serialize;
 use serde_json::Value;
@@ -97,4 +98,28 @@ pub fn edit_output(
     let open = open.as_ref().ok_or("No project is open")?;
     Manifest::edit_output(open.session.project(), index, old.as_ref(), new)
         .map_err(|e| e.to_string())
+}
+
+/// Enables or disables an output, at once and in the manifest. `old` is how it is written there.
+#[tauri::command]
+pub fn set_output_enabled(state: tauri::State<State>, index: usize, old: Value, enabled: bool) {
+    let open = state.open.lock().unwrap();
+    let Some(open) = open.as_ref() else { return };
+    let session = &open.session;
+    session.set_output_enabled(index, &old, enabled);
+    if session.outputs_overridden() {
+        // Until it is closed.
+        return;
+    }
+    let mut new = old.clone();
+    if let Some(output) = new.as_object_mut() {
+        if enabled {
+            output.shift_remove("enabled");
+        } else {
+            output.insert("enabled".into(), false.into());
+        }
+    }
+    if let Err(error) = Manifest::edit_output(session.project(), index, Some(&old), Some(new)) {
+        state.log.write(LogLevel::Warn, error.to_string());
+    }
 }

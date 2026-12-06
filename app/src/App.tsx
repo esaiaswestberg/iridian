@@ -9,6 +9,7 @@ import { useCore } from './core'
 import { autosaveLayout, restoreLayout } from './layout'
 import { applyDefaultLayout, panelComponents } from './panels'
 import { PanelMenu } from './PanelMenu'
+import { PanicControls } from './PanicControls'
 import { StatusBar } from './StatusBar'
 import { Welcome } from './Welcome'
 
@@ -21,9 +22,12 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
       <header className="toolbar">
         {api && <PanelMenu api={api} onReset={() => applyDefaultLayout(api)} />}
         {project && (
-          <span className="project" title={project.path}>
-            {project.name}
-          </span>
+          <>
+            <span className="project" title={project.path}>
+              {project.name}
+            </span>
+            <PanicControls />
+          </>
         )}
       </header>
       <main className="dock">

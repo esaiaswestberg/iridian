@@ -11,13 +11,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use iridian_core::{Frame, ShowGraph};
+use iridian_core::{Frame, ShowGraph, show::Command};
 use iridian_engine::{Engine, FrameRate, LoopStats};
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
     LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
 };
+
+use serde_json::Value;
 
 use crate::{Log, OutputInfo, outputs::OutputManager};
 
@@ -83,11 +85,21 @@ impl Session {
     /// Opens a project and starts loading its code, now and whenever it changes. The session opens even if that fails later, so
     /// that the code can be fixed.
     pub fn open(project: &Path, log: Arc<Log>) -> Result<Self, OpenError> {
+        Self::open_with(project, log, true)
+    }
+
+    /// As `open`, but sends nothing until told to if `outputs_enabled` is false.
+    pub fn open_with(
+        project: &Path,
+        log: Arc<Log>,
+        outputs_enabled: bool,
+    ) -> Result<Self, OpenError> {
         let project = project
             .canonicalize()
             .map_err(|e| OpenError::Folder(project.into(), e))?;
         let manifest = Manifest::load(&project)?;
         let outputs = Arc::new(Outputs::new());
+        outputs.set_enabled(outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
         let publish = move |frame| outputs.publish(frame);
@@ -169,6 +181,32 @@ impl Session {
     /// The outputs, in the order of the manifest.
     pub fn outputs(&self) -> Vec<OutputInfo> {
         self.shared.outputs.lock().unwrap().info()
+    }
+
+    /// Enables or disables an output until the manifest says otherwise. `json` is how the output is
+    /// written in the manifest.
+    pub fn set_output_enabled(&self, index: usize, json: &Value, enabled: bool) {
+        let mut outputs = self.shared.outputs.lock().unwrap();
+        outputs.set_enabled(index, json, enabled);
+    }
+
+    /// Whether any output may send.
+    pub fn outputs_enabled(&self) -> bool {
+        self.shared.outputs.lock().unwrap().all_enabled()
+    }
+
+    /// Enables or disables all outputs at once. Those disabled individually stay so.
+    pub fn set_outputs_enabled(&self, enabled: bool) {
+        self.shared.outputs.lock().unwrap().set_all_enabled(enabled);
+    }
+
+    pub fn blackout(&self) -> bool {
+        self.shared.engine.blackout()
+    }
+
+    /// While on, every channel is zero.
+    pub fn set_blackout(&self, on: bool) {
+        self.shared.engine.set_blackout(on);
     }
 
     /// Whether the outputs come from this machine's overrides, and not from `iridian.json`.
@@ -311,6 +349,11 @@ impl Controller {
         let diff = show.changes_since(&self.shared.engine.show()).to_string();
         self.shared.engine.commit(show);
         self.running = Some(loading.script);
+        for command in &loaded.declarations.commands {
+            match command {
+                Command::Blackout { on } => self.shared.engine.set_blackout(*on),
+            }
+        }
 
         let load_time = loading.started.elapsed();
         *self.shared.script.lock().unwrap() = ScriptStatus {

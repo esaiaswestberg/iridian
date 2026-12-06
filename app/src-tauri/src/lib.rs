@@ -7,6 +7,7 @@ mod files;
 mod layout;
 mod menu;
 mod outputs;
+mod panic;
 mod project;
 mod recent;
 mod state;
@@ -29,6 +30,9 @@ pub fn run() {
             layout::load_layout,
             layout::save_layout,
             outputs::edit_output,
+            outputs::set_output_enabled,
+            panic::set_blackout,
+            panic::set_outputs_enabled,
             project::choose_project,
             project::open_project,
             state::connect,

@@ -61,8 +61,8 @@ Universes are only sent if the show uses them, by patching a fixture or writing 
 
 ## Output control
 
-- **Output enable:** a global toggle, plus one per output. When an output is disabled it stops sending, which is not the same as sending zeros.
-- **Blackout:** sends zeros on all outputs. Mapped to a keyboard shortcut and available from code as `output.blackout()`.
+- **Output enable:** a global toggle (⇧⌘E), plus one per output in the **Outputs & devices** panel. When an output is disabled it stops sending, which is not the same as sending zeros. The global toggle stays off if you open another project.
+- **Blackout:** sends zeros on all channels (⌘B). From code, use `output.blackout()` and `output.blackout(false)`.
 - **DMX monitor:** a live grid of channel values per universe, showing which fixture owns each channel.
 
 ## RDM

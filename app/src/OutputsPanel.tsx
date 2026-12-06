@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { editOutput, type Output, type OutputConfig, useCore } from './core'
+import { editOutput, type Output, type OutputConfig, setOutputEnabled, useCore } from './core'
 
 const stateText = {
   idle: 'Idle: the show does not use its universes',
@@ -32,6 +32,7 @@ export function OutputsPanel() {
         ) : (
           <OutputRow
             key={i}
+            index={i}
             output={output}
             {...(!overridden && { onEdit: () => setEditing(i) })}
           />
@@ -51,7 +52,8 @@ export function OutputsPanel() {
   )
 }
 
-function OutputRow({ output, onEdit }: { output: Output; onEdit?: () => void }) {
+function OutputRow(props: { index: number; output: Output; onEdit?: () => void }) {
+  const { index, output, onEdit } = props
   const type = typeNames[output.json.type] ?? output.json.type
   const status =
     output.state === 'connected' ? `Sending ${output.fps} fps` : stateText[output.state]
@@ -71,6 +73,14 @@ function OutputRow({ output, onEdit }: { output: Output; onEdit?: () => void }) 
           {output.error && `: ${output.error}`}
         </div>
       </div>
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={output.enabled}
+          onChange={(e) => setOutputEnabled(index, output.json, e.target.checked)}
+        />
+        On
+      </label>
       {onEdit && (
         <button type="button" onClick={onEdit} aria-label={`Edit ${output.name}`}>
           Edit

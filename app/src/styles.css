@@ -373,3 +373,26 @@ input::placeholder {
 .dmx-cell.zero {
   color: #566078;
 }
+
+.panic {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.panic button {
+  border: 1px solid #2a3142;
+}
+
+.panic .alert {
+  border-color: transparent;
+  color: #fff;
+  background: #c93c37;
+}
+
+.switch {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 0;
+}

@@ -1,6 +1,9 @@
 //! Opening and closing projects.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::Ordering::Relaxed,
+};
 
 use iridian_project::Manifest;
 use iridian_script::LogLevel;
@@ -54,7 +57,11 @@ fn replace(state: &State, project: &Path) -> Result<(), OpenError> {
     Manifest::load(project)?;
     // Closed first, so that the two never send at the same time.
     *open = None;
-    let session = Session::open(project, state.log.clone())?;
+    let session = Session::open_with(
+        project,
+        state.log.clone(),
+        state.outputs_enabled.load(Relaxed),
+    )?;
     let project = session.project();
     let message = format!("Opened {}", project.display());
     state.log.write(LogLevel::Info, message);

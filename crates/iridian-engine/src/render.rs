@@ -8,11 +8,17 @@ use crate::{Tick, Universes};
 #[derive(Default)]
 pub struct Renderer {
     universes: Universes,
+    blackout: bool,
 }
 
 impl Renderer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// While on, every channel is zero.
+    pub fn set_blackout(&mut self, on: bool) {
+        self.blackout = on;
     }
 
     pub fn render(&mut self, show: &ShowGraph, tick: Tick) -> Frame {
@@ -30,6 +36,10 @@ impl Renderer {
             for (index, value) in channels {
                 slots[*index] = *value;
             }
+        }
+        if self.blackout {
+            // After the rest, so that new universes are sent too.
+            self.universes.clear();
         }
         self.universes.publish(tick)
     }
@@ -137,6 +147,17 @@ mod tests {
         let show = dimmer(&[(raw, 7.0), level(1.0)]);
         let frame = Renderer::new().render(&show, tick(0));
         assert_eq!(slots(&frame)[510..], [7, 8]);
+    }
+
+    #[test]
+    fn blackout_sends_zeros_on_every_universe() {
+        let mut renderer = Renderer::new();
+        let show = dimmer(&[level(1.0)]);
+        renderer.set_blackout(true);
+        assert_eq!(slots(&renderer.render(&show, tick(0))), [0; 512]);
+        renderer.set_blackout(false);
+        let frame = renderer.render(&show, tick(1));
+        assert_eq!(slots(&frame)[510..], [255, 8]);
     }
 
     #[test]

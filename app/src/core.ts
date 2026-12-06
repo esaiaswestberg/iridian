@@ -13,6 +13,9 @@ export interface CoreState {
     /** Art-Net nodes that were found. */
     nodes: { ip: string; name: string }[]
   }
+  blackout: boolean
+  /** Whether any output may send. */
+  outputsEnabled: boolean
   /** The universes in use. */
   universes: number[]
 }
@@ -150,4 +153,18 @@ export function openProject(path: string) {
 /** Changes an output in the manifest. Without `old` it is added, and without `changed` it is removed. */
 export function editOutput(index: number, old: OutputConfig | null, changed: OutputConfig | null) {
   return invoke<void>('edit_output', { index, old, new: changed })
+}
+
+/** Enables or disables an output, at once and in the manifest. */
+export function setOutputEnabled(index: number, old: OutputConfig, enabled: boolean) {
+  void invoke('set_output_enabled', { index, old, enabled })
+}
+
+export function setBlackout(on: boolean) {
+  void invoke('set_blackout', { on })
+}
+
+/** Enables or disables all outputs at once. */
+export function setOutputsEnabled(enabled: boolean) {
+  void invoke('set_outputs_enabled', { enabled })
 }

@@ -57,7 +57,8 @@ for each fixture attribute:
 - **Layer level:** for HTP and scalar blends the contribution is scaled. For LTP the result is interpolated from the value below toward the layer's value.
 - **Release:** when a source stops writing (effect stopped, cue released), it may fade out. During the fade the layer interpolates toward "not writing", i.e. toward the value below.
 - The **programmer** layer is built in at priority 100, LTP, and is cleared with "Clear programmer".
-- A **grand master** and **blackout** are applied after the merge, to dimmer-class attributes only.
+- A **grand master** is applied after the merge, to dimmer-class attributes only.
+- **Blackout** comes last and sets every channel to zero, whatever wrote it, so that it can be relied on when something is wrong.
 
 ## Native generators
 
