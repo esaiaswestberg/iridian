@@ -26,6 +26,10 @@ One project is open at a time. Opening another closes the first, so that the two
 
 While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
 
+## Log
+
+Shows what scripts write with `console`, and errors from loading and running them. It can be limited to a level and filtered by text. Clicking a location opens it, for now in VS Code, Cursor or Zed (whichever is installed first in that order) or else in the default text editor.
+
 ## IPC
 
 - **Commands** (UI → core): Tauri `invoke`. Examples: set a control value, programmer edits, transport, apply in Show Lock, open a project.

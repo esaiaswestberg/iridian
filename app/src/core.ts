@@ -35,9 +35,31 @@ export interface OutputConfig {
   [key: string]: unknown
 }
 
-type CoreEvent = { type: 'state'; data: CoreState }
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+export interface Location {
+  file: string
+  line: number
+  column: number
+}
+
+export interface LogRecord {
+  number: number
+  /** Milliseconds since 1970. */
+  time: number
+  source: 'iridian' | 'script'
+  level: LogLevel
+  message: string
+  location: Location | null
+}
+
+/** Older records are forgotten. */
+const LOG_CAPACITY = 2000
+
+type CoreEvent = { type: 'state'; data: CoreState } | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
+let log: LogRecord[] = []
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void) {
@@ -45,12 +67,17 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
+function notify() {
+  for (const listener of listeners) listener()
+}
+
 /** Connects to the core. Resolves once its state is known. */
 export async function connect() {
   await new Promise<void>((resolve, reject) => {
     const channel = new Channel<CoreEvent>((event) => {
-      state = event.data
-      for (const listener of listeners) listener()
+      if (event.type === 'state') state = event.data
+      else log = [...log, ...event.data].slice(-LOG_CAPACITY)
+      notify()
       resolve()
     })
     invoke('connect', { channel }).catch(reject)
@@ -62,6 +89,23 @@ export function useCore<T>(select: (state: CoreState) => T): T {
   return useSyncExternalStore(subscribe, () => {
     if (!state) throw new Error('Not connected to the core')
     return select(state)
+  })
+}
+
+/** What has been logged, oldest first. */
+export function useLog() {
+  return useSyncExternalStore(subscribe, () => log)
+}
+
+export function clearLog() {
+  log = []
+  notify()
+}
+
+/** Opens a place in the project's code in an editor. */
+export function openLocation({ file, line, column }: Location) {
+  invoke('open_location', { file, line, column }).catch((error: unknown) => {
+    console.error('Could not open the file:', error)
   })
 }
 

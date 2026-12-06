@@ -1,5 +1,6 @@
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 import type { ComponentType } from 'react'
+import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
 
 const titles = {
@@ -21,6 +22,7 @@ export const panels = Object.entries(titles) as [PanelId, string][]
 
 const contents: Partial<Record<string, ComponentType>> = {
   outputs: OutputsPanel,
+  log: LogPanel,
 }
 
 function Panel({ api }: IDockviewPanelProps) {
