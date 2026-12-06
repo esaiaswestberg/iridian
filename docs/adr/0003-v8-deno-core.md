@@ -61,7 +61,9 @@ None of the 21 hostile scripts crashed the process, but the 256 MB heap limit is
 - The prototype handles the limit by terminating the script and raising the limit while it unwinds, because V8 aborts the process if it hits a limit that is not raised. A native call does not stop until it returns, and can use far more meanwhile. `JSON.stringify` reached 4.4 GB when the watchdog was set to 15 s instead of 250 ms.
 - Typed arrays are not counted. A script allocated 2.9 GB of them unhindered.
 
-Running scripts in a separate process would remove this risk, at the cost of inter-process communication and a more complex build.
+Running scripts in a separate process would keep a script crash from stopping output, at the cost of inter-process communication and a more complex build.
+
+**Decision:** scripts stay in-process, and we accept the remaining risk. To reduce it, the app monitors its own memory use and terminates a runaway script. The interface between script and engine stays message-based, so that scripts can move to a separate process later.
 
 ### Engine timing
 

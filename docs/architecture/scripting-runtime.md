@@ -36,7 +36,7 @@ A background TypeScript language service (`tsc` running in a separate worker pro
 - The script thread is separate from the engine thread. The engine never blocks on it.
 - Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
 - If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. A new isolate is started from the last good code straight away, without waiting for the old one to stop, and the engine keeps outputting the last values meanwhile.
-- The V8 heap limit is configured, and near-OOM triggers the same recovery. The limit is soft: native calls can exceed it, and typed arrays are not counted.
+- The V8 heap limit is configured, and near-OOM triggers the same recovery. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
 
 ## SDK ↔ engine protocol
 
