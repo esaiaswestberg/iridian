@@ -84,4 +84,4 @@ pnpm lint
 
 ## License
 
-By contributing you agree that your contributions are licensed under [GPL-3.0](LICENSE).
+By contributing you agree that your contributions are licensed under [GPL-3.0](LICENSE), or MIT for `packages/sdk` and fixture packages. Don't copy GPL code into the MIT packages.
