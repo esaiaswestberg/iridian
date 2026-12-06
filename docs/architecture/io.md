@@ -35,7 +35,7 @@ macOS specifics: FTDI devices use the Apple VCP driver for serial. Open DMX need
 | OSC | `rosc` over UDP, configurable port |
 | Ableton Link | `rusty_link` (Link SDK bindings) |
 | MTC | Quarter-frame and full-frame parsing from MIDI |
-| LTC | Decode from an audio input (`libltc` bindings or a native Rust decoder) |
+| LTC | Decode from an audio input with a native Rust decoder ([ADR-0014](../adr/0014-native-ltc-decoder.md)) |
 | Art-Net Timecode | `ArtTimeCode` packets |
 | MIDI clock | 24 PPQN, start/stop/continue, with tempo smoothing |
 | Audio | CoreAudio via `cpal`. FFT bands, onset detection, BPM estimation |
