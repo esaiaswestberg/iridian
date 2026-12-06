@@ -53,6 +53,7 @@ Measured for [#4](https://github.com/esaiaswestberg/iridian/issues/4) on 2026-12
 4. **Never wait for a terminated script.** Most stop within 50 ms, but a native sort of 30 million numbers took 1.2 s and building one huge array took 3.4 s. Recovery must start the replacement straight away and let the old thread finish by itself.
 5. **Batch values in a typed array** and cache transpiled code.
 6. **Exempt the first frame after a load from the 5 ms budget.** It takes 4–10 ms, before V8 has optimised the code.
+7. **Turn off V8's loop unrolling** (`--no-turboshaft-loop-unrolling`). Found in [#18](https://github.com/esaiaswestberg/iridian/issues/18), after the spike: with it on, V8 compiles some endless loops, such as `for (;;) new Array(1000)`, so that `terminate_execution` has no effect. They would run until V8 is out of memory and ends the app. With it off, all of 104 kinds of endless loop could be stopped.
 
 ### Remaining risk: memory
 
