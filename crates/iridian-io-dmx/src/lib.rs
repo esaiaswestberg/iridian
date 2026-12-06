@@ -4,6 +4,7 @@ pub mod artnet;
 mod driver;
 mod mailbox;
 mod output;
+pub mod sacn;
 mod udp;
 
 pub use driver::{OutputDriver, OutputError};

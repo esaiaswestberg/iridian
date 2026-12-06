@@ -12,6 +12,7 @@ my-show/
 ├── assets/               # audio tracks, venue models (committed or LFS)
 └── .iridian/             # local, gitignored
     ├── state.json        # persisted control values
+    ├── sacn-cid          # identifies this machine's sACN streams
     ├── cache/            # transpiled code, converted GDTF models
     └── logs/
 ```
