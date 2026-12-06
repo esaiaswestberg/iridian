@@ -2351,6 +2351,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 name = "iridian-app"
 version = "0.0.0"
 dependencies = [
+ "iridian-core",
  "iridian-project",
  "iridian-script",
  "iridian-show",

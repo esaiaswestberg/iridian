@@ -326,3 +326,50 @@ input::placeholder {
   color: #ff7b72;
   background: #f8514918;
 }
+
+.dmx {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dmx-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 6px;
+}
+
+.dmx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 1px;
+  align-content: start;
+  flex: 1;
+  padding: 0 6px 6px;
+  overflow: auto;
+}
+
+.dmx-cell {
+  --level: 0;
+  display: grid;
+  justify-items: center;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  background: rgb(47 95 208 / calc(0.1 + 0.9 * var(--level)));
+}
+
+.dmx-cell:hover {
+  outline: 1px solid #d5d9e2;
+}
+
+.dmx-cell small {
+  font-size: 9px;
+  color: #9aa3b5;
+}
+
+.dmx-cell.zero {
+  color: #566078;
+}

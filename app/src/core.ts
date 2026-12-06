@@ -13,6 +13,8 @@ export interface CoreState {
     /** Art-Net nodes that were found. */
     nodes: { ip: string; name: string }[]
   }
+  /** The universes in use. */
+  universes: number[]
 }
 
 export interface Output {
@@ -107,6 +109,34 @@ export function openLocation({ file, line, column }: Location) {
   invoke('open_location', { file, line, column }).catch((error: unknown) => {
     console.error('Could not open the file:', error)
   })
+}
+
+export interface ChannelOwner {
+  /** Its id. */
+  fixture: string
+  channel: string
+  attribute: string | null
+  /** Which of the fixture's channels it is, from 1. */
+  position: number
+  /** How many channels the fixture has. */
+  footprint: number
+}
+
+/** The fixture that uses a channel, counted from 0. */
+export function channelOwner(universe: number, channel: number) {
+  return invoke<ChannelOwner | null>('channel_owner', { universe, channel })
+}
+
+/** Calls back with a universe's values many times a second. Returns a function that stops it. */
+export function watchUniverse(universe: number, onValues: (values: Uint8Array) => void) {
+  const channel = new Channel<ArrayBuffer>((values) => onValues(new Uint8Array(values)))
+  invoke('watch_universe', { universe, channel }).catch((error: unknown) => {
+    console.error('Could not watch the universe:', error)
+  })
+  return () => {
+    channel.onmessage = () => {}
+    void invoke('unwatch_universe', { channel: channel.id })
+  }
 }
 
 export function chooseProject() {

@@ -1,6 +1,7 @@
 //! Tauri commands and event bridge.
 
 mod activity;
+mod dmx;
 mod editor;
 mod files;
 mod layout;
@@ -21,6 +22,9 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            dmx::channel_owner,
+            dmx::unwatch_universe,
+            dmx::watch_universe,
             editor::open_location,
             layout::load_layout,
             layout::save_layout,
@@ -36,6 +40,7 @@ pub fn run() {
             let app = app.handle();
             menu::update(app);
             state::start_updates(app.clone());
+            dmx::start(app.clone());
             if let Some(path) = std::env::args_os().nth(1) {
                 project::open(app, PathBuf::from(path));
             }
