@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use iridian_show::Log;
+use iridian_show::{Log, LogRecord};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
@@ -26,6 +26,8 @@ pub struct State {
 struct Ui {
     channel: Channel<Event>,
     last: Option<Snapshot>,
+    /// The number of the last log record.
+    logged: u64,
 }
 
 /// What the UI shows.
@@ -46,7 +48,9 @@ pub struct ProjectInfo {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum Event {
-    State(Snapshot),
+    /// Boxed, as it is much larger than the others.
+    State(Box<Snapshot>),
+    Log(Vec<LogRecord>),
 }
 
 impl State {
@@ -77,8 +81,13 @@ impl State {
         let Some(ui) = &mut *ui else { return };
         let snapshot = self.snapshot();
         if ui.last.as_ref() != Some(&snapshot) {
-            let _ = ui.channel.send(Event::State(snapshot.clone()));
+            let _ = ui.channel.send(Event::State(Box::new(snapshot.clone())));
             ui.last = Some(snapshot);
+        }
+        let records = self.log.since(ui.logged);
+        if let Some(last) = records.last() {
+            ui.logged = last.number;
+            let _ = ui.channel.send(Event::Log(records));
         }
     }
 }
@@ -99,5 +108,6 @@ pub fn connect(state: tauri::State<State>, channel: Channel<Event>) {
     *state.ui.lock().unwrap() = Some(Ui {
         channel,
         last: None,
+        logged: 0,
     });
 }

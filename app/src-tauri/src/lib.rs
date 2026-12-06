@@ -1,6 +1,7 @@
 //! Tauri commands and event bridge.
 
 mod activity;
+mod editor;
 mod files;
 mod layout;
 mod menu;
@@ -20,6 +21,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            editor::open_location,
             layout::load_layout,
             layout::save_layout,
             outputs::edit_output,

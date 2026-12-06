@@ -259,3 +259,70 @@ select {
 input::placeholder {
   color: #566078;
 }
+
+.log {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.log-controls {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+}
+
+.log-controls input {
+  flex: 1;
+  max-width: 300px;
+}
+
+.log-list {
+  flex: 1;
+  overflow: auto;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.log-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 1px 8px;
+}
+
+.log-time {
+  flex: none;
+  color: #566078;
+}
+
+.log-message {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-location {
+  flex: none;
+  padding: 0 4px;
+  text-decoration: underline;
+  color: #7d869a;
+}
+
+.log-row.debug {
+  color: #7d869a;
+}
+
+.log-row.warn {
+  color: #e3b341;
+  background: #d2992214;
+}
+
+.log-row.error {
+  color: #ff7b72;
+  background: #f8514918;
+}
