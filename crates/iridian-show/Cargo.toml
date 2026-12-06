@@ -1,0 +1,22 @@
+[package]
+name = "iridian-show"
+description = "Runs a project: ties together the engine, the script and the outputs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iridian-core = { path = "../iridian-core" }
+iridian-engine = { path = "../iridian-engine" }
+iridian-project = { path = "../iridian-project" }
+iridian-script = { path = "../iridian-script" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap = "1"
 iridian-core = { path = "../iridian-core" }
 thiserror = "2"
 

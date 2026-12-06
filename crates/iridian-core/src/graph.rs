@@ -1,0 +1,457 @@
+//! A show that has been checked, ready for the engine.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt,
+};
+
+use crate::{
+    Location, UNIVERSE_SIZE, UniverseId,
+    show::{ChannelSpec, Declarations, FixtureDeclaration, Target, Write},
+};
+
+/// Something wrong with what a script declared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub message: String,
+    pub location: Option<Location>,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match &self.location {
+            Some(location) => write!(f, "{location}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fixture {
+    pub id: String,
+    pub universe: UniverseId,
+    /// The first channel, from 1.
+    pub address: u16,
+    pub channels: Vec<ChannelSpec>,
+    pub declared_at: Option<Location>,
+}
+
+impl Fixture {
+    /// The last channel, from 1.
+    pub fn end(&self) -> u16 {
+        self.address + self.channels.len() as u16 - 1
+    }
+}
+
+/// The values that top-level code has set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BaseLayer {
+    /// The value of each attribute, by the fixture's position in the show.
+    pub attributes: Vec<HashMap<String, f64>>,
+    /// Channel values by index, from 0. These win over attributes.
+    pub raw: BTreeMap<UniverseId, BTreeMap<usize, u8>>,
+}
+
+/// A show in which everything makes sense.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowGraph {
+    pub fixtures: Vec<Fixture>,
+    pub base: BaseLayer,
+}
+
+impl ShowGraph {
+    /// Checks what a script declared. Reports as many problems as it can find.
+    pub fn build(declarations: &Declarations) -> Result<Self, Vec<Problem>> {
+        let mut problems = Vec::new();
+        let mut fixtures: Vec<Fixture> = Vec::new();
+        let mut positions = HashMap::new();
+        for declaration in &declarations.fixtures {
+            match check_fixture(declaration) {
+                Ok(fixture) => {
+                    if let Some(message) = conflict(&fixture, &fixtures) {
+                        problems.push(Problem {
+                            message,
+                            location: fixture.declared_at.clone(),
+                        });
+                    }
+                    positions
+                        .entry(fixture.id.clone())
+                        .or_insert(fixtures.len());
+                    fixtures.push(fixture);
+                }
+                Err(message) => problems.push(Problem {
+                    message,
+                    location: declaration.declared_at.clone(),
+                }),
+            }
+        }
+
+        let mut base = BaseLayer {
+            attributes: vec![HashMap::new(); fixtures.len()],
+            ..Default::default()
+        };
+        // Otherwise there would be follow-on errors about fixtures that could not be created.
+        if problems.is_empty() {
+            for write in &declarations.values {
+                if let Err(message) = base.add(write, &fixtures, &positions) {
+                    problems.push(Problem {
+                        message,
+                        location: write.written_at.clone(),
+                    });
+                }
+            }
+        }
+        if problems.is_empty() {
+            Ok(Self { fixtures, base })
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The fixture that owns a channel, and which of its channels it is. Both count from 0.
+    pub fn owner(&self, universe: UniverseId, index: usize) -> Option<(&Fixture, usize)> {
+        self.fixtures.iter().find_map(|fixture| {
+            let first = usize::from(fixture.address) - 1;
+            let channel = index.checked_sub(first)?;
+            let owned = fixture.universe == universe && channel < fixture.channels.len();
+            owned.then_some((fixture, channel))
+        })
+    }
+
+    /// What is different from an earlier version of the show.
+    pub fn changes_since(&self, earlier: &Self) -> GraphDiff {
+        let by_id = |graph: &'_ Self| -> BTreeMap<String, usize> {
+            let ids = graph.fixtures.iter().enumerate();
+            ids.map(|(i, fixture)| (fixture.id.clone(), i)).collect()
+        };
+        let (old, new) = (by_id(earlier), by_id(self));
+        let mut diff = GraphDiff::default();
+        for (id, i) in &new {
+            match old.get(id) {
+                None => diff.added.push(id.clone()),
+                Some(j) => {
+                    let (a, b) = (&self.fixtures[*i], &earlier.fixtures[*j]);
+                    let same = (a.universe, a.address, &a.channels)
+                        == (b.universe, b.address, &b.channels);
+                    if !same {
+                        diff.repatched.push(id.clone());
+                    }
+                }
+            }
+        }
+        let removed = old.keys().filter(|id| !new.contains_key(*id));
+        diff.removed = removed.cloned().collect();
+        diff
+    }
+}
+
+/// How two versions of a show differ, by fixture id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GraphDiff {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    /// Fixtures whose channels are different or somewhere else.
+    pub repatched: Vec<String>,
+}
+
+impl fmt::Display for GraphDiff {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let mut separator = "";
+        for (ids, what) in [
+            (&self.added, "added"),
+            (&self.removed, "removed"),
+            (&self.repatched, "repatched"),
+        ] {
+            if !ids.is_empty() {
+                let noun = if ids.len() == 1 {
+                    "fixture"
+                } else {
+                    "fixtures"
+                };
+                write!(f, "{separator}{} {noun} {what}", ids.len())?;
+                separator = ", ";
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
+    let FixtureDeclaration { id, patch, .. } = declaration;
+    if id.is_empty() {
+        return Err("A fixture's id must not be empty".into());
+    }
+    let whole = |value: f64, max: f64| value.fract() == 0.0 && (1.0..=max).contains(&value);
+    if !whole(patch.universe, u32::MAX.into()) {
+        let universe = patch.universe;
+        return Err(format!(
+            "Fixture '{id}' has the universe {universe}, but universes are numbered from 1"
+        ));
+    }
+    if !whole(patch.address, UNIVERSE_SIZE as f64) {
+        let address = patch.address;
+        return Err(format!(
+            "Fixture '{id}' has the address {address}, but addresses go from 1 to 512"
+        ));
+    }
+    if patch.channels.is_empty() {
+        return Err(format!("Fixture '{id}' has no channels"));
+    }
+    let last = patch.address as usize + patch.channels.len() - 1;
+    if last > UNIVERSE_SIZE {
+        return Err(format!(
+            "Fixture '{id}' does not fit: its {} channels would end at {last}, past 512",
+            patch.channels.len()
+        ));
+    }
+    Ok(Fixture {
+        id: id.clone(),
+        universe: UniverseId::new(patch.universe as u32).map_err(|e| e.to_string())?,
+        address: patch.address as u16,
+        channels: patch.channels.clone(),
+        declared_at: declaration.declared_at.clone(),
+    })
+}
+
+/// Describes why a fixture cannot exist along with the others.
+fn conflict(fixture: &Fixture, others: &[Fixture]) -> Option<String> {
+    let at = |other: &Fixture| match &other.declared_at {
+        Some(location) => format!(", at {location}"),
+        None => String::new(),
+    };
+    let id = &fixture.id;
+    if let Some(other) = others.iter().find(|other| other.id == *id) {
+        let at = at(other);
+        return Some(format!("There is already a fixture with the id '{id}'{at}"));
+    }
+    let other = others.iter().find(|other| {
+        other.universe == fixture.universe
+            && other.address <= fixture.end()
+            && fixture.address <= other.end()
+    })?;
+    let channels = |fixture: &Fixture| match (fixture.address, fixture.end()) {
+        (first, last) if first == last => format!("channel {first}"),
+        (first, last) => format!("channels {first}–{last}"),
+    };
+    Some(format!(
+        "Fixture '{id}' ({}) overlaps '{}' ({}) in universe {}{}",
+        channels(fixture),
+        other.id,
+        channels(other),
+        fixture.universe,
+        at(other)
+    ))
+}
+
+impl BaseLayer {
+    fn add(
+        &mut self,
+        write: &Write,
+        fixtures: &[Fixture],
+        positions: &HashMap<String, usize>,
+    ) -> Result<(), String> {
+        let position = |id: &String| {
+            let position = positions.get(id).copied();
+            position.ok_or_else(|| format!("There is no fixture with the id '{id}'"))
+        };
+        let (universe, channel) = match &write.target {
+            Target::Attribute { fixture, attribute } => {
+                let i = position(fixture)?;
+                let name = Some(attribute);
+                if !fixtures[i]
+                    .channels
+                    .iter()
+                    .any(|c| c.attribute.as_ref() == name)
+                {
+                    return Err(format!("Fixture '{fixture}' has no {attribute}"));
+                }
+                self.attributes[i].insert(attribute.clone(), write.value);
+                return Ok(());
+            }
+            Target::FixtureChannel { fixture, channel } => {
+                let fixture = &fixtures[position(fixture)?];
+                let count = fixture.channels.len();
+                if !(1..=count).contains(&(*channel as usize)) {
+                    return Err(format!(
+                        "Fixture '{}' has no channel {channel}, only 1 to {count}",
+                        fixture.id
+                    ));
+                }
+                let first = u32::from(fixture.address);
+                (fixture.universe, first + channel - 1)
+            }
+            Target::UniverseChannel { universe, channel } => {
+                let universe = UniverseId::new(*universe).map_err(|e| e.to_string())?;
+                (universe, *channel)
+            }
+        };
+        if !(1..=UNIVERSE_SIZE).contains(&(channel as usize)) {
+            return Err(format!("Channel {channel} does not exist, only 1 to 512"));
+        }
+        // `as` clamps.
+        let value = write.value.round() as u8;
+        let slots = self.raw.entry(universe).or_default();
+        slots.insert(channel as usize - 1, value);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::show::FixturePatch;
+
+    fn location(line: u32) -> Option<Location> {
+        Some(Location {
+            file: "src/rig.ts".into(),
+            line,
+            column: 1,
+        })
+    }
+
+    /// Fixtures from their id, universe, address and number of channels.
+    fn declare(fixtures: &[(&str, f64, f64, usize)]) -> Declarations {
+        let fixtures = fixtures.iter().enumerate();
+        let fixtures = fixtures.map(|(i, &(id, universe, address, channels))| {
+            let channels = (0..channels).map(|i| ChannelSpec {
+                name: format!("Channel {i}"),
+                attribute: (i == 0).then(|| "dimmer".into()),
+                default: 0,
+            });
+            FixtureDeclaration {
+                id: id.into(),
+                patch: FixturePatch {
+                    universe,
+                    address,
+                    channels: channels.collect(),
+                },
+                declared_at: location(i as u32 + 1),
+            }
+        });
+        Declarations {
+            fixtures: fixtures.collect(),
+            ..Default::default()
+        }
+    }
+
+    fn graph(fixtures: &[(&str, f64, f64, usize)]) -> ShowGraph {
+        ShowGraph::build(&declare(fixtures)).unwrap()
+    }
+
+    fn problems(declarations: &Declarations) -> Vec<String> {
+        let problems = ShowGraph::build(declarations).unwrap_err();
+        problems.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn problems_have_locations_and_are_reported_together() {
+        let declarations = declare(&[
+            ("a", 1.0, 1.0, 4),
+            ("a", 2.0, 1.0, 1),
+            ("b", 1.0, 4.0, 2),
+            ("c", 0.0, 1.0, 1),
+            ("d", 1.5, 1.0, 1),
+            ("e", 1.0, 513.0, 1),
+            ("f", 1.0, 510.0, 4),
+            ("", 1.0, 100.0, 1),
+            ("g", 1.0, f64::NAN, 1),
+        ]);
+        assert_eq!(
+            problems(&declarations),
+            [
+                "src/rig.ts:2:1: There is already a fixture with the id 'a', at src/rig.ts:1:1",
+                "src/rig.ts:3:1: Fixture 'b' (channels 4–5) overlaps 'a' (channels 1–4) in universe 1, at src/rig.ts:1:1",
+                "src/rig.ts:4:1: Fixture 'c' has the universe 0, but universes are numbered from 1",
+                "src/rig.ts:5:1: Fixture 'd' has the universe 1.5, but universes are numbered from 1",
+                "src/rig.ts:6:1: Fixture 'e' has the address 513, but addresses go from 1 to 512",
+                "src/rig.ts:7:1: Fixture 'f' does not fit: its 4 channels would end at 513, past 512",
+                "src/rig.ts:8:1: A fixture's id must not be empty",
+                "src/rig.ts:9:1: Fixture 'g' has the address NaN, but addresses go from 1 to 512",
+            ]
+        );
+    }
+
+    #[test]
+    fn neighbours_do_not_overlap() {
+        let graph = graph(&[
+            ("a", 1.0, 1.0, 4),
+            ("b", 1.0, 5.0, 508),
+            ("c", 2.0, 1.0, 512),
+        ]);
+        let universe = UniverseId::new(1).unwrap();
+        let owner = |index| {
+            graph
+                .owner(universe, index)
+                .map(|(f, i)| (f.id.as_str(), i))
+        };
+        assert_eq!(owner(3), Some(("a", 3)));
+        assert_eq!(owner(4), Some(("b", 0)));
+        assert_eq!(owner(511), Some(("b", 507)));
+        assert_eq!(graph.owner(UniverseId::new(3).unwrap(), 0), None);
+    }
+
+    #[test]
+    fn values_are_resolved_to_fixtures_and_channels() {
+        let mut declarations = declare(&[("a", 1.0, 10.0, 2)]);
+        let write = |target, value| Write {
+            target,
+            value,
+            written_at: location(9),
+        };
+        let attribute = |fixture: &str, attribute: &str| Target::Attribute {
+            fixture: fixture.into(),
+            attribute: attribute.into(),
+        };
+        let raw = |channel| Target::FixtureChannel {
+            fixture: "a".into(),
+            channel,
+        };
+        let channel = |channel| Target::UniverseChannel {
+            universe: 5,
+            channel,
+        };
+        declarations.values = vec![
+            write(attribute("a", "dimmer"), 0.5),
+            write(raw(2), 99.6),
+            write(channel(512), 300.0),
+            write(channel(1), -1.0),
+        ];
+        let base = ShowGraph::build(&declarations).unwrap().base;
+        assert_eq!(base.attributes[0]["dimmer"], 0.5);
+        let universe = |id| &base.raw[&UniverseId::new(id).unwrap()];
+        assert_eq!(*universe(1), BTreeMap::from([(10, 100)]));
+        assert_eq!(*universe(5), BTreeMap::from([(0, 0), (511, 255)]));
+
+        declarations.values = vec![
+            write(attribute("a", "pan"), 0.5),
+            write(attribute("x", "dimmer"), 0.5),
+            write(raw(3), 0.0),
+            write(channel(513), 0.0),
+        ];
+        assert_eq!(
+            problems(&declarations),
+            [
+                "src/rig.ts:9:1: Fixture 'a' has no pan",
+                "src/rig.ts:9:1: There is no fixture with the id 'x'",
+                "src/rig.ts:9:1: Fixture 'a' has no channel 3, only 1 to 2",
+                "src/rig.ts:9:1: Channel 513 does not exist, only 1 to 512",
+            ]
+        );
+    }
+
+    #[test]
+    fn versions_of_a_show_are_compared_by_id() {
+        let old = graph(&[("a", 1.0, 1.0, 1), ("b", 1.0, 2.0, 1), ("c", 1.0, 3.0, 1)]);
+        let new = graph(&[("d", 1.0, 9.0, 1), ("b", 1.0, 5.0, 1), ("c", 1.0, 3.0, 1)]);
+        let diff = new.changes_since(&old);
+        assert_eq!(
+            diff.to_string(),
+            "1 fixture added, 1 fixture removed, 1 fixture repatched"
+        );
+        assert_eq!(
+            (&*diff.added, &*diff.removed),
+            (&["d".into()][..], &["a".into()][..])
+        );
+        assert_eq!(new.changes_since(&new), GraphDiff::default());
+    }
+}

@@ -58,6 +58,7 @@ See [Repository layout](repo-layout.md) for the full structure.
 | `iridian-io-input` | MIDI, OSC, Ableton Link, timecode (MTC/LTC/Art-Net TC) |
 | `iridian-audio` | Playback, LTC decode, analysis |
 | `iridian-project` | Manifest, file watching, state persistence |
+| `iridian-show` | Runs a project: ties together the engine, the script and the outputs |
 | `iridian-app` | Tauri commands and event bridge |
 
 TypeScript packages:
