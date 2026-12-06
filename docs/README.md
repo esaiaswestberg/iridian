@@ -1,6 +1,6 @@
 # Iridian documentation
 
-Iridian is pre-alpha. These documents are a **specification written ahead of the code**: they describe what we intend to build, and they change as decisions are made. Where a document and the code disagree once code exists, open an issue.
+Iridian is pre-alpha. These documents are a **specification written ahead of the code**: they describe what we intend to build, and they change as decisions are made. [Getting started](guide/getting-started.md) shows what works today. Where a document and the code disagree once code exists, open an issue.
 
 ## Start here
 

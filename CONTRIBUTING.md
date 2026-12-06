@@ -1,6 +1,6 @@
 # Contributing to Iridian
 
-Iridian is in early planning. The most useful contributions right now are comments on the [docs](docs/) and on [issues](https://github.com/esaiaswestberg/iridian/issues).
+Iridian is in early development. The most useful contributions right now are comments on the [docs](docs/) and on [issues](https://github.com/esaiaswestberg/iridian/issues).
 
 ## How planning works
 
@@ -63,7 +63,7 @@ cargo build
 pnpm -r build
 ```
 
-Run the app with `pnpm tauri dev`.
+Run the app with `pnpm tauri dev`, or build it with `pnpm tauri build`.
 
 Before opening a PR:
 
