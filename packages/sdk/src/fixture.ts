@@ -1,4 +1,11 @@
-import { bridge, checkNumber, clamp, type ChannelSpec as DeclaredChannel } from './bridge'
+import {
+  bridge,
+  checkInteger,
+  checkNumber,
+  clamp,
+  type ChannelSpec as DeclaredChannel,
+} from './bridge'
+import { rawChannel, type RawChannel } from './universe'
 
 /** What an attribute's value means, by the attribute's name. */
 export interface Attributes {
@@ -32,6 +39,8 @@ export interface FixtureDefinition {
 
 export type ModeOf<D extends FixtureDefinition> = keyof D['modes'] & string
 
+type ChannelNameOf<D extends FixtureDefinition> = D['modes'][ModeOf<D>][number]['name']
+
 type AttributesOf<Channel> = Channel extends { readonly attribute: infer A extends AttributeName }
   ? A
   : never
@@ -39,6 +48,13 @@ type AttributesOf<Channel> = Channel extends { readonly attribute: infer A exten
 /** A fixture in the rig, with the attributes that its definition has. */
 export type Fixture<D extends FixtureDefinition = FixtureDefinition> = {
   readonly id: string
+  /**
+   * One of the fixture's channels, for what its attributes do not cover. Raw values win over
+   * attributes.
+   *
+   * @param channel Its number within the fixture, from 1, or its name.
+   */
+  raw(channel: number | ChannelNameOf<D>): RawChannel
 } & Pick<Attributes, AttributesOf<D['modes'][ModeOf<D>][number]>>
 
 export interface FixtureOptions<D extends FixtureDefinition> {
@@ -82,7 +98,12 @@ export function fixture<D extends FixtureDefinition>(
   for (const { attribute } of channels) {
     if (attribute) attributes[attribute] ??= scalar(id, attribute)
   }
-  return { id, ...attributes } as Fixture<D>
+  const raw = (channel: number | string) => {
+    const number = typeof channel === 'string' ? channelNumber(id, channels, channel) : channel
+    checkInteger(number, `A channel of fixture '${id}'`, 1, channels.length)
+    return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
+  }
+  return { id, raw, ...attributes } as Fixture<D>
 }
 
 function channelsOf<D extends FixtureDefinition>(
@@ -97,6 +118,15 @@ function channelsOf<D extends FixtureDefinition>(
     throw new Error(`Fixture '${id}' ${problem}. ${name} has: ${names.join(', ')}`)
   }
   return channels
+}
+
+function channelNumber(id: string, channels: readonly ChannelSpec[], name: string): number {
+  const index = channels.findIndex((channel) => channel.name === name)
+  if (index === -1) {
+    const names = channels.map((channel) => `'${channel.name}'`).join(', ')
+    throw new Error(`Fixture '${id}' has no channel '${name}', only ${names}`)
+  }
+  return index + 1
 }
 
 function scalar(fixture: string, attribute: AttributeName): Attribute {

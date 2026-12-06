@@ -54,7 +54,7 @@ impl Project {
 }
 
 fn code(main: &str) -> String {
-    let sdk = "import { fixture, universe } from '@iridian/sdk'";
+    let sdk = "import { defineFixture, fixture, universe } from '@iridian/sdk'";
     let fixtures = "import { Dimmer } from '@iridian/fixtures-generic'";
     format!("{sdk}; {fixtures}\n{main}")
 }
@@ -242,4 +242,53 @@ fixture(Dimmer, { id: 'b', universe: 1, address: 1 })",
         ]
     );
     assert_eq!(channel(&session, 10), Some(128));
+}
+
+const HAZER: &str = "
+const Hazer = defineFixture({
+  name: 'Hazer',
+  manufacturer: 'Test',
+  modes: { '3ch': [{ name: 'Level', attribute: 'dimmer' }, { name: 'Macro' }, { name: 'Fan', default: 9 }] },
+})
+const hazer = fixture(Hazer, { id: 'hazer', universe: 1, address: 100 })
+";
+
+#[test]
+fn raw_channels_are_output() {
+    let project = Project::new(&format!(
+        "{HAZER}
+hazer.dimmer.set(1)
+hazer.raw('Macro').set(40)
+hazer.raw(1).set(20)
+universe(1).channel(200).set(255)"
+    ));
+    let session = project.open();
+    wait("output", || channel(&session, 200) == Some(255));
+    // The raw value wins over the dimmer, and the fan has its default.
+    let values = [100, 101, 102].map(|n| channel(&session, n).unwrap());
+    assert_eq!(values, [20, 40, 9]);
+    assert_eq!(project.errors(), [""; 0]);
+}
+
+#[test]
+fn raw_channels_must_exist() {
+    for (code, expected) in [
+        (
+            "hazer.raw(4)",
+            "RangeError: A channel of fixture 'hazer' must be a whole number from 1 to 3, not 4",
+        ),
+        (
+            "hazer.raw('Nope' as any)",
+            "Error: Fixture 'hazer' has no channel 'Nope', only 'Level', 'Macro', 'Fan'",
+        ),
+    ] {
+        let project = Project::new(&format!("{HAZER}{code}"));
+        let session = project.open();
+        wait_for(&session, ScriptState::Failed);
+        assert!(
+            project.errors()[0].ends_with(expected),
+            "{:?}",
+            project.errors()
+        );
+    }
 }
