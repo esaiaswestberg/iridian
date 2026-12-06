@@ -41,11 +41,16 @@ pub fn open(app: &AppHandle, project: PathBuf) {
             Err(error) => {
                 let message = error.to_string();
                 state.log.write(LogLevel::Error, &message);
-                app.dialog()
+                let mut dialog = app
+                    .dialog()
                     .message(message)
                     .title(format!("Could not open {}", project.display()))
-                    .kind(MessageDialogKind::Error)
-                    .show(|_| {});
+                    .kind(MessageDialogKind::Error);
+                // Without one, it would be somewhere else on the screen.
+                if let Some(window) = app.get_webview_window("main") {
+                    dialog = dialog.parent(&window);
+                }
+                dialog.show(|_| {});
             }
         }
     });

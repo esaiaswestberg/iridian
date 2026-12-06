@@ -29,7 +29,7 @@ washes.dimmer.set(() => master.value)
 washes.color.set(sine({ bpm: speed, from: 'red', to: 'blue' }).fan(washes.leftToRight()))
 ```
 
-> **Status:** pre-alpha, in planning. Nothing here runs yet. The documents in [`docs/`](docs/) describe what we are building, and the plan lives in [GitHub milestones and issues](https://github.com/esaiaswestberg/iridian/milestones).
+> **Status:** pre-alpha. So far, Iridian can control dimmers from TypeScript over Art-Net and sACN: see [Getting started](docs/guide/getting-started.md). The documents in [`docs/`](docs/) describe what we are building, and the plan lives in [GitHub milestones and issues](https://github.com/esaiaswestberg/iridian/milestones).
 
 ## Highlights (planned for v1)
 
