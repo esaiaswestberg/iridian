@@ -1536,6 +1536,7 @@ dependencies = [
  "arc-swap",
  "iridian-core",
  "libc",
+ "socket2",
  "thiserror 2.0.21",
 ]
 

@@ -14,4 +14,5 @@ workspace = true
 arc-swap = "1"
 iridian-core = { path = "../iridian-core" }
 libc = "0.2"
+socket2 = { version = "0.6", features = ["all"] }
 thiserror = "2"
