@@ -149,3 +149,113 @@ button:focus-visible {
 .status-value {
   color: #7d869a;
 }
+
+.panel {
+  height: 100%;
+  padding: 8px;
+  overflow: auto;
+}
+
+.hint {
+  font-size: 12px;
+  color: #7d869a;
+}
+
+.error {
+  color: #ff7b72;
+}
+
+.led {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3a4256;
+}
+
+.led.connected {
+  background: #3fb950;
+}
+
+.led.failing {
+  background: #f85149;
+}
+
+.led.idle {
+  background: #d29922;
+}
+
+.output {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 4px;
+}
+
+.output .led {
+  margin-top: 5px;
+}
+
+.output-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.output-form {
+  display: grid;
+  gap: 6px;
+  max-width: 420px;
+  margin: 4px 0;
+  padding: 10px;
+  border: 1px solid #2a3142;
+  border-radius: 6px;
+}
+
+.output-form label {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  align-items: center;
+}
+
+.output-form p {
+  margin: 0;
+}
+
+.output-form input[type='checkbox'] {
+  justify-self: start;
+}
+
+.output-form .primary {
+  padding: 4px 14px;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.remove {
+  margin-left: auto;
+  color: #ff7b72;
+}
+
+input,
+select {
+  font: inherit;
+}
+
+input:not([type='checkbox']),
+select {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #2a3142;
+  border-radius: 4px;
+  color: inherit;
+  background: #10131a;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+input::placeholder {
+  color: #566078;
+}

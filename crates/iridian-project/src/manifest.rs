@@ -42,6 +42,12 @@ pub struct Manifest {
     /// Extra sources of fixture definitions.
     #[serde(default)]
     pub fixture_libraries: Vec<Value>,
+    /// `outputs` as it is written.
+    #[serde(skip)]
+    pub outputs_json: Vec<Value>,
+    /// Whether the outputs come from this machine's overrides.
+    #[serde(skip)]
+    pub outputs_overridden: bool,
     /// Whether control values are kept between launches.
     #[serde(default = "default_persist_state")]
     pub persist_state: bool,
@@ -83,16 +89,56 @@ impl Manifest {
         let manifest = Self::from_value(&value, MANIFEST_FILE)?;
         match read(project, LOCAL_FILE)? {
             Some(local) => {
+                let outputs_overridden = local.get("outputs").is_some();
                 merge(&mut value, local);
                 // The manifest was valid on its own, so this is about the overrides.
-                Self::from_value(&value, LOCAL_FILE)
+                let manifest = Self::from_value(&value, LOCAL_FILE)?;
+                Ok(Self {
+                    outputs_overridden,
+                    ..manifest
+                })
             }
             None => Ok(manifest),
         }
     }
 
+    /// Changes one output in a project's manifest: `old` becomes `new`. Without `old`, it is added.
+    /// Without `new`, it is removed.
+    pub fn edit_output(
+        project: &Path,
+        index: usize,
+        old: Option<&Value>,
+        new: Option<Value>,
+    ) -> Result<(), ManifestError> {
+        if Self::load(project)?.outputs_overridden {
+            return Err(error(LOCAL_FILE, "overrides the outputs. Edit it instead"));
+        }
+        let mut value =
+            read(project, MANIFEST_FILE)?.ok_or_else(|| error(MANIFEST_FILE, "not found"))?;
+        let outputs = value
+            .as_object_mut()
+            .expect("checked when read")
+            .entry("outputs")
+            .or_insert_with(|| Value::Array(vec![]))
+            .as_array_mut()
+            .expect("checked when loaded");
+        // The user decided on this by looking at the old value.
+        if old.is_some() && outputs.get(index) != old {
+            return Err(error(MANIFEST_FILE, "has changed meanwhile. Try again"));
+        }
+        match (old, new) {
+            (Some(_), Some(new)) => outputs[index] = new,
+            (Some(_), None) => drop(outputs.remove(index)),
+            (None, Some(new)) => outputs.push(new),
+            (None, None) => {}
+        }
+        Self::from_value(&value, MANIFEST_FILE)?;
+        write(project, MANIFEST_FILE, &value)
+            .map_err(|e| error(MANIFEST_FILE, format!("could not be saved: {e}")))
+    }
+
     fn from_value(value: &Value, file: &'static str) -> Result<Self, ManifestError> {
-        let manifest: Self = serde_path_to_error::deserialize(value).map_err(|e| {
+        let mut manifest: Self = serde_path_to_error::deserialize(value).map_err(|e| {
             let path = e.path().to_string();
             match path.as_str() {
                 "." => error(file, e.inner()),
@@ -100,6 +146,8 @@ impl Manifest {
             }
         })?;
         manifest.check().map_err(|message| error(file, message))?;
+        let outputs = value.get("outputs").and_then(Value::as_array);
+        manifest.outputs_json = outputs.cloned().unwrap_or_default();
         Ok(manifest)
     }
 
@@ -142,6 +190,14 @@ fn read(project: &Path, file: &'static str) -> Result<Option<Value>, ManifestErr
         return Err(error(file, "must contain an object, in curly braces"));
     }
     Ok(Some(value))
+}
+
+/// Replaces a file by renaming, so that nobody reads it half-written.
+fn write(project: &Path, file: &str, value: &Value) -> io::Result<()> {
+    let path = project.join(file);
+    let temp = project.join(format!(".{file}.tmp"));
+    fs::write(&temp, serde_json::to_string_pretty(value)? + "\n")?;
+    fs::rename(temp, path)
 }
 
 /// Applies a JSON Merge Patch (RFC 7396): objects are merged, `null` removes a key, and anything
@@ -261,6 +317,47 @@ mod tests {
             serde_json::json!({ "a": 1, "b": { "c": 9, "d": 3 } })
         );
         assert_eq!(manifest.outputs.len(), 1);
+    }
+
+    #[test]
+    fn outputs_can_be_edited() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(MANIFEST_FILE);
+        let edit = |index, old: Option<Value>, new| {
+            Manifest::edit_output(dir.path(), index, old.as_ref(), new)
+        };
+        let a = || serde_json::json!({ "type": "sacn", "universe": 1 });
+        let b = || serde_json::json!({ "type": "artnet", "universes": "1-4", "host": "127.0.0.1" });
+        fs::write(&path, r#"{ "name": "x", "entry": "src/a.ts" }"#).unwrap();
+        edit(0, None, Some(a())).unwrap();
+        edit(0, Some(a()), Some(b())).unwrap();
+        // Keys stay in the order they were written.
+        let expected = r#"{
+  "name": "x",
+  "entry": "src/a.ts",
+  "outputs": [
+    {
+      "type": "artnet",
+      "universes": "1-4",
+      "host": "127.0.0.1"
+    }
+  ]
+}
+"#;
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        let changed = edit(0, Some(a()), None).unwrap_err().to_string();
+        assert!(changed.contains("meanwhile"), "{changed}");
+        let invalid = edit(0, Some(b()), Some(serde_json::json!({ "type": "sacn" })));
+        assert!(invalid.unwrap_err().message.starts_with("outputs[0]"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        edit(0, Some(b()), None).unwrap();
+        assert!(Manifest::load(dir.path()).unwrap().outputs.is_empty());
+
+        fs::create_dir(dir.path().join(".iridian")).unwrap();
+        fs::write(dir.path().join(LOCAL_FILE), r#"{ "outputs": [] }"#).unwrap();
+        assert_eq!(edit(0, None, Some(a())).unwrap_err().file, LOCAL_FILE);
     }
 
     #[test]

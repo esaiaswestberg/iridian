@@ -2461,6 +2461,7 @@ dependencies = [
  "iridian-project",
  "iridian-script",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
