@@ -8,12 +8,13 @@ All drivers implement:
 trait OutputDriver: Send {
     fn universes(&self) -> &[UniverseId];
     fn send(&mut self, frame: &Frame) -> Result<(), OutputError>;
-    fn status(&self) -> OutputStatus;           // connected, fps, errors
-    fn rdm(&mut self) -> Option<&mut dyn RdmTransport> { None }
+    fn stop(&mut self) {}                       // disabled or removed
 }
 ```
 
-Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine.
+RDM will add an optional `RdmTransport` ([#114](https://github.com/esaiaswestberg/iridian/issues/114)).
+
+Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
 
 | Driver | Transport | Notes |
 |---|---|---|
