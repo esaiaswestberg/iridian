@@ -13,12 +13,13 @@ use std::{
 };
 
 use deno_core::{
-    JsRuntime, ModuleSpecifier, OpState, RuntimeOptions, op2,
+    JsRuntime, ModuleSpecifier, RuntimeOptions,
     v8::{self, IsolateHandle},
 };
+use iridian_core::show::Declarations;
 use tokio::sync::Notify;
 
-use crate::{Location, LogEntry, LogLevel, ScriptError, TranspileCache, builtin, loader::Loader};
+use crate::{LogEntry, ScriptError, TranspileCache, builtin, loader::Loader, ops};
 
 /// How long loading may take. Anything that takes longer is stuck.
 pub const LOAD_LIMIT: Duration = Duration::from_secs(5);
@@ -44,6 +45,7 @@ pub struct ScriptOptions {
 /// What came of loading a script.
 #[derive(Debug)]
 pub struct Loaded {
+    pub declarations: Declarations,
     pub duration: Duration,
 }
 
@@ -155,37 +157,6 @@ impl Drop for Script {
     }
 }
 
-/// What ops need to know.
-struct Context {
-    project: PathBuf,
-    log: Arc<dyn Fn(LogEntry) + Send + Sync>,
-}
-
-#[op2(fast)]
-fn op_log(
-    state: &mut OpState,
-    #[string] level: &str,
-    #[string] message: String,
-    #[string] url: &str,
-    #[smi] line: u32,
-    #[smi] column: u32,
-) {
-    let context = state.borrow::<Context>();
-    let level = match level {
-        "debug" => LogLevel::Debug,
-        "warn" => LogLevel::Warn,
-        "error" => LogLevel::Error,
-        _ => LogLevel::Info,
-    };
-    (context.log)(LogEntry {
-        level,
-        message,
-        location: Location::from_url(&context.project, url, line.into(), column.into()),
-    });
-}
-
-deno_core::extension!(iridian, ops = [op_log]);
-
 /// Runs a script from loading until it is stopped.
 fn run(shared: &Arc<Shared>, options: ScriptOptions) {
     let tokio = match tokio::runtime::Builder::new_current_thread()
@@ -223,6 +194,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         }
         let failed = result.is_err();
         shared.report(result.map(|()| Loaded {
+            declarations: ops::take_declarations(&mut runtime.op_state().borrow_mut()),
             duration: started.elapsed(),
         }));
         if !failed && !shared.stopped.load(SeqCst) {
@@ -239,14 +211,11 @@ fn create(
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
-        extensions: vec![iridian::init()],
+        extensions: vec![ops::iridian::init()],
         create_params: Some(v8::CreateParams::default().heap_limits(0, HEAP_LIMIT)),
         ..Default::default()
     });
-    runtime.op_state().borrow_mut().put(Context {
-        project: project.into(),
-        log,
-    });
+    ops::set_up(&mut runtime.op_state().borrow_mut(), project, log);
     let isolate = runtime.v8_isolate().thread_safe_handle();
     *shared.isolate.lock().unwrap() = Some(isolate.clone());
     if shared.stopped.load(SeqCst) {

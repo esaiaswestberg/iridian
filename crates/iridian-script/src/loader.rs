@@ -15,7 +15,13 @@ use deno_core::{
 };
 use deno_error::JsErrorBox;
 
-use crate::{Location, ScriptError, builtin, error::relative, resolve::resolve};
+use iridian_core::Location;
+
+use crate::{
+    ScriptError, builtin,
+    error::{locate, relative},
+    resolve::resolve,
+};
 
 /// JavaScript by module, with the source it was made from. Share it between loads to make reloading
 /// fast.
@@ -97,7 +103,7 @@ impl Loader {
             return ScriptError::new(error.to_string(), None);
         };
         let position = diagnostic.display_position();
-        let location = Location::from_url(
+        let location = locate(
             &self.project,
             diagnostic.specifier().as_str(),
             position.line_number as i64,
@@ -114,11 +120,11 @@ impl Loader {
                 if let Some(at) = line.find(&format!("{quote}{imported}{quote}")) {
                     let column = line[..at].chars().count() as i64 + 1;
                     let url = referrer.as_str();
-                    return Location::from_url(&self.project, url, i as i64 + 1, column);
+                    return locate(&self.project, url, i as i64 + 1, column);
                 }
             }
         }
-        Location::from_url(&self.project, referrer.as_str(), 1, 1)
+        locate(&self.project, referrer.as_str(), 1, 1)
     }
 }
 

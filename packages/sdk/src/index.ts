@@ -1,1 +1,19 @@
-export {}
+export { output, type OutputControl } from './output'
+export { universe, type RawChannel, type Universe } from './universe'
+
+// What scripts can use without importing it, on top of the language itself.
+declare global {
+  /** Writes to Iridian's Log panel. */
+  interface Console {
+    debug(...values: unknown[]): void
+    log(...values: unknown[]): void
+    info(...values: unknown[]): void
+    warn(...values: unknown[]): void
+    error(...values: unknown[]): void
+    trace(...values: unknown[]): void
+    /** Writes an error if the condition is false. */
+    assert(condition?: boolean, ...values: unknown[]): void
+  }
+
+  var console: Console
+}

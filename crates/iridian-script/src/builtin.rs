@@ -7,7 +7,21 @@ pub const SCHEME: &str = "iridian";
 
 pub const SDK: &str = "iridian://sdk/index.ts";
 
-const FILES: &[(&str, &str)] = &[(SDK, include_str!("../../../packages/sdk/src/index.ts"))];
+const FILES: &[(&str, &str)] = &[
+    (SDK, include_str!("../../../packages/sdk/src/index.ts")),
+    (
+        "iridian://sdk/bridge.ts",
+        include_str!("../../../packages/sdk/src/bridge.ts"),
+    ),
+    (
+        "iridian://sdk/output.ts",
+        include_str!("../../../packages/sdk/src/output.ts"),
+    ),
+    (
+        "iridian://sdk/universe.ts",
+        include_str!("../../../packages/sdk/src/universe.ts"),
+    ),
+];
 
 /// The built-in module that a package name stands for.
 pub fn package(name: &str) -> Option<ModuleSpecifier> {
