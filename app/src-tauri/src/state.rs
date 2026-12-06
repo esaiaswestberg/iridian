@@ -10,7 +10,7 @@ use iridian_show::Log;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
-use crate::{project::Open, recent::Recent};
+use crate::{outputs::OutputsView, project::Open, recent::Recent};
 
 /// How often the UI is told what has changed.
 const INTERVAL: Duration = Duration::from_millis(50);
@@ -34,6 +34,7 @@ struct Ui {
 pub struct Snapshot {
     project: Option<ProjectInfo>,
     recent: Vec<PathBuf>,
+    outputs: OutputsView,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -66,6 +67,7 @@ impl State {
                 name: session.name().into(),
                 path: session.project().into(),
             }),
+            outputs: session.map(OutputsView::of).unwrap_or_default(),
             recent: self.recent.lock().unwrap().projects().to_vec(),
         }
     }

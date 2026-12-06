@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
@@ -27,6 +27,11 @@ impl ChangeSet {
     pub fn manifest_changed(&self) -> bool {
         self.paths.contains(Path::new(MANIFEST_FILE))
     }
+
+    /// Whether nothing but the manifest changed.
+    pub fn only_manifest(&self) -> bool {
+        self.manifest_changed() && self.paths.len() == 1
+    }
 }
 
 /// Watches `src/`, `fixtures/` and the manifest until dropped.
@@ -38,7 +43,7 @@ impl Watcher {
     /// Calls `on_change` on a thread of its own.
     pub fn new(
         project: &Path,
-        mut on_change: impl FnMut(ChangeSet) + Send + 'static,
+        on_change: impl FnMut(ChangeSet) + Send + 'static,
     ) -> notify::Result<Self> {
         // Events contain real paths.
         let root = project.canonicalize()?;
@@ -51,31 +56,37 @@ impl Watcher {
         watcher.watch(&root, RecursiveMode::Recursive)?;
         std::thread::Builder::new()
             .name("file watcher".into())
-            .spawn(move || {
-                while let Ok(event) = rx.recv() {
-                    let mut changes = ChangeSet::default();
-                    add(&mut changes, &root, event);
-                    if changes.paths.is_empty() {
-                        continue;
-                    }
-                    let first = Instant::now();
-                    let mut deadline = first + DEBOUNCE;
-                    loop {
-                        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                            Ok(event) => {
-                                // Unrelated files do not extend the wait.
-                                if add(&mut changes, &root, event) {
-                                    deadline = (Instant::now() + DEBOUNCE).min(first + MAX_DELAY);
-                                }
-                            }
-                            Err(RecvTimeoutError::Timeout) => break,
-                            Err(RecvTimeoutError::Disconnected) => return,
-                        }
-                    }
-                    on_change(changes);
-                }
-            })?;
+            .spawn(move || report(&rx, &root, on_change))?;
         Ok(Self { _watcher: watcher })
+    }
+}
+
+/// Reports changes once files have been left alone, until there are no more events.
+fn report(
+    events: &Receiver<notify::Result<notify::Event>>,
+    root: &Path,
+    mut on_change: impl FnMut(ChangeSet),
+) {
+    while let Ok(event) = events.recv() {
+        let mut changes = ChangeSet::default();
+        if !add(&mut changes, root, event) {
+            continue;
+        }
+        let first = Instant::now();
+        let mut deadline = first + DEBOUNCE;
+        loop {
+            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(event) => {
+                    // Unrelated files do not extend the wait.
+                    if add(&mut changes, root, event) {
+                        deadline = (Instant::now() + DEBOUNCE).min(first + MAX_DELAY);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return on_change(changes),
+            }
+        }
+        on_change(changes);
     }
 }
 
@@ -167,22 +178,25 @@ mod tests {
 
     #[test]
     fn changes_close_together_are_reported_once() {
-        let project = project();
-        project.write("src/main.ts");
-        project.write("src/rig.ts");
-        project.write("fixtures/par.ts");
-        std::thread::sleep(Duration::from_millis(30));
-        project.write("iridian.json");
-        let changes = project.changes();
-        assert_eq!(changes.len(), 1, "{changes:?}");
-        assert!(changes[0].manifest_changed());
-        let expected = [
+        // With made-up events, as the system takes its time delivering real ones.
+        let (tx, rx) = mpsc::channel();
+        let root = Path::new("/show");
+        let files = [
             "src/main.ts",
             "src/rig.ts",
             "fixtures/par.ts",
             "iridian.json",
         ];
-        assert_eq!(changes[0].paths, paths(&expected));
+        for file in files {
+            let event = notify::Event::new(EventKind::Any).add_path(root.join(file));
+            tx.send(Ok(event)).unwrap();
+        }
+        drop(tx);
+        let mut changes = Vec::new();
+        report(&rx, root, |c| changes.push(c));
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(changes[0].manifest_changed());
+        assert_eq!(changes[0].paths, paths(&files));
     }
 
     #[test]

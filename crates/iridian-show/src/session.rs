@@ -51,6 +51,8 @@ pub struct ScriptStatus {
 
 enum Message {
     Reload,
+    /// Only the manifest has changed.
+    Manifest,
     Loaded {
         /// Which load this is about.
         generation: u64,
@@ -104,6 +106,7 @@ impl Session {
             messages: messages.clone(),
             cache: TranspileCache::default(),
             generation: 0,
+            entry: None,
             loading: None,
             running: None,
         };
@@ -113,7 +116,13 @@ impl Session {
             .map_err(OpenError::Engine)?;
         let watcher = Watcher::new(&shared.project, {
             let messages = messages.clone();
-            move |_| drop(messages.send(Message::Reload))
+            move |changes| {
+                let message = match changes.only_manifest() {
+                    true => Message::Manifest,
+                    false => Message::Reload,
+                };
+                let _ = messages.send(message);
+            }
         });
         let watcher = watcher.map_err(|e| {
             let message = format!("Changes to the project will not be noticed: {e}");
@@ -162,6 +171,11 @@ impl Session {
         self.shared.outputs.lock().unwrap().info()
     }
 
+    /// Whether the outputs come from this machine's overrides, and not from `iridian.json`.
+    pub fn outputs_overridden(&self) -> bool {
+        self.shared.outputs.lock().unwrap().overridden
+    }
+
     /// The Art-Net nodes that have been found.
     pub fn artnet_nodes(&self) -> Vec<Node> {
         self.shared.outputs.lock().unwrap().artnet_nodes()
@@ -192,6 +206,8 @@ struct Controller {
     messages: Sender<Message>,
     cache: TranspileCache,
     generation: u64,
+    /// The entry point of the latest load. Nothing if the manifest was invalid.
+    entry: Option<String>,
     loading: Option<Loading>,
     /// The version of the code that the show is from.
     running: Option<Script>,
@@ -207,6 +223,7 @@ impl Controller {
         for message in messages {
             match message {
                 Message::Reload => self.reload(),
+                Message::Manifest => self.manifest_changed(),
                 Message::Loaded { generation, result } if generation == self.generation => {
                     self.loaded(result);
                 }
@@ -231,20 +248,34 @@ impl Controller {
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
     }
 
-    fn start(&self, generation: u64) -> Result<Script, ScriptError> {
+    /// Applies a change to the manifest, without running the code again unless that is needed.
+    fn manifest_changed(&mut self) {
+        match Manifest::load(&self.shared.project) {
+            Ok(manifest) if self.entry.as_ref() == Some(&manifest.entry) => self.apply(&manifest),
+            _ => self.reload(),
+        }
+    }
+
+    fn apply(&self, manifest: &Manifest) {
+        let shared = &self.shared;
+        shared.engine.set_rate(frame_rate(manifest));
+        let mut outputs = shared.outputs.lock().unwrap();
+        outputs.apply(manifest, &shared.project, &shared.log);
+    }
+
+    fn start(&mut self, generation: u64) -> Result<Script, ScriptError> {
+        self.entry = None;
         let problem = |message: String| ScriptError {
             message,
             location: None,
             stack: vec![],
         };
-        let project = &self.shared.project;
-        let manifest = Manifest::load(project).map_err(|e| problem(e.to_string()))?;
-        self.shared.engine.set_rate(frame_rate(&manifest));
-        let mut outputs = self.shared.outputs.lock().unwrap();
-        outputs.apply(&manifest, project, &self.shared.log);
-        drop(outputs);
+        let project = self.shared.project.clone();
+        let manifest = Manifest::load(&project).map_err(|e| problem(e.to_string()))?;
+        self.apply(&manifest);
+        self.entry = Some(manifest.entry.clone());
         let options = ScriptOptions {
-            project: project.clone(),
+            project,
             entry: manifest.entry,
             cache: self.cache.clone(),
             load_limit: LOAD_LIMIT,

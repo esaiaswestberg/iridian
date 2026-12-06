@@ -6,6 +6,33 @@ export interface CoreState {
   project: { name: string; path: string } | null
   /** Paths, the newest first. */
   recent: string[]
+  outputs: {
+    list: Output[]
+    /** Whether they cannot be edited, as they come from this machine's overrides. */
+    overridden: boolean
+    /** Art-Net nodes that were found. */
+    nodes: { ip: string; name: string }[]
+  }
+}
+
+export interface Output {
+  name: string
+  destination: string
+  universes: number[]
+  enabled: boolean
+  state: 'idle' | 'connected' | 'failing' | 'disabled'
+  fps: number
+  error: string | null
+  json: OutputConfig
+}
+
+/** An output as it is written in the manifest. */
+export interface OutputConfig {
+  type: string
+  universe?: number
+  universes?: string | number[]
+  startUniverse?: number
+  [key: string]: unknown
 }
 
 type CoreEvent = { type: 'state'; data: CoreState }
@@ -44,4 +71,9 @@ export function chooseProject() {
 
 export function openProject(path: string) {
   void invoke('open_project', { path })
+}
+
+/** Changes an output in the manifest. Without `old` it is added, and without `changed` it is removed. */
+export function editOutput(index: number, old: OutputConfig | null, changed: OutputConfig | null) {
+  return invoke<void>('edit_output', { index, old, new: changed })
 }

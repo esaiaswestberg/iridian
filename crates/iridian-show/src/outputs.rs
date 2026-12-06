@@ -14,6 +14,7 @@ use iridian_io_dmx::{
 };
 use iridian_project::{Manifest, OutputConfig, sacn_cid};
 use iridian_script::LogLevel;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::Log;
@@ -22,6 +23,8 @@ use crate::Log;
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputInfo {
     pub config: OutputConfig,
+    /// As it is written in the manifest.
+    pub json: Value,
     /// A name for showing to the user.
     pub name: String,
     /// Where it sends to, such as `2.0.0.10`.
@@ -53,6 +56,10 @@ pub struct OutputManager {
     running: Vec<Running>,
     artnet: Option<Arc<ArtNet>>,
     cid: Option<Uuid>,
+    /// For each of `running`.
+    json: Vec<Value>,
+    /// Whether the outputs come from this machine's overrides.
+    pub overridden: bool,
 }
 
 impl OutputManager {
@@ -62,11 +69,15 @@ impl OutputManager {
             running: Vec::new(),
             artnet: None,
             cid: None,
+            json: Vec::new(),
+            overridden: false,
         }
     }
 
     /// Starts and stops outputs to match the manifest. Those that stay the same are not interrupted.
     pub fn apply(&mut self, manifest: &Manifest, project: &Path, log: &Log) {
+        self.json = manifest.outputs_json.clone();
+        self.overridden = manifest.outputs_overridden;
         let mut old = std::mem::take(&mut self.running);
         let mut keep: Vec<Option<Running>> = manifest
             .outputs
@@ -184,16 +195,21 @@ impl OutputManager {
     }
 
     pub fn info(&self) -> Vec<OutputInfo> {
-        let outputs = self.running.iter().map(|running| OutputInfo {
-            name: display_name(&running.config),
-            destination: destination(&running.config),
-            enabled: running.config.enabled(),
-            status: match &running.output {
-                Ok(output) => Ok(output.status()),
-                Err(error) => Err(error.clone()),
-            },
-            config: running.config.clone(),
-        });
+        let outputs = self
+            .running
+            .iter()
+            .zip(&self.json)
+            .map(|(running, json)| OutputInfo {
+                json: json.clone(),
+                name: display_name(&running.config),
+                destination: destination(&running.config),
+                enabled: running.config.enabled(),
+                status: match &running.output {
+                    Ok(output) => Ok(output.status()),
+                    Err(error) => Err(error.clone()),
+                },
+                config: running.config.clone(),
+            });
         outputs.collect()
     }
 

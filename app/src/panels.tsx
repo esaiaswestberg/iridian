@@ -1,4 +1,6 @@
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
+import type { ComponentType } from 'react'
+import { OutputsPanel } from './OutputsPanel'
 
 const titles = {
   surfaces: 'Surfaces',
@@ -17,18 +19,24 @@ export type PanelId = keyof typeof titles
 
 export const panels = Object.entries(titles) as [PanelId, string][]
 
-function PlaceholderPanel({ api }: IDockviewPanelProps) {
-  return <div className="placeholder">{api.title}</div>
+const contents: Partial<Record<string, ComponentType>> = {
+  outputs: OutputsPanel,
 }
 
-export const panelComponents = { placeholder: PlaceholderPanel }
+function Panel({ api }: IDockviewPanelProps) {
+  const Content = contents[api.id]
+  return Content ? <Content /> : <div className="placeholder">{api.title}</div>
+}
+
+// Layouts saved by early versions say `placeholder`.
+export const panelComponents = { panel: Panel, placeholder: Panel }
 
 type Position = { referencePanel: PanelId; direction: 'within' | 'right' | 'below' }
 
 function add(api: DockviewApi, id: PanelId, position?: Position) {
   api.addPanel({
     id,
-    component: 'placeholder',
+    component: 'panel',
     title: titles[id],
     // A panel added as a tab stays behind the tab that is already showing.
     inactive: position?.direction === 'within',

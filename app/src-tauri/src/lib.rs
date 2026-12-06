@@ -4,6 +4,7 @@ mod activity;
 mod files;
 mod layout;
 mod menu;
+mod outputs;
 mod project;
 mod recent;
 mod state;
@@ -21,6 +22,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             layout::load_layout,
             layout::save_layout,
+            outputs::edit_output,
             project::choose_project,
             project::open_project,
             state::connect,

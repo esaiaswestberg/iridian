@@ -1,6 +1,6 @@
 # Outputs & devices
 
-Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which writes to that file), with machine-specific details in `.iridian/local.json`.
+Outputs are configured in `iridian.json` (or in the **Outputs & devices** panel, which writes to that file), with machine-specific details in `.iridian/local.json`.
 
 ```json
 "outputs": [
@@ -23,6 +23,8 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 | `eurolite` | Eurolite USB-DMX512 PRO |
 
 All outputs also accept a `name`, and `"enabled": false` to leave one out. Network outputs accept a `port`, if it is not the standard one, and the `interface` to broadcast or multicast on: a name such as `en0`, or its IP address. If left out, macOS chooses.
+
+Changes to the manifest take effect when it is saved, without restarting the show. Outputs that stay the same are not interrupted.
 
 `universes` is a list such as `[1, 2, 5]` or a string such as `"1-4, 7"`.
 
