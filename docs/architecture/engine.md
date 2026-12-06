@@ -23,7 +23,8 @@ This settles the timing question that [ADR-0003](../adr/0003-v8-deno-core.md#eng
 ## Universes
 
 - Universes are stored sparsely in a map keyed by universe number. Memory is only allocated for universes that are patched or written to.
-- A frame produces an immutable `Arc<[u8; 512]>` per dirty universe. Output threads receive only the universes they are configured for.
+- A universe that has been used stays in use until the project closes. If the code stops patching it, it goes to zero, because otherwise its fixtures would hold their last look.
+- A frame produces an immutable `Arc<[u8; 512]>` per dirty universe. Unchanged universes share theirs with the previous frame. Output threads receive only the universes they are configured for.
 - Target scale: **256+ universes** at 44 Hz on an Apple Silicon laptop, with headroom. This is tracked by a benchmark in CI.
 
 ## Attribute values

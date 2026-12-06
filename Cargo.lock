@@ -1499,11 +1499,15 @@ version = "0.0.0"
 [[package]]
 name = "iridian-core"
 version = "0.0.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "iridian-engine"
 version = "0.0.0"
 dependencies = [
+ "iridian-core",
  "mach2",
  "thiserror 2.0.21",
 ]
