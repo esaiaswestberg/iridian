@@ -17,7 +17,7 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 | `artnet` | Art-Net 4. Unicast to `host` or broadcast. Supports ArtPoll discovery and ArtSync |
 | `sacn` | E1.31. Multicast or unicast, configurable priority and source name, with universe sync |
 | `enttec-pro` | Enttec DMX USB Pro / Pro Mk2 (both ports), with RDM |
-| `open-dmx` | Enttec Open DMX and other FTDI bit-bang adapters (timing is best-effort) |
+| `open-dmx` | Enttec Open DMX and other plain FTDI adapters (timing is best-effort) |
 | `dmxking` | DMXking ultraDMX family |
 | `udmx` | Anyma uDMX and clones |
 | `eurolite` | Eurolite USB-DMX512 PRO |
