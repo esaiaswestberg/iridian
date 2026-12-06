@@ -82,3 +82,11 @@ A cue stack is a state machine on the engine thread. Each cue stores recorded at
 ## Determinism and testing
 
 The engine can run **offline**: feed scripted inputs and a fake clock, then record output frames. This drives snapshot tests ("this show at t = 12.0 produces these universes") and benchmarks.
+
+```sh
+iridian run my-show --offline --until 10s --record out.bin
+```
+
+This prints what changes and when, and `--record` also writes every frame to a file. The file starts with `IRIDREC1` and the frame rate (`f64`). Each frame is its number (`u64`), its time in nanoseconds (`u64`), how many universes changed (`u32`), and for each of those its number (`u32`) and 512 values. Everything is little-endian.
+
+CI runs the [examples](../../examples/) this way and compares the result with snapshots in `crates/iridian-cli/tests/snapshots`.
