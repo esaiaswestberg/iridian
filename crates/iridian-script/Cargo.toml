@@ -1,0 +1,11 @@
+[package]
+name = "iridian-script"
+description = "deno_core embedding, SDK ops, module loader, TS transpile, watchdog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

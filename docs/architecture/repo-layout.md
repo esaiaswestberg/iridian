@@ -33,5 +33,5 @@ iridian/
 ## Tooling
 
 - Rust stable, `cargo fmt`, `clippy -D warnings`, `cargo nextest`.
-- Node LTS, pnpm, TypeScript strict, ESLint and Prettier (or Biome).
+- Node LTS, pnpm, TypeScript strict, ESLint (typescript-eslint) and Prettier. TypeScript stays on 6.0 until typescript-eslint supports 7.
 - CI (GitHub Actions, macOS runners): build, test, lint, run engine benchmarks, and type-check the examples.

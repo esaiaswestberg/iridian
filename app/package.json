@@ -1,0 +1,12 @@
+{
+  "name": "@iridian/app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Iridian web UI",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  }
+}
