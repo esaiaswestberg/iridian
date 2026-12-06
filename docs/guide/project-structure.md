@@ -45,7 +45,7 @@ Iridian evaluates `entry`, and everything it imports, as one module graph. Decla
 Imports can use:
 
 - relative paths (`./rig`),
-- `@iridian/sdk` (provided by the runtime; `package.json` is only for typings),
+- `@iridian/sdk` and `@iridian/fixtures-generic` (provided by the app; `package.json` is only for typings),
 - fixture packages installed into `node_modules` (`@iridian/fixtures-*` or any package following the [package format](fixture-libraries.md#iridian-fixture-packages)),
 - definitions in `fixtures/` via `@fixtures/...`.
 

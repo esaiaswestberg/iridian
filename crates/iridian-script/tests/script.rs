@@ -435,6 +435,18 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
             r#"RangeError: A universe must be a whole number from 1 to 4294967295, not "1""#,
         ),
         (
+            "fixture(Dimmer, { id: 'a', universe: 1, address: 1 }).dimmer.set('x' as any)",
+            r#"TypeError: The dimmer of fixture 'a' must be a number, not "x""#,
+        ),
+        (
+            "fixture(Dimmer, { id: 'a', universe: 1 } as any)",
+            "TypeError: The address of fixture 'a' must be a number, not undefined",
+        ),
+        (
+            "fixture(Dimmer, { id: 'a', universe: 1, address: 1, mode: '9ch' as any })",
+            "Error: Fixture 'a' has no mode '9ch'. Dimmer has: 1ch",
+        ),
+        (
             "universe(1).channel(1).set(NaN)",
             "TypeError: A channel value must be a number, not NaN",
         ),
@@ -443,7 +455,9 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
             "TypeError: A channel value must be a number, not { a: 1 }",
         ),
     ] {
-        let code = format!("import {{ universe }} from '@iridian/sdk'\n{code}");
+        let code = format!(
+            "import {{ fixture, universe }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'\n{code}"
+        );
         let error = error(&[("src/main.ts", &code)]);
         assert!(error.starts_with("src/main.ts:2:"), "{error}");
         assert!(error.ends_with(expected), "{error}");

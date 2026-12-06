@@ -6,12 +6,17 @@ use deno_core::ModuleSpecifier;
 pub const SCHEME: &str = "iridian";
 
 pub const SDK: &str = "iridian://sdk/index.ts";
+const FIXTURES_GENERIC: &str = "iridian://fixtures-generic/index.ts";
 
 const FILES: &[(&str, &str)] = &[
     (SDK, include_str!("../../../packages/sdk/src/index.ts")),
     (
         "iridian://sdk/bridge.ts",
         include_str!("../../../packages/sdk/src/bridge.ts"),
+    ),
+    (
+        "iridian://sdk/fixture.ts",
+        include_str!("../../../packages/sdk/src/fixture.ts"),
     ),
     (
         "iridian://sdk/output.ts",
@@ -21,12 +26,17 @@ const FILES: &[(&str, &str)] = &[
         "iridian://sdk/universe.ts",
         include_str!("../../../packages/sdk/src/universe.ts"),
     ),
+    (
+        FIXTURES_GENERIC,
+        include_str!("../../../packages/fixtures-generic/src/index.ts"),
+    ),
 ];
 
 /// The built-in module that a package name stands for.
 pub fn package(name: &str) -> Option<ModuleSpecifier> {
     let url = match name {
         "@iridian/sdk" => SDK,
+        "@iridian/fixtures-generic" => FIXTURES_GENERIC,
         _ => return None,
     };
     Some(ModuleSpecifier::parse(url).expect("a valid URL"))
