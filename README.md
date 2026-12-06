@@ -1,5 +1,7 @@
 # Iridian
 
+[![CI](https://github.com/esaiaswestberg/iridian/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/esaiaswestberg/iridian/actions/workflows/ci.yml)
+
 **Lighting control you program.**
 
 Iridian is a DMX lighting design and playback application in which your show is code. Fixtures, groups, faders, buttons, effects, cues and timecode tracks are all written in TypeScript. The app runs that code in real time and drives your lights over Art-Net, sACN or USB-DMX. A 3D visualizer shows the result.
