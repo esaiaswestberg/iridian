@@ -3,8 +3,22 @@
 ## Frame loop
 
 - Runs at `frameRate` (default **44 Hz**, configurable 1–200 Hz) on a dedicated thread with macOS time-constraint scheduling.
-- Uses a monotonic clock. Ticks are scheduled against absolute deadlines, so jitter does not accumulate. Late frames are counted and reported in the status bar.
+- Uses a monotonic clock. Ticks are scheduled against absolute deadlines, so jitter does not accumulate. A frame that starts more than a tenth of a period late counts as late, and late frames are reported in the status bar. After a stall of a whole period or more, the missed frames are skipped rather than run in a burst.
+- A panic in one frame is counted, and the loop carries on.
 - Each frame is evaluated at a precise show time `t` and beat position `b`, so generators are deterministic for a given `(t, b)`.
+
+### Measured timing
+
+How late frames start at 44 Hz, where a period is 22.7 ms. Measured for [#11](https://github.com/esaiaswestberg/iridian/issues/11) on an M5 MacBook Air with 10 cores, on battery, for 60 s per row:
+
+| Thread | Other load | p50 | p99 | Max | Late frames |
+|---|---|---|---|---|---|
+| Ordinary | None | 4.0 ms | 5.0 ms | 15.2 ms | 1,835 of 2,640 |
+| **Real-time** | None | 0.02 ms | 0.04 ms | 0.09 ms | **0 of 2,640** |
+| Ordinary | 20 busy threads | 4.3 ms | 14.7 ms | 79.8 ms | 2,174 of 2,640 |
+| **Real-time** | 20 busy threads | 0.003 ms | 0.006 ms | 0.015 ms | **0 of 2,640** |
+
+This settles the timing question that [ADR-0003](../adr/0003-v8-deno-core.md#engine-timing) left open. Repeat it with `cargo run --release -p iridian-engine --example jitter -- 60`.
 
 ## Universes
 
