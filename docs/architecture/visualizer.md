@@ -2,7 +2,7 @@
 
 ## Technology
 
-The visualizer runs in the web UI using **three.js** (WebGL2, with WebGPU when available). This is to be confirmed by an M0 spike measuring beam rendering performance with 500+ fixtures.
+The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../adr/0012-webgl2-visualizer.md)). In the M0 spike it drew 1,000 fixtures with beams at 60 fps on an M5.
 
 ## Data path
 
@@ -16,7 +16,7 @@ The visualizer runs in the web UI using **three.js** (WebGL2, with WebGPU when a
 - **Fixture bodies:** generic parametric meshes per `shape` (yoke + head for moving heads, can for pars, bar with cells, box for hazers), or GDTF or package glTF models. Moving heads use the definition's pan/tilt axis geometry.
 - **Beams:** cone geometry with additive blending and a soft-edged volumetric shader. Haze density (from hazers' `fog` attribute plus a global setting) scales beam visibility. Gobos are approximated by a projected texture on the beam's cross-section and on surfaces it hits.
 - **Surfaces:** stage floor, decks and walls receive light-cone projections (cheap spot-light approximations, capped at N shadowless lights).
-- **Performance:** instanced meshes per fixture type, and a level-of-detail switch for beams. Target 60 fps with 500 fixtures on an M1.
+- **Performance:** instanced meshes per fixture type, a level-of-detail switch for beams, and lower resolution when the GPU cannot keep up. Target 60 fps with 500 fixtures on an M1.
 
 ## Views
 
