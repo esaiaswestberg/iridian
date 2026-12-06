@@ -20,12 +20,12 @@ Each driver runs on its own thread with a bounded queue of size 1, so a stale fr
 | Art-Net | UDP 6454 | ArtDmx, ArtSync, ArtPoll/ArtPollReply discovery, ArtRdm, ArtTimeCode (input) |
 | sACN | UDP 5568 | Multicast `239.255.<hi>.<lo>`, priority, sync universe, source termination |
 | Enttec DMX USB Pro | USB serial (FTDI VCP) | Label-framed messages, Mk2 second port, RDM |
-| Open DMX | FTDI D2XX bit-bang | Break/MAB timing via `libftdi`, best-effort |
+| Open DMX | USB serial (FTDI VCP) | Break/MAB timed in software, best-effort |
 | DMXking | USB serial | Pro-compatible protocol |
-| uDMX | libusb control transfers | |
+| uDMX | USB control transfers (`nusb`) | |
 | Eurolite USB-DMX512 PRO | USB serial | Pro-compatible variant |
 
-macOS specifics: FTDI devices use the Apple VCP driver for serial. Open DMX needs direct USB access through libusb/libftdi (see the M0 USB-DMX spike).
+macOS specifics: FTDI devices, including Open DMX, use the serial driver built into macOS, so there is nothing to install. See [ADR-0015](../adr/0015-usb-dmx-drivers.md), which is provisional until tested on hardware.
 
 ## Input drivers
 

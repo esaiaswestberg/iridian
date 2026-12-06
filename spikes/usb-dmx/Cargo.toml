@@ -1,0 +1,12 @@
+[package]
+name = "spike-usb-dmx"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Deliberately outside the main workspace.
+[workspace]
+
+[dependencies]
+nusb = "0.2"
+serialport = "4"
