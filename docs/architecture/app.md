@@ -6,9 +6,9 @@
 
 ## Frontend
 
-- Framework: **SolidJS or React**, decided in the M0 spike. Fine-grained reactivity matters, because surfaces can have hundreds of controls updating at 44 Hz.
+- Framework: **React** ([ADR-0011](../adr/0011-react.md)). Surfaces can have hundreds of controls updating at 44 Hz, so high-rate values must bypass ordinary React state.
 - Editor: **Monaco**, loaded with the `@iridian/sdk` typings and the project's own files, so autocomplete matches what VS Code shows.
-- Panels, dockable and saved per project in `.iridian/layout.json`:
+- Panels, docked with **dockview**. The layout is saved per user, as `layout.json` in the app's config directory (`~/Library/Application Support/io.github.esaiaswestberg.iridian/` on macOS):
   - Surfaces (tabs)
   - Editor
   - 3D view / 2D plan

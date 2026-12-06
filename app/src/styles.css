@@ -1,0 +1,91 @@
+:root {
+  color-scheme: dark;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  color: #d5d9e2;
+  background: #10131a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+
+button:hover,
+button:focus-visible {
+  background: #2a3142;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.toolbar {
+  padding: 4px;
+}
+
+.dock {
+  flex: 1;
+  min-height: 0;
+}
+
+.menu {
+  position: fixed;
+  inset: 36px auto auto 4px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #2a3142;
+  border-radius: 6px;
+  color: inherit;
+  background: #181c26;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.menu hr {
+  border: 0;
+  border-top: 1px solid #2a3142;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #7d869a;
+}
+
+.status-bar {
+  display: flex;
+  gap: 20px;
+  padding: 4px 12px;
+  border-top: 1px solid #2a3142;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.status-value {
+  color: #7d869a;
+}
