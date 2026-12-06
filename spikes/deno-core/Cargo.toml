@@ -1,0 +1,14 @@
+[package]
+name = "spike-deno-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Deliberately outside the main workspace, so V8 does not slow down its builds.
+[workspace]
+
+[dependencies]
+deno_ast = { version = "0.53.3", features = ["transpiling"] }
+deno_core = "0.413.0"
+deno_error = "=0.7.1" # deno_core pins this exact version
+tokio = { version = "1.54.1", features = ["rt", "time"] }
