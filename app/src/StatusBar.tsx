@@ -1,14 +1,53 @@
-// Placeholders until the core reports real status. See docs/architecture/app.md.
-const items = ['Mode', 'Engine', 'Script', 'Output', 'Clock', 'Tempo', 'MIDI', 'OSC']
+import type { DockviewApi } from 'dockview-react'
+import { type CoreState, useCore } from './core'
+import { showPanel } from './panels'
 
-export function StatusBar() {
+/** See docs/architecture/app.md for what else it will show. */
+export function StatusBar({ api }: { api: DockviewApi | undefined }) {
+  const engine = useCore((core) => core.engine)
+  const script = useCore((core) => core.script)
+  const outputs = useCore((core) => core.outputs.list)
+  if (!api || !engine || !script) return <footer className="status-bar" />
+
   return (
     <footer className="status-bar">
-      {items.map((label) => (
-        <span key={label}>
-          {label} <span className="status-value">–</span>
+      <span title="Frames that were late or skipped since the project was opened">
+        Engine{' '}
+        <span className="status-value">
+          {engine.fps ?? '–'} fps, {engine.late} late
         </span>
-      ))}
+      </span>
+      <button type="button" onClick={() => showPanel(api, 'log')}>
+        Script <ScriptStatus script={script} />
+      </button>
+      <button type="button" className="leds" onClick={() => showPanel(api, 'outputs')}>
+        Outputs
+        {outputs.length === 0 && <span className="status-value">none</span>}
+        {outputs.map((output, i) => (
+          <span
+            key={i}
+            className={`led ${output.state}`}
+            role="img"
+            aria-label={`${output.name}: ${output.state}`}
+            title={`${output.name}: ${output.error ?? output.state}`}
+          />
+        ))}
+      </button>
     </footer>
   )
+}
+
+function ScriptStatus({ script }: { script: NonNullable<CoreState['script']> }) {
+  switch (script.state) {
+    case 'loading':
+      return <span className="status-value">loading…</span>
+    case 'failed':
+      return (
+        <span className="error">
+          {script.loadTime === null ? 'failed' : 'failed, last good version running'}
+        </span>
+      )
+    case 'running':
+      return <span className="status-value">loaded in {script.loadTime} ms</span>
+  }
 }

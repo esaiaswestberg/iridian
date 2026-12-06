@@ -38,7 +38,7 @@ Shows what scripts write with `console`, and errors from loading and running the
 
 ## Status bar
 
-Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs.
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the engine's frame rate and late frames, how long the script took to load or whether that failed, and an LED per output.
 
 ## Panic controls
 

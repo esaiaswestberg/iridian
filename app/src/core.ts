@@ -6,6 +6,17 @@ export interface CoreState {
   project: { name: string; path: string } | null
   /** Paths, the newest first. */
   recent: string[]
+  engine: {
+    /** Nothing until it has been measured. */
+    fps: number | null
+    /** Frames that were late or never ran, since the project was opened. */
+    late: number
+  } | null
+  script: {
+    state: 'loading' | 'running' | 'failed'
+    /** How long the last successful load took, in milliseconds. */
+    loadTime: number | null
+  } | null
   outputs: {
     list: Output[]
     /** Whether they cannot be edited, as they come from this machine's overrides. */
