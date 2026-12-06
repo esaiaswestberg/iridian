@@ -17,3 +17,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0011](0011-react.md) | Frontend framework: React |
 | [0012](0012-webgl2-visualizer.md) | Visualizer: three.js on WebGL2 |
 | [0013](0013-typescript-native-sidecar.md) | Type-checking: TypeScript 7 as a native sidecar |
+| [0014](0014-native-ltc-decoder.md) | LTC decoding: a native Rust decoder |
