@@ -13,7 +13,7 @@ use std::{
 
 use iridian_core::{Frame, ShowGraph};
 use iridian_engine::{Engine, FrameRate, LoopStats};
-use iridian_project::{Manifest, ManifestError};
+use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
     LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
 };
@@ -71,10 +71,12 @@ pub struct Session {
     shared: Arc<Shared>,
     messages: Sender<Message>,
     thread: Option<JoinHandle<()>>,
+    /// Nothing if the system does not let us watch.
+    _watcher: Option<Watcher>,
 }
 
 impl Session {
-    /// Opens a project and starts loading its code. The session opens even if that fails later, so
+    /// Opens a project and starts loading its code, now and whenever it changes. The session opens even if that fails later, so
     /// that the code can be fixed.
     pub fn open(project: &Path, log: Arc<Log>) -> Result<Self, OpenError> {
         let project = project
@@ -102,10 +104,19 @@ impl Session {
             .name("session".into())
             .spawn(move || controller.run(rx))
             .map_err(OpenError::Engine)?;
+        let watcher = Watcher::new(&shared.project, {
+            let messages = messages.clone();
+            move |_| drop(messages.send(Message::Reload))
+        });
+        let watcher = watcher.map_err(|e| {
+            let message = format!("Changes to the project will not be noticed: {e}");
+            shared.log.write(LogLevel::Error, message);
+        });
         let session = Self {
             shared,
             messages,
             thread: Some(thread),
+            _watcher: watcher.ok(),
         };
         session.reload();
         Ok(session)

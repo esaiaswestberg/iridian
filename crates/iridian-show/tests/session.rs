@@ -89,12 +89,11 @@ fn a_project_is_loaded_and_output() {
 }
 
 #[test]
-fn reloading_replaces_the_show() {
+fn saving_replaces_the_show() {
     let project = Project::new("universe(1).channel(1).set(1)\nuniverse(1).channel(2).set(2)");
     let session = project.open();
     wait("output", || channel(&session, 2) == Some(2));
     project.save("universe(1).channel(1).set(10)");
-    session.reload();
     wait("new output", || channel(&session, 1) == Some(10));
     assert_eq!(channel(&session, 2), Some(0));
 }
@@ -131,7 +130,6 @@ fn code_that_cannot_be_loaded_does_not_change_the_output() {
     ] {
         let before = project.errors().len();
         project.save(broken);
-        session.reload();
         wait("an error", || project.errors().len() > before);
         wait_for(&session, ScriptState::Failed);
         std::thread::sleep(Duration::from_millis(50));
@@ -142,7 +140,6 @@ fn code_that_cannot_be_loaded_does_not_change_the_output() {
 
     // A broken manifest is no different.
     project.write("iridian.json", "{");
-    session.reload();
     wait("manifest error", || {
         project.errors().last().unwrap().starts_with("iridian.json")
     });
@@ -150,7 +147,6 @@ fn code_that_cannot_be_loaded_does_not_change_the_output() {
 
     project.write("iridian.json", r#"{ "name": "Test" }"#);
     project.save("universe(1).channel(1).set(200)");
-    session.reload();
     wait("recovery", || channel(&session, 1) == Some(200));
     wait_for(&session, ScriptState::Running);
 }
@@ -163,7 +159,6 @@ fn a_project_that_is_broken_from_the_start_can_be_fixed() {
     // Nothing is sent, rather than zeros, so the lights keep whatever look they have.
     assert!(session.frame().universes.is_empty());
     project.save("universe(1).channel(1).set(5)");
-    session.reload();
     wait("output", || channel(&session, 1) == Some(5));
 }
 
@@ -179,7 +174,6 @@ fn a_script_that_hangs_does_not_delay_the_output_or_the_next_reload() {
     ] {
         let before = session.engine_stats();
         project.save(&format!("universe(1).channel(1).set(0)\n{hang}"));
-        session.reload();
         std::thread::sleep(Duration::from_secs(1));
         let after = session.engine_stats();
         assert_eq!(channel(&session, 1), Some(128));
@@ -189,11 +183,34 @@ fn a_script_that_hangs_does_not_delay_the_output_or_the_next_reload() {
 
         project.save("universe(1).channel(1).set(128)\nuniverse(1).channel(2).set(1)");
         let start = Instant::now();
-        session.reload();
         wait("reload", || channel(&session, 2) == Some(1));
         assert!(start.elapsed() < Duration::from_secs(1));
         project.save("universe(1).channel(1).set(128)");
-        session.reload();
         wait("reload", || channel(&session, 2) == Some(0));
     }
+}
+
+#[test]
+fn saving_takes_effect_quickly() {
+    let project = Project::new("universe(1).channel(1).set(0)");
+    let session = project.open();
+    wait("output", || channel(&session, 1) == Some(0));
+    std::thread::sleep(Duration::from_millis(500));
+    let mut times = Vec::new();
+    for value in 1..=5 {
+        let start = Instant::now();
+        project.save(&format!("universe(1).channel(1).set({value})"));
+        wait("output", || channel(&session, 1) == Some(value));
+        times.push(start.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    println!("from save to output: {times:?}");
+    times.sort();
+    // The machines that run tests in CI are often overloaded.
+    let limit = if std::env::var_os("CI").is_some() {
+        1500
+    } else {
+        300
+    };
+    assert!(times[2] < Duration::from_millis(limit), "{times:?}");
 }
