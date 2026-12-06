@@ -1,0 +1,35 @@
+body {
+  margin: 0;
+  background: #10131a;
+  color: #d5d9e2;
+  font: 10px system-ui;
+  overflow: hidden;
+}
+#status {
+  height: 16px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(30, 1fr);
+  gap: 4px;
+  padding: 4px;
+}
+.fader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 72px;
+}
+.track {
+  position: relative;
+  flex: 1;
+  width: 14px;
+  background: #2a3142;
+  overflow: hidden;
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  background: #8b5cf6;
+  transform-origin: bottom;
+}

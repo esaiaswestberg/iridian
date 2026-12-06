@@ -1,0 +1,15 @@
+[package]
+name = "spike-webview"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Deliberately outside the main workspace.
+[workspace]
+
+[dependencies]
+objc2 = "0.6"
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
