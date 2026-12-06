@@ -5,7 +5,7 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 ```json
 "outputs": [
   { "type": "artnet", "universes": [1, 2, 3, 4], "host": "2.0.0.10", "startUniverse": 0 },
-  { "type": "sacn", "universes": "5-260", "multicast": true, "priority": 100 },
+  { "type": "sacn", "universes": "5-260", "priority": 100 },
   { "type": "enttec-pro", "universe": 1, "device": "auto" },
   { "type": "open-dmx", "universe": 2, "device": "EN123456" },
   { "type": "dmxking", "universes": [3, 4], "device": "auto" }
@@ -34,6 +34,18 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 Art-Net universes count from 0, and combine net, sub-net and universe into one number: `net × 256 + subnet × 16 + universe`. If neither `artnetUniverse` nor `startUniverse` is given, Iridian universe 1 goes to Art-Net universe 0, 2 to 1, and so on.
 
 Iridian looks for nodes at the addresses its Art-Net outputs send to, every three seconds.
+
+### sACN
+
+| Key | Description |
+|---|---|
+| `universe` or `universes` | The universes to send, from 1 to 63999. They keep their numbers |
+| `host` | A receiver's IP address, for unicast. If left out, packets are multicast |
+| `priority` | 0–200, default `100`. Receivers follow the source with the highest |
+| `sourceName` | The name shown by receivers. Defaults to the show's name |
+| `syncUniverse` | If set, receivers show all universes of a frame at the same moment, using this universe number for synchronisation |
+
+When an output is disabled or the project closes, Iridian ends its sACN streams, so receivers switch to another source at once. Receivers recognise a source by an id that is stored in `.iridian/sacn-cid`.
 
 ## Universes
 
