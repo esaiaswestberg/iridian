@@ -54,7 +54,9 @@ impl Project {
 }
 
 fn code(main: &str) -> String {
-    format!("import {{ universe }} from '@iridian/sdk'\n{main}")
+    let sdk = "import { fixture, universe } from '@iridian/sdk'";
+    let fixtures = "import { Dimmer } from '@iridian/fixtures-generic'";
+    format!("{sdk}; {fixtures}\n{main}")
 }
 
 /// The value of a channel of universe 1.
@@ -213,4 +215,31 @@ fn saving_takes_effect_quickly() {
         300
     };
     assert!(times[2] < Duration::from_millis(limit), "{times:?}");
+}
+
+#[test]
+fn a_dimmer_is_output() {
+    let project = Project::new(
+        "const front = fixture(Dimmer, { id: 'front', universe: 1, address: 10 })
+front.dimmer.set(0.5)",
+    );
+    let session = project.open();
+    wait("output", || channel(&session, 10) == Some(128));
+    assert_eq!(channel(&session, 9), Some(0));
+    assert_eq!(channel(&session, 11), Some(0));
+
+    project.save(
+        "fixture(Dimmer, { id: 'a', universe: 1, address: 1 })
+  fixture(Dimmer, { id: 'a', universe: 1, address: 2 })
+fixture(Dimmer, { id: 'b', universe: 1, address: 1 })",
+    );
+    wait("errors", || project.errors().len() == 2);
+    assert_eq!(
+        project.errors(),
+        [
+            "src/main.ts:3:3: There is already a fixture with the id 'a', at src/main.ts:2:1",
+            "src/main.ts:4:1: Fixture 'b' (channel 1) overlaps 'a' (channel 1) in universe 1, at src/main.ts:2:1",
+        ]
+    );
+    assert_eq!(channel(&session, 10), Some(128));
 }

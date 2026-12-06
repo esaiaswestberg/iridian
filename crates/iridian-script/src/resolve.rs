@@ -100,10 +100,8 @@ fn normalize(path: &Path) -> PathBuf {
 
 /// Finds an npm package in the `node_modules` of the importing file's folder or one above it.
 fn resolve_package(specifier: &str, referrer: &ModuleSpecifier) -> Result<ModuleSpecifier, String> {
-    // The SDK must match the app, so a version installed for its typings is never used.
-    if specifier == "@iridian/sdk"
-        && let Some(url) = builtin::package(specifier)
-    {
+    // These must match the app, so versions that are installed for their typings are never used.
+    if let Some(url) = builtin::package(specifier) {
         return Ok(url);
     }
     // '@scope/name/a/b' is the package '@scope/name' and the subpath './a/b'.
@@ -119,11 +117,9 @@ fn resolve_package(specifier: &str, referrer: &ModuleSpecifier) -> Result<Module
         let package = folder.join("node_modules").join(name);
         package.is_dir().then_some(package)
     });
-    let Some(package) = package else {
-        return builtin::package(specifier).ok_or_else(|| {
-            format!("Cannot find the package '{name}'. If it is not a typo, install it with npm")
-        });
-    };
+    let package = package.ok_or_else(|| {
+        format!("Cannot find the package '{name}'. If it is not a typo, install it with npm")
+    })?;
     // Follows links, so that a package finds its own dependencies.
     let package = package.canonicalize().unwrap_or(package);
     let file = package_file(&package, rest)

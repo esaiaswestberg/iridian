@@ -17,5 +17,11 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@iridian/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@iridian/sdk": "workspace:*"
   }
 }

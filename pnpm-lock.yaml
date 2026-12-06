@@ -240,13 +240,20 @@ importers:
 
   examples/first-light:
     devDependencies:
+      '@iridian/fixtures-generic':
+        specifier: workspace:*
+        version: link:../../packages/fixtures-generic
       '@iridian/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   packages/create: {}
 
-  packages/fixtures-generic: {}
+  packages/fixtures-generic:
+    devDependencies:
+      '@iridian/sdk':
+        specifier: workspace:*
+        version: link:../sdk
 
   packages/sdk: {}
 

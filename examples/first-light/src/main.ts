@@ -1,4 +1,3 @@
-import { universe } from '@iridian/sdk'
+import { front } from './rig'
 
-universe(1).channel(1).set(128)
-console.log('Let there be light')
+front.dimmer.set(0.5)

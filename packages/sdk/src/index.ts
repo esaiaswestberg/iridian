@@ -1,3 +1,15 @@
+export {
+  defineFixture,
+  fixture,
+  type Attribute,
+  type AttributeName,
+  type Attributes,
+  type ChannelSpec,
+  type Fixture,
+  type FixtureDefinition,
+  type FixtureOptions,
+  type ModeOf,
+} from './fixture'
 export { output, type OutputControl } from './output'
 export { universe, type RawChannel, type Universe } from './universe'
 
