@@ -347,10 +347,10 @@ mod tests {
             assert_eq!(next(&fine_rx), Event::Sent(number));
         }
         drop(unblock);
-        // Of the frames that went by meanwhile, the stuck driver gets only the latest.
+        // It got stuck on whichever frame was the latest when its thread started. Of those that went by meanwhile, it gets only
+        // the latest.
         let mut last = next(&stuck_rx);
-        assert!(matches!(last, Event::Sent(1 | 5)));
-        if last == Event::Sent(1) {
+        if last != Event::Sent(5) {
             last = next(&stuck_rx);
         }
         assert_eq!(last, Event::Sent(5));

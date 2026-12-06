@@ -11,12 +11,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+if-addrs = "0.15.0"
 iridian-core = { path = "../iridian-core" }
 iridian-engine = { path = "../iridian-engine" }
+iridian-io-dmx = { version = "0.0.0", path = "../iridian-io-dmx" }
 iridian-project = { path = "../iridian-project" }
 iridian-script = { path = "../iridian-script" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+uuid = "1.29.3"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,14 +1,48 @@
 //! Tauri commands and event bridge.
 
+mod activity;
+mod files;
 mod layout;
+mod menu;
+mod project;
+mod recent;
+mod state;
 
-/// Runs the app until its last window closes.
+use std::path::PathBuf;
+
+use recent::Recent;
+use state::State;
+use tauri::{Manager, RunEvent};
+
+/// Runs the app until its last window closes. Opens the project given as an argument, if any.
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             layout::load_layout,
-            layout::save_layout
+            layout::save_layout,
+            project::choose_project,
+            project::open_project,
+            state::connect,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run the Tauri app");
+        .on_menu_event(menu::on_event)
+        .setup(|app| {
+            let recent = Recent::load(app.path().app_config_dir()?.join("recent.json"));
+            app.manage(State::new(recent));
+            let app = app.handle();
+            menu::update(app);
+            state::start_updates(app.clone());
+            if let Some(path) = std::env::args_os().nth(1) {
+                project::open(app, PathBuf::from(path));
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to start the Tauri app");
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            // Outputs say goodbye when they stop, so that receivers do not have to time out.
+            app.state::<State>().open.lock().unwrap().take();
+        }
+    });
 }
