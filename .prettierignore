@@ -4,3 +4,4 @@ target/
 pnpm-lock.yaml
 *.md
 .github/ISSUE_TEMPLATE/
+spikes/typecheck/project/
