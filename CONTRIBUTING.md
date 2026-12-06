@@ -53,7 +53,27 @@ When you add an issue to a milestone, also add it to that milestone's tracking i
 
 Significant or hard-to-reverse choices get an [ADR](docs/adr/). Spikes end in one.
 
-## Code (once it exists)
+## Building
+
+You need [rustup](https://rustup.rs), Node LTS, [pnpm](https://pnpm.io) and [cargo-nextest](https://nexte.st).
+
+```sh
+pnpm install
+cargo build
+pnpm -r build
+```
+
+Before opening a PR:
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace --no-tests=pass
+pnpm typecheck
+pnpm lint
+```
+
+## Code
 
 - Rust: `cargo fmt`, `cargo clippy -D warnings`, tests with `cargo nextest`.
 - TypeScript: strict mode, formatted and linted.

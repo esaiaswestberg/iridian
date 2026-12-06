@@ -1,0 +1,11 @@
+[package]
+name = "iridian-import"
+description = "OFL, GDTF and QLC+ importers and code generation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
