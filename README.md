@@ -53,4 +53,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE), except for [`@iridian/sdk`](packages/sdk) and [fixture packages](packages/fixtures-generic), which are MIT so that your shows can use any licence.
