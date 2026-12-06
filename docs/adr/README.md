@@ -14,3 +14,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0008](0008-coordinate-system.md) | Stage coordinate system |
 | [0009](0009-macos-first.md) | macOS-only for v1 |
 | [0010](0010-show-lock.md) | Programming mode and Show Lock |
+| [0011](0011-react.md) | Frontend framework: React |

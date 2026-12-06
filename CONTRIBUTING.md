@@ -63,6 +63,8 @@ cargo build
 pnpm -r build
 ```
 
+Run the app with `pnpm tauri dev`.
+
 Before opening a PR:
 
 ```sh
