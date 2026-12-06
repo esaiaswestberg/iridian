@@ -22,7 +22,24 @@ Outputs are configured in `iridian.json` (or in **Settings → Outputs**, which 
 | `udmx` | Anyma uDMX and clones |
 | `eurolite` | Eurolite USB-DMX512 PRO |
 
+### Art-Net
+
+| Key | Description |
+|---|---|
+| `host` | The node's IP address, for unicast. A broadcast address such as `2.255.255.255` also works. If left out, packets are broadcast |
+| `universe` + `artnetUniverse` | Sends one universe to the given Art-Net universe |
+| `universes` + `startUniverse` | Sends the listed universes, in order, to consecutive Art-Net universes |
+| `sync` | `true` sends ArtSync after each frame, so that nodes show all its universes at the same moment. Default `false` |
+
+Art-Net universes count from 0, and combine net, sub-net and universe into one number: `net × 256 + subnet × 16 + universe`. If neither `artnetUniverse` nor `startUniverse` is given, Iridian universe 1 goes to Art-Net universe 0, 2 to 1, and so on.
+
+Iridian looks for nodes at the addresses its Art-Net outputs send to, every three seconds.
+
+## Universes
+
 One universe can be sent to several outputs, and an output can carry many universes. Iridian internally supports any number of universes. The practical limit depends on the network and the hardware.
+
+Universes are only sent if the show uses them, by patching a fixture or writing to a channel. From then on they are sent in every frame until the project closes, even if nothing changes, so that a lost packet or a restarted node is corrected at once.
 
 ## Output control
 
