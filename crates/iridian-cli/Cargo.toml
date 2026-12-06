@@ -13,3 +13,12 @@ workspace = true
 [[bin]]
 name = "iridian"
 path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+iridian-script = { version = "0.0.0", path = "../iridian-script" }
+iridian-show = { version = "0.0.0", path = "../iridian-show" }
+
+[dev-dependencies]
+insta = "1.49.0"
+tempfile = "3.27.0"
