@@ -26,6 +26,8 @@ jobs:
           rustup update stable --no-self-update
           rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2
+      # The cache does not have the library that it downloads, only that it has been downloaded.
+      - run: cargo clean -p v8
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
