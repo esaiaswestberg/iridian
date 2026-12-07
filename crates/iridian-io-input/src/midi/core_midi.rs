@@ -5,7 +5,7 @@ use std::{
         Mutex, OnceLock,
         mpsc::{self, Receiver, Sender},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
@@ -14,7 +14,7 @@ use coremidi::{
     Properties, Source, Sources,
 };
 
-use super::{Device, Event, OnEvent, Parser, Request};
+use super::{Device, Event, Matcher, OnEvent, OnSync, Parser, Request};
 
 /// The connection to the system. It only tells one thread of the app that devices have come or gone:
 /// the first that has ever asked, as long as that runs a loop.
@@ -89,6 +89,91 @@ pub fn run(requests: Sender<Request>, received: &Receiver<Request>, on_event: On
             Request::Scan => connections.scan(),
             Request::Stop => return,
         }
+    }
+}
+
+/// Listens to all devices that match, each by itself.
+pub fn listen(
+    requests: Sender<Request>,
+    received: &Receiver<Request>,
+    device: &Matcher,
+    on_message: OnSync,
+    on_problem: &dyn Fn(String),
+) {
+    let hub = hub();
+    let client = match &hub.client {
+        Ok(client) => client,
+        Err(status) => return on_problem(format!("MIDI is not available (error {status})")),
+    };
+    hub.listeners.lock().unwrap().push(requests);
+    let device = Device {
+        name: String::new(),
+        matcher: device.clone(),
+    };
+    let mut ports: Vec<(u32, InputPort)> = Vec::new();
+    loop {
+        let sources = wanted(Sources.into_iter(), &device);
+        ports.retain(|(id, _)| sources.iter().any(|(other, _)| other == id));
+        for (id, source) in sources {
+            if ports.iter().any(|(other, _)| *other == id) {
+                continue;
+            }
+            let on_message = on_message.clone();
+            let mut parser = Parser::for_sync();
+            let port = client.input_port("Iridian sync", move |packets| {
+                for packet in packets.iter() {
+                    let at = instant(packet.timestamp());
+                    parser.parse(packet.data(), |message| on_message(id, at, message));
+                }
+            });
+            let connected = port.and_then(|port| port.connect_source(&source).map(|()| port));
+            match connected {
+                Ok(port) => ports.push((id, port)),
+                Err(status) => on_problem(format!("error {status}")),
+            }
+        }
+        match received.recv() {
+            Ok(Request::Stop) | Err(_) => return,
+            Ok(_) => {}
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Timebase {
+    numer: u32,
+    denom: u32,
+}
+
+unsafe extern "C" {
+    fn mach_absolute_time() -> u64;
+    fn mach_timebase_info(info: *mut Timebase) -> i32;
+}
+
+/// When something was, by the system's clock. 0 is now.
+fn instant(timestamp: u64) -> Instant {
+    static TIMEBASE: OnceLock<Timebase> = OnceLock::new();
+    let timebase = TIMEBASE.get_or_init(|| {
+        let mut timebase = Timebase::default();
+        // Safety: it only fills this in.
+        unsafe { mach_timebase_info(&mut timebase) };
+        timebase
+    });
+    let now = Instant::now();
+    if timestamp == 0 || timebase.denom == 0 {
+        return now;
+    }
+    // Safety: it only reads the clock.
+    let ticks = unsafe { mach_absolute_time() };
+    let nanos = |ticks: u64| {
+        let nanos = u128::from(ticks) * u128::from(timebase.numer) / u128::from(timebase.denom);
+        // More than that is a mistake.
+        Duration::from_nanos(nanos.min(1_000_000_000) as u64)
+    };
+    match ticks.checked_sub(timestamp) {
+        Some(ago) => now.checked_sub(nanos(ago)).unwrap_or(now),
+        None => now + nanos(timestamp - ticks),
     }
 }
 

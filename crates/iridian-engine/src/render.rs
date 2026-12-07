@@ -13,7 +13,7 @@ use iridian_core::{
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
-    transport::{ClockSample, TempoSource, TransportStatus},
+    transport::{ClockSample, TempoSample, TempoSource, TransportStatus},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -129,6 +129,13 @@ impl Renderer {
     /// A clock has said where it is, at a time in seconds.
     pub fn receive_clock(&mut self, at: f64, sample: &ClockSample) {
         self.transport.receive(at, sample);
+    }
+
+    /// A source of the tempo has said what it is, at a time in seconds.
+    pub fn receive_tempo(&mut self, at: f64, sample: &TempoSample) {
+        if sample.source == self.tempo.source() && sample.bpm.is_finite() {
+            self.tempo.lock(at, sample.bpm, sample.beat);
+        }
     }
 
     /// Follows commands, and those that follow from them.
@@ -342,6 +349,7 @@ impl Renderer {
 
     /// Uses the tempo that the timeline says.
     fn follow_tempo_map(&mut self, show: &ShowGraph, step: Step, time: f64) {
+        self.tempo.check(time);
         let map = &show.time.tempo;
         if self.tempo.source() == TempoSource::Timeline {
             match map.bpm(step.to) {

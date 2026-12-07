@@ -266,3 +266,69 @@ go.onPress(() => {
         "{errors:?}"
     );
 }
+
+/// Sends a message that says when it was sent, as tests do not always get to run on time.
+fn send_at(source: &VirtualSource, at: Instant, data: &[u8]) {
+    #[repr(C)]
+    struct Timebase(u32, u32);
+    unsafe extern "C" {
+        fn mach_absolute_time() -> u64;
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+    }
+    let mut base = Timebase(1, 1);
+    unsafe { mach_timebase_info(&mut base) };
+    let late = at.elapsed().as_nanos() as u64 * u64::from(base.1) / u64::from(base.0);
+    let time = unsafe { mach_absolute_time() } - late;
+    source.received(&PacketBuffer::new(time, data)).unwrap();
+}
+
+#[test]
+fn the_tempo_follows_a_clock() {
+    let code = "sdk.tempo.source = 'midi-clock'
+sdk.tempo.midiClockDevice = 'Pad'
+a.dimmer.set(() => sdk.tempo.bpm / 255)";
+    let client = Client::new("Iridian test").unwrap();
+    let pad = client.virtual_source(&unique("pad")).unwrap();
+    let other = client.virtual_source(&unique("other")).unwrap();
+    let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
+    let session = rig.open();
+    rig.wait("the code", |values| values[0] == 120);
+    std::thread::sleep(Duration::from_millis(500));
+
+    // Sends as many ticks as asked, and returns how far off the beat usually is.
+    let beat = 60.0 / 150.0;
+    let play = |count: u32| {
+        let start = Instant::now();
+        let mut off = Vec::new();
+        for i in 0..count {
+            let at = start + Duration::from_secs_f64(beat / 24.0) * i;
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            send_at(&pad, at, &[0xF8]);
+            // Nobody listens to that.
+            send(&other, &[0xF8]);
+            let moment = session.playback();
+            off.push((moment.beat - start.elapsed().as_secs_f64() / beat).abs());
+        }
+        off.drain(..off.len() / 2);
+        off.sort_by(f64::total_cmp);
+        off[off.len() / 2]
+    };
+    play(48);
+    rig.wait("the tempo", |values| values[0].abs_diff(150) <= 1);
+    send(&pad, &[0xFA]);
+    // Within 40 ms, which includes that the moment is that of the next frame.
+    let off = play(120);
+    assert!(off < 0.1, "{off}");
+    send(&pad, &[0xFC]);
+    let before = session.playback();
+    // It goes on by itself when there is nothing any more.
+    std::thread::sleep(Duration::from_secs(2));
+    let moment = session.playback();
+    assert!((moment.bpm - 150.0).abs() < 1.0, "{}", moment.bpm);
+    let passed = moment.beat - before.beat;
+    let expected = (moment.time - before.time).as_secs_f64() / beat;
+    assert!((passed - expected).abs() < 0.3, "{passed} {expected}");
+    session.play(iridian_core::playback::PlaybackCommand::Bpm { bpm: 90.0 });
+    rig.wait("another tempo", |values| values[0] == 90);
+    assert!(rig.errors().is_empty(), "{:?}", rig.errors());
+}

@@ -26,3 +26,5 @@ transport.tempoMap([
 tempo.source = 'timeline'
 // @ts-expect-error: not a source
 tempo.source = 'sundial'
+tempo.source = 'midi-clock'
+tempo.midiClockDevice = 'APC40'

@@ -13,6 +13,9 @@ const MOST_TAPS: usize = 8;
 /// How far a tap can be off, in beats, before it is the start of another tempo.
 const TOLERANCE: f64 = 0.35;
 
+/// A source that says nothing for this long is not there, in seconds.
+const SILENCE: f64 = 1.0;
+
 /// Counts beats. All times are in seconds.
 #[derive(Clone, Debug)]
 pub struct Tempo {
@@ -25,6 +28,8 @@ pub struct Tempo {
     source: TempoSource,
     /// Whether the source says what the tempo is.
     locked: bool,
+    /// When it last did.
+    heard: f64,
 }
 
 impl Default for Tempo {
@@ -36,6 +41,7 @@ impl Default for Tempo {
             declared: TempoSource::default(),
             source: TempoSource::default(),
             locked: false,
+            heard: 0.0,
         }
     }
 }
@@ -61,9 +67,17 @@ impl Tempo {
     /// Nothing else has an effect as long as it does.
     pub fn lock(&mut self, time: f64, bpm: f64, beat: Option<f64>) {
         self.locked = true;
+        self.heard = time;
         self.taps.clear();
         self.anchor = (time, beat.unwrap_or_else(|| self.beat(time)));
         self.bpm = bpm.clamp(RANGE.0, RANGE.1);
+    }
+
+    /// Carries on by itself if there is nothing from its source any more.
+    pub fn check(&mut self, time: f64) {
+        if time - self.heard > SILENCE {
+            self.locked = false;
+        }
     }
 
     pub fn unlock(&mut self) {

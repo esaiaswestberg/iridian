@@ -105,6 +105,7 @@ const config: TransportConfig = {
   freewheel: 1,
   tempoSource: 'manual',
   beatsPerBar: 4,
+  midiClockDevice: null,
 }
 
 /** Says something about the transport or the tempo while the code loads. */

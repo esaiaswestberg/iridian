@@ -14,7 +14,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     Frame, ShowGraph,
     playback::{Applied, Moment, PlaybackCommand},
-    transport::ClockSample,
+    transport::{ClockSample, TempoSample},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -57,6 +57,7 @@ pub struct EngineCommands(Sender<Message>);
 enum Message {
     Command(PlaybackCommand, Option<Applied>),
     Clock(Instant, ClockSample),
+    Tempo(Instant, TempoSample),
 }
 
 impl EngineCommands {
@@ -69,6 +70,11 @@ impl EngineCommands {
     /// A clock that the transport may follow has said where it is.
     pub fn clock(&self, at: Instant, sample: ClockSample) {
         let _ = self.0.send(Message::Clock(at, sample));
+    }
+
+    /// Something that the tempo may follow has said what it is.
+    pub fn tempo(&self, at: Instant, sample: TempoSample) {
+        let _ = self.0.send(Message::Tempo(at, sample));
     }
 }
 
@@ -114,6 +120,10 @@ impl Engine {
                     match message {
                         Message::Command(command, from) => {
                             renderer.execute(&show.graph, command, *from, tick.time);
+                        }
+                        Message::Tempo(at, sample) => {
+                            let at = at.saturating_duration_since(epoch);
+                            renderer.receive_tempo(at.as_secs_f64(), sample);
                         }
                         Message::Clock(at, sample) => {
                             let at = at.saturating_duration_since(epoch);

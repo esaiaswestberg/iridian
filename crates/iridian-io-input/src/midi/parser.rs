@@ -8,17 +8,35 @@ const LONGEST: usize = 1 << 16;
 pub struct Parser {
     /// What there is of the current message, from its status byte.
     message: Vec<u8>,
+    /// Whether only what others follow is wanted: clock, timecode and the like.
+    only_sync: bool,
 }
 
 impl Parser {
-    /// Calls `on_message` with every message that is complete. Clock ticks and active sensing are left
-    /// out, as there are lots of them.
+    /// Finds clock ticks and the like, which are left out otherwise.
+    pub fn for_sync() -> Self {
+        Self {
+            only_sync: true,
+            ..Self::default()
+        }
+    }
+
+    /// Calls `on_message` with every message that is complete. Clock ticks, timecode and active sensing
+    /// are left out, as there are lots of them.
     pub fn parse(&mut self, bytes: &[u8], mut on_message: impl FnMut(&[u8])) {
+        let only_sync = self.only_sync;
+        // Parts of timecode.
+        let mut on_message = |message: &[u8]| {
+            if only_sync || message[0] != 0xF1 {
+                on_message(message);
+            }
+        };
         for &byte in bytes {
             match byte {
-                0xF8 | 0xFE => {}
+                0xFE => {}
+                0xF8 if !only_sync => {}
                 // These can be in the middle of others.
-                0xF9.. => on_message(&[byte]),
+                0xF8.. => on_message(&[byte]),
                 0xF7 if self.message.first() == Some(&0xF0) => {
                     self.message.push(byte);
                     on_message(&self.message);
@@ -89,6 +107,16 @@ mod tests {
     fn real_time_messages_can_be_anywhere() {
         let messages = parse(&[&[0x90, 0xF8, 60, 0xFA, 100, 0xFE]]);
         assert_eq!(messages, [&[0xFA][..], &[0x90, 60, 100]]);
+    }
+
+    #[test]
+    fn what_others_follow_is_only_found_if_it_is_wanted() {
+        let bytes = [0xF8, 0xF1, 0x34, 0xF2, 1, 2, 0xFC];
+        assert_eq!(parse(&[&bytes]), [&[0xF2, 1, 2][..], &[0xFC]]);
+        let mut found = Vec::new();
+        Parser::for_sync().parse(&bytes, |message| found.push(message.to_vec()));
+        let expected = [&[0xF8][..], &[0xF1, 0x34], &[0xF2, 1, 2], &[0xFC]];
+        assert_eq!(found, expected);
     }
 
     #[test]
