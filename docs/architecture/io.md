@@ -20,7 +20,7 @@ Each driver runs on its own thread with a bounded queue of size 1, so a stale fr
 |---|---|---|
 | Art-Net | UDP 6454 | ArtDmx, ArtSync, ArtPoll/ArtPollReply discovery, ArtRdm, ArtTimeCode (input) |
 | sACN | UDP 5568 | Multicast `239.255.<hi>.<lo>`, priority, sync universe, source termination |
-| Enttec DMX USB Pro | USB serial (FTDI VCP) | Label-framed messages, Mk2 second port, RDM |
+| Enttec DMX USB Pro | USB serial (FTDI VCP) | Label-framed messages. Not the second port of the Mk2, which needs an API key from Enttec |
 | Open DMX | USB serial (FTDI VCP) | Break/MAB timed in software, best-effort |
 | DMXking | USB serial | Pro-compatible protocol |
 | uDMX | USB control transfers (`nusb`) | |

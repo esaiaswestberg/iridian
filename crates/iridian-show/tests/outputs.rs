@@ -197,7 +197,7 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
     manifest(
         project,
         &[
-            r#"{ "type": "enttec-pro", "universe": 1 }"#.into(),
+            r#"{ "type": "enttec-pro", "universes": [1, 2, 3] }"#.into(),
             r#"{ "type": "sacn", "universe": 1, "interface": "nope0" }"#.into(),
         ],
     );
@@ -207,6 +207,6 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
         .iter()
         .map(|o| o.status.clone().unwrap_err())
         .collect();
-    assert!(errors[0].contains("not supported yet"), "{errors:?}");
+    assert!(errors[0].contains("1 universe at most"), "{errors:?}");
     assert!(errors[1].contains("nope0"), "{errors:?}");
 }

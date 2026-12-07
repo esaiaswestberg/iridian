@@ -11,6 +11,7 @@ use iridian_io_dmx::{
     Output, OutputStatus, Outputs,
     artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, PortAddress},
     sacn::{self, SacnConfig, SacnOutput, SacnTarget},
+    usb::{UsbKind, UsbOutput},
 };
 use iridian_project::{Manifest, OutputConfig, sacn_cid};
 use iridian_script::LogLevel;
@@ -189,7 +190,22 @@ impl OutputManager {
                 let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
                 self.outputs.start(&name, c.enabled, driver)
             }
-            _ => return Err("USB outputs are not supported yet".into()),
+            OutputConfig::EnttecPro(c) => {
+                let kind = UsbKind::EnttecPro;
+                let universes = config.universes().into_iter().map(universe);
+                let universes = universes.collect::<Result<Vec<_>, _>>()?;
+                let max = kind.max_universes();
+                if universes.len() > max {
+                    let plural = if max == 1 { "" } else { "s" };
+                    return Err(format!(
+                        "this type of output has {max} universe{plural} at most"
+                    ));
+                }
+                let device = c.device.clone().filter(|d| d != "auto");
+                let driver = UsbOutput::new(kind, device, universes);
+                self.outputs.start(&name, c.enabled, driver)
+            }
+            _ => return Err("this type of output is not supported yet".into()),
         };
         output.map_err(|e| e.to_string())
     }
