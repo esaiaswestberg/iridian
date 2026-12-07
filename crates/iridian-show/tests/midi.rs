@@ -23,6 +23,17 @@ fn unique(name: &str) -> String {
     format!("Iridian show test {} {name}", std::process::id())
 }
 
+/// On GitHub's runners, the system's MIDI server does not always start at once.
+fn client() -> Client {
+    for _ in 0..20 {
+        if let Ok(client) = Client::new("Iridian test") {
+            return client;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    panic!("there is no MIDI");
+}
+
 fn aliases(alias: &str) -> String {
     format!(r#", "inputs": {{ "midi": {{ "Pad": {alias} }} }}"#)
 }
@@ -55,7 +66,7 @@ fn a_device_drives_fixtures_whenever_it_is_there() {
             .any(|w| w.starts_with("src/main.ts:3:17: MIDI device 'Pad' is not connected"))
     });
     // The first one in a process is the one that the system tells of changes.
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     for i in 0..2 {
         let pad = client.virtual_source(&unique("pad")).unwrap();
         connected(&rig, i + 1);
@@ -74,7 +85,7 @@ fn a_device_drives_fixtures_whenever_it_is_there() {
 
 #[test]
 fn new_code_knows_what_a_device_has_sent() {
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let pad = client.virtual_source(&unique("pad")).unwrap();
     let rig = Rig::with_manifest(CODE, &aliases(&format!("{:?}", unique("pad"))));
     let session = rig.open();
@@ -95,7 +106,7 @@ fn new_code_knows_what_a_device_has_sent() {
 
 #[test]
 fn the_manifest_says_which_device_is_meant() {
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let first = client.virtual_source(&unique("first")).unwrap();
     let second = client.virtual_source(&unique("second")).unwrap();
     let rig = Rig::with_manifest(CODE, &aliases(&format!("{:?}", unique("first"))));
@@ -158,7 +169,7 @@ fn a_device_operates_controls_and_shows_where_they_are() {
     let rig = Rig::with_manifest(BOUND, &aliases(&format!("{:?}", unique("pad"))));
     let session = rig.open();
     rig.wait("the warning", |_| !rig.messages(LogLevel::Warn).is_empty());
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let (_lights, sent) = receiver(&client, "pad");
     // It is told everything when it comes.
     expect(&sent, &[0xB0, 48, 0]);
@@ -209,7 +220,7 @@ const level = main.encoder('Level', { at: [2, 0], range: [0, 1], step: 0.1 })
 pad.cc(1, 16).bind(endless, { relative: 'twos-complement' })
 pad.cc(1, 17).bind(speed, { relative: 'sign-bit' })
 pad.cc(1, 18).bind(level, { relative: 'offset-64' })";
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let pad = client.virtual_source(&unique("pad")).unwrap();
     let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
     let session = rig.open();
@@ -242,7 +253,7 @@ pad.cc(1, 18).bind(level, { relative: 'offset-64' })";
 
 #[test]
 fn messages_can_be_sent() {
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let (_lights, sent) = receiver(&client, "pad");
     let code = "const { send } = sdk.midi('Pad')
 const go = surface('Main').button('Go', { at: [0, 0], mode: 'trigger' })
@@ -290,7 +301,7 @@ fn the_tempo_follows_a_clock() {
     let code = "sdk.tempo.source = 'midi-clock'
 sdk.tempo.midiClockDevice = 'Pad'
 a.dimmer.set(() => sdk.tempo.bpm / 255)";
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let pad = client.virtual_source(&unique("pad")).unwrap();
     let other = client.virtual_source(&unique("other")).unwrap();
     let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
@@ -368,7 +379,7 @@ fn the_transport_follows_timecode_from_a_device() {
 sdk.transport.source = 'mtc'
 b.dimmer.set(() => sdk.transport.playing.value ? 1 : 0)"
     );
-    let client = Client::new("Iridian test").unwrap();
+    let client = client();
     let pad = client.virtual_source(&unique("pad")).unwrap();
     let pad_name = unique("pad");
     let more = format!(r#", "inputs": {{ "timecode": {{ "mtc": {pad_name:?} }} }}"#);
