@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
         mpsc::{self, Receiver, Sender},
     },
     thread::JoinHandle,
@@ -21,7 +21,7 @@ use iridian_core::{
 use iridian_engine::{Engine, FrameRate, LoopStats, Tick};
 use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
-use iridian_project::{Manifest, ManifestError, Watcher};
+use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
     Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError,
     ScriptOptions, Ticker, TranspileCache,
@@ -34,6 +34,7 @@ use crate::{
     controls::{Controls, start_value},
     frames::Places,
     outputs::OutputManager,
+    saver::Saver,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -118,6 +119,8 @@ struct Shared {
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
     controls: Arc<Controls>,
+    /// Whether the values of controls are kept between launches.
+    persist_state: Arc<AtomicBool>,
 }
 
 /// How much of the average the last frame makes up.
@@ -157,6 +160,8 @@ pub struct Session {
     thread: Option<JoinHandle<()>>,
     /// Nothing if the system does not let us watch.
     _watcher: Option<Watcher>,
+    // Dropped once nothing changes any more.
+    _saver: Saver,
 }
 
 impl Session {
@@ -197,7 +202,27 @@ impl Session {
             script: Mutex::default(),
             frames,
             controls: Arc::default(),
+            persist_state: Arc::new(manifest.persist_state.into()),
         });
+        let saved = match manifest.persist_state {
+            true => SavedState::load(&shared.project).unwrap_or_else(|error| {
+                let message = format!(
+                    "The values of controls could not be read from {STATE_FILE}, so they start from their defaults: {error}"
+                );
+                shared.log.write(LogLevel::Warn, message);
+                SavedState::default()
+            }),
+            false => SavedState::default(),
+        };
+        shared.controls.restore(&saved);
+        let saver = Saver::start(
+            &shared.project,
+            shared.controls.clone(),
+            shared.persist_state.clone(),
+            shared.log.clone(),
+            saved,
+        )
+        .map_err(OpenError::Engine)?;
         let (messages, rx) = mpsc::channel();
         let controller = Controller {
             shared: shared.clone(),
@@ -233,6 +258,7 @@ impl Session {
             messages,
             thread: Some(thread),
             _watcher: watcher.ok(),
+            _saver: saver,
         };
         session.reload();
         Ok(session)
@@ -478,6 +504,7 @@ impl Controller {
     fn apply(&self, manifest: &Manifest) {
         let shared = &self.shared;
         shared.engine.set_rate(frame_rate(manifest));
+        shared.persist_state.store(manifest.persist_state, SeqCst);
         let mut outputs = shared.outputs.lock().unwrap();
         outputs.apply(manifest, &shared.project, &shared.log);
     }

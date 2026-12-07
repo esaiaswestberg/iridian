@@ -28,7 +28,7 @@ my-show/
 | `outputs` | array | Output configuration, see [Outputs](outputs.md) |
 | `inputs` | object | MIDI/OSC device aliases, see [Inputs](inputs.md) |
 | `fixtureLibraries` | array | Extra fixture library sources |
-| `persistState` | boolean | Default `true`. Set to `false` to always start from code defaults |
+| `persistState` | boolean | Default `true`. Set to `false` for controls to start from their defaults whenever the project is opened |
 
 Machine-specific overrides (e.g. which USB device or which network interface) go in `.iridian/local.json` with the same shape. That file is merged on top of the manifest and is not committed. Objects are merged key by key, `null` removes a key, and lists such as `outputs` are replaced as a whole.
 
@@ -53,4 +53,11 @@ Arbitrary npm packages are allowed if they are pure JavaScript with no Node buil
 
 ## State persistence
 
-Control values (faders, toggle buttons, encoders, XY pads) are written to `.iridian/state.json` on change (debounced) and restored on launch and on reload. Turn this off for one control with `persist: false`, or for the whole project with `persistState: false`. When a control's declared `range` changes, a persisted value outside it is clamped.
+The values of controls outlast the code and the app. When you save, all controls that are still there keep their values. They are also written to `.iridian/state.json` shortly after they change, and restored when you open the project.
+
+- Controls that nobody has moved have the `default` of the code, also if you change it.
+- If the `range` of a control changes, its value is moved into it. If the value makes no sense any more, such as an option that is gone, the control starts from its default.
+- The values of controls that you remove are kept in case you bring them back. A control is known by its surface's name and its `id`, which is its label unless you give it another.
+- Flash buttons are not on after a restart.
+
+Use `persist: false` to have a control start from its default whenever you save or open the project. With `persistState: false` in `iridian.json`, all controls start from their defaults when you open the project, but not when you save.

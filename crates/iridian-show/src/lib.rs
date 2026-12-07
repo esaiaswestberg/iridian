@@ -5,6 +5,7 @@ mod frames;
 mod log;
 pub mod offline;
 mod outputs;
+mod saver;
 mod session;
 
 pub use controls::ControlChanges;
