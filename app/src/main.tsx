@@ -4,10 +4,13 @@ import { App } from './App'
 import { connect } from './core'
 import { loadLayout } from './layout'
 import { connectSurfaces } from './surfaces'
+import { startShortcuts } from './shortcuts'
 import './styles.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root element')
+
+startShortcuts()
 
 // Loaded before the first render so that nothing flashes up.
 const [savedLayout] = await Promise.all([loadLayout(), connect(), connectSurfaces()])

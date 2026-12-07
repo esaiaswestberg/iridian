@@ -560,6 +560,7 @@ input::placeholder {
   gap: 4px;
   min-height: 0;
   padding: 8px;
+  overflow: auto;
 }
 
 .control {
@@ -595,23 +596,38 @@ input::placeholder {
   border-radius: 4px;
 }
 
+/* The key that operates it. */
+.control kbd {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font:
+    9px ui-monospace,
+    monospace;
+  color: #7d869a;
+  pointer-events: none;
+}
+
 .control-label,
 .control-value {
   position: absolute;
   left: 2px;
   right: 2px;
+  height: 15px;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
 }
 
 .control-label {
   bottom: 2px;
+  text-overflow: ellipsis;
 }
 
 .control-value {
+  /* Its text changes a lot. */
+  contain: strict;
   top: 2px;
   font-variant-numeric: tabular-nums;
   color: #a0a8ba;
@@ -649,31 +665,27 @@ input::placeholder {
 .fader-fill {
   position: absolute;
   inset: 0;
-  background: var(--accent);
-  opacity: 0.5;
+  background: color-mix(in srgb, var(--accent) 50%, #0c0f15);
 }
 
 .vertical .fader-fill {
-  transform: translateY(calc((1 - var(--level)) * 100%));
+  /* The handle stays in sight at the bottom. */
+  bottom: 3px;
+  border-top: 3px solid #e8ebf2;
+}
+
+.vertical .fader-fill::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  height: 3px;
+  background: inherit;
 }
 
 .horizontal .fader-fill {
-  transform: translateX(calc((var(--level) - 1) * 100%));
-}
-
-.fader-cap {
-  position: absolute;
-  inset: 0;
-}
-
-.vertical .fader-cap {
-  border-top: 3px solid #e8ebf2;
-  transform: translateY(calc((1 - var(--level)) * (100% - 3px)));
-}
-
-.horizontal .fader-cap {
+  left: 3px;
   border-right: 3px solid #e8ebf2;
-  transform: translateX(calc((var(--level) - 1) * (100% - 3px)));
 }
 
 .encoder-knob {

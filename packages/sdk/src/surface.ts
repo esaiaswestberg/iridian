@@ -95,7 +95,10 @@ export interface ControlOptions extends Placement {
    * changes. Defaults to the label.
    */
   id?: string
-  /** A key that operates the control, such as `'q'`. */
+  /**
+   * A key that operates the control, such as `'q'`, `'1'`, `'F5'` or `'Space'`. It presses a button, goes
+   * to the next option of a select, and focuses other controls, for use with the arrow keys.
+   */
   key?: string
   /** Whether the control keeps its value when the code changes or Iridian restarts. Defaults to `true`. */
   persist?: boolean
@@ -183,6 +186,11 @@ class SurfaceWithControls implements Surface {
     const { id = label, key = null, persist = true } = options
     if (typeof id !== 'string' || id === '') {
       throw new TypeError(`The id of ${what} must be a string, not ${bridge().inspect(id)}`)
+    }
+    if (key !== null && (typeof key !== 'string' || key === '')) {
+      throw new TypeError(
+        `The key of ${what} must be a string such as 'q' or 'Space', not ${bridge().inspect(key)}`,
+      )
     }
     const declaration: ControlDeclaration = {
       surface: this.#number,

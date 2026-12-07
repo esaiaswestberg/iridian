@@ -115,15 +115,23 @@ export function useSurfaces() {
   return useSyncExternalStore(subscribe, () => surfaces)
 }
 
+/**
+ * Calls a function whenever a control shows another value. Unlike `useControlValue`, this has nothing
+ * rendered again, which is too slow when hundreds of controls move.
+ */
+export function watchControl(control: number, listener: () => void) {
+  let listeners = valueListeners.get(control)
+  if (!listeners) valueListeners.set(control, (listeners = new Set()))
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 /** The value of a control. Nothing until it is known. */
 export function useControlValue(control: number): ControlValue | undefined {
   return useSyncExternalStore(
-    (listener) => {
-      let listeners = valueListeners.get(control)
-      if (!listeners) valueListeners.set(control, (listeners = new Set()))
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    (listener) => watchControl(control, listener),
     () => shown.get(control),
   )
 }
@@ -180,7 +188,41 @@ export function setControl(surface: string, { id, number }: ControlInfo, value: 
   send({ surface, id, input: { type: 'set', value } })
 }
 
+/** Which buttons are being pressed here, by surface and id. */
+const pressed = new Set<string>()
+const pressListeners = new Map<string, Set<() => void>>()
+
+interface ControlKey {
+  surface: string
+  id: string
+}
+
+const keyText = ({ surface, id }: ControlKey) => JSON.stringify([surface, id])
+
 /** Presses a button, or lets go of it. */
-export function pressControl(control: { surface: string; id: string }, pressed: boolean) {
-  send({ ...control, input: { type: 'press', pressed } })
+export function pressControl({ surface, id }: ControlKey, press: boolean) {
+  const key = keyText({ surface, id })
+  if (pressed.has(key) === press) return
+  if (press) pressed.add(key)
+  else pressed.delete(key)
+  for (const listener of pressListeners.get(key) ?? []) listener()
+  send({ surface, id, input: { type: 'press', pressed: press } })
+}
+
+/** Whether a button is being pressed here. */
+export function usePressed(control: ControlKey) {
+  const key = keyText(control)
+  return useSyncExternalStore(
+    (listener) => {
+      let listeners = pressListeners.get(key)
+      if (!listeners) pressListeners.set(key, (listeners = new Set()))
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => pressed.has(key),
+  )
+}
+
+export function allSurfaces() {
+  return surfaces
 }

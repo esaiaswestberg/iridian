@@ -1,10 +1,23 @@
-import { type CSSProperties, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, ColorPicker, Encoder, Fader, Select, XY } from './controls'
+import { onFocusControl } from './shortcuts'
 import { type ControlInfo, type Surface, useSurfaces } from './surfaces'
 
 export function SurfacesPanel() {
   const surfaces = useSurfaces()
   const [selected, setSelected] = useState<string>()
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(
+    () =>
+      onFocusControl((surface, { number }) => {
+        // So that it is there.
+        flushSync(() => setSelected(surface))
+        const control = panel.current?.querySelector(`[data-control='${number}'] [tabindex]`)
+        if (control instanceof HTMLElement) control.focus()
+      }),
+    [],
+  )
   const current = surfaces.find(({ name }) => name === selected) ?? surfaces[0]
   if (!current) {
     return (
@@ -14,7 +27,7 @@ export function SurfacesPanel() {
     )
   }
   return (
-    <div className="surfaces">
+    <div ref={panel} className="surfaces">
       <div className="surface-tabs" role="tablist">
         {surfaces.map(({ name, color }) => (
           <button
@@ -48,8 +61,8 @@ function SurfaceGrid({ surface }: { surface: Surface }) {
       aria-label={name}
       style={{
         ...accent(color),
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, minmax(28px, 1fr))`,
+        gridTemplateRows: `repeat(${rows}, minmax(28px, 1fr))`,
       }}
     >
       {controls.map((control) => (
@@ -57,12 +70,14 @@ function SurfaceGrid({ surface }: { surface: Surface }) {
           // Stays the same when the code changes, so that it can be held meanwhile.
           key={control.kind.type === 'label' ? control.number : `:${control.id}`}
           className={`control ${control.kind.type}`}
+          data-control={control.number}
           style={{
             gridColumn: `${control.at[0] + 1} / span ${control.size[0]}`,
             gridRow: `${control.at[1] + 1} / span ${control.size[1]}`,
           }}
         >
           <ControlContent surface={name} control={control} />
+          {control.key !== null && <kbd>{control.key}</kbd>}
         </div>
       ))}
     </div>

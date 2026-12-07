@@ -1,8 +1,9 @@
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -17,6 +18,8 @@ import {
   release,
   setControl,
   useControlValue,
+  usePressed,
+  watchControl,
 } from './surfaces'
 
 export interface ControlProps<T extends ControlKind['type']> {
@@ -25,8 +28,69 @@ export interface ControlProps<T extends ControlKind['type']> {
   kind: Extract<ControlKind, { type: T }>
 }
 
-const useNumber = (control: ControlInfo, otherwise: number) =>
-  (useControlValue(control.number) as number | undefined) ?? otherwise
+/** What is to be shown differently in the next frame. */
+const dirty = new Set<() => void>()
+
+function drawSoon(draw: () => void) {
+  if (dirty.size === 0) {
+    requestAnimationFrame(() => {
+      const draws = [...dirty]
+      dirty.clear()
+      for (const draw of draws) draw()
+    })
+  }
+  dirty.add(draw)
+}
+
+/** How long it takes for others to hear of a value, as with screen readers. */
+const ARIA_MS = 300
+
+/**
+ * Shows a number, without rendering anything: hundreds of controls can move at once.
+ *
+ * @param draw Shows the number on the element.
+ */
+function useDrawnNumber(
+  control: ControlInfo,
+  otherwise: number,
+  element: RefObject<HTMLElement | null>,
+  text: (value: number) => string,
+  draw: (element: HTMLElement, value: number) => void,
+) {
+  useLayoutEffect(() => {
+    const body = element.current
+    const label = body?.querySelector('.control-value')
+    if (!body || !label) return
+    let shownText: string | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const current = () => (controlValue(control.number) as number | undefined) ?? otherwise
+    const describe = () => {
+      timer = undefined
+      body.setAttribute('aria-valuenow', String(current()))
+      body.setAttribute('aria-valuetext', text(current()))
+    }
+    const update = () => {
+      const value = current()
+      draw(body, value)
+      const now = text(value)
+      if (now !== shownText) label.textContent = shownText = now
+      timer ??= setTimeout(describe, ARIA_MS)
+    }
+    update()
+    describe()
+    const stop = watchControl(control.number, () => drawSoon(update))
+    return () => {
+      stop()
+      dirty.delete(update)
+      clearTimeout(timer)
+    }
+  })
+}
+
+function setTransform(element: HTMLElement, selector: string, transform: string) {
+  const part = element.querySelector<HTMLElement | SVGElement>(selector)
+  if (part) part.style.transform = transform
+}
 
 /** How much slower things move with shift. */
 const FINE = 0.1
@@ -126,11 +190,10 @@ const WHEEL_STEP = 8
 export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
   const { range, step, unit } = kind
   const [min, max] = range
-  const value = useNumber(control, kind.default)
   const vertical = control.size[1] >= control.size[0]
   const track = useRef<HTMLDivElement>(null)
   // Where it would be without steps.
-  const exact = useRef(value)
+  const exact = useRef(kind.default)
 
   const set = (value: number) => {
     exact.current = clamp(value, min, max)
@@ -151,6 +214,20 @@ export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
     if (steps !== 0) set(current() + steps * step)
   })
 
+  useDrawnNumber(
+    control,
+    kind.default,
+    wheel,
+    (value) => format(value, range, unit),
+    (element, value) => {
+      const level = (value - min) / (max - min)
+      const move = vertical
+        ? `translateY(${(1 - level) * 100}%)`
+        : `translateX(${(level - 1) * 100}%)`
+      setTransform(element, '.fader-fill', move)
+    },
+  )
+
   return (
     <div
       ref={wheel}
@@ -160,10 +237,7 @@ export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
       aria-label={control.label}
       aria-valuemin={min}
       aria-valuemax={max}
-      aria-valuenow={value}
-      aria-valuetext={format(value, range, unit)}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
-      style={{ '--level': (value - min) / (max - min) } as CSSProperties}
       {...drag}
       onPointerDown={(e) => {
         exact.current = current()
@@ -179,9 +253,8 @@ export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
     >
       <div ref={track} className="fader-track">
         <div className="fader-fill" />
-        <div className="fader-cap" />
       </div>
-      <span className="control-value">{format(value, range, unit)}</span>
+      <span className="control-value" />
       <span className="control-label">{control.label}</span>
     </div>
   )
@@ -195,8 +268,7 @@ const TURN = 270
 
 export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
   const { range, step, unit } = kind
-  const value = useNumber(control, kind.default)
-  const exact = useRef(value)
+  const exact = useRef(kind.default)
   const [min, max] = range ?? [-Number.MAX_VALUE, Number.MAX_VALUE]
 
   const set = (value: number) => {
@@ -219,7 +291,16 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
     turned.current -= steps
     if (steps !== 0) set(current() + steps * step)
   })
-  const angle = range ? ((value - min) / (max - min) - 0.5) * TURN : (value / step) * 10
+  useDrawnNumber(
+    control,
+    kind.default,
+    wheel,
+    (value) => format(value, range, unit),
+    (element, value) => {
+      const angle = range ? ((value - min) / (max - min) - 0.5) * TURN : (value / step) * 10
+      setTransform(element, 'line', `rotate(${angle}deg)`)
+    },
+  )
 
   return (
     <div
@@ -230,8 +311,6 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
       aria-label={control.label}
       aria-valuemin={range?.[0]}
       aria-valuemax={range?.[1]}
-      aria-valuenow={value}
-      aria-valuetext={format(value, range, unit)}
       {...drag}
       onPointerDown={(e) => {
         exact.current = current()
@@ -247,9 +326,9 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
     >
       <svg className="encoder-knob" viewBox="-50 -50 100 100" aria-hidden="true">
         <circle r="42" />
-        <line y1="-38" y2="-18" transform={`rotate(${angle})`} />
+        <line y1="-38" y2="-18" />
       </svg>
-      <span className="control-value">{format(value, range, unit)}</span>
+      <span className="control-value" />
       <span className="control-label">{control.label}</span>
     </div>
   )
@@ -257,15 +336,15 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
 
 export function Button({ surface, control, kind }: ControlProps<'button'>) {
   const on = useControlValue(control.number) === true
-  const [pressed, setPressed] = useState(false)
+  const { id } = control
+  const pressed = usePressed({ surface, id })
+  // By a pointer or a key here, and not by its shortcut.
   const down = useRef(false)
   const change = (pressed: boolean) => {
     if (down.current === pressed) return
     down.current = pressed
-    setPressed(pressed)
-    pressControl({ surface, id: control.id }, pressed)
+    pressControl({ surface, id }, pressed)
   }
-  const { id } = control
   useEffect(
     () => () => {
       // Nobody could let go of it any more.

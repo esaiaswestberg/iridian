@@ -50,6 +50,15 @@ Faders and encoders take a `range`, a `default` (the lowest value if there is no
 
 A `flash` button is on while it is held, and is what you get without a `mode`. A `toggle` button turns on or off whenever it is pressed. A `trigger` button has no value. All of them have `onPress` and `onRelease`, and code can press them with `press()` and `release()`.
 
+Give a control a `key` to operate it from the keyboard:
+
+```ts
+main.button('Strobe', { at: [2, 1], key: 'q' })
+main.button('Next', { at: [3, 1], mode: 'trigger', key: 'Space' })
+```
+
+Names are those of [`KeyboardEvent.key`](https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/key/Keyboard_API_key_values), and `Space`. The key presses a button, for as long as it is held. It goes to the next option of a `select`, and focuses other controls, so that the arrow keys move them. Keys work whichever panel is in front, except while you type.
+
 An `xy` area starts in the middle unless it has a `default`. A `colorPicker` starts with white; choose a colour by its hue, from left to right, and how strong it is, from bottom to top. It can be set to anything that a fixture's colour can. The types know the options of a `select`, so comparing it to something that is not an option is an error.
 
 ## Reactive values
