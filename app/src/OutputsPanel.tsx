@@ -137,10 +137,6 @@ const fields: Record<string, Field[]> = {
     { key: 'syncUniverse', label: 'Sync universe', type: 'number', placeholder: 'none' },
     ...networkFields,
   ],
-  'enttec-pro': usbFields,
-  dmxking: usbFields,
-  eurolite: usbFields,
-  'open-dmx': usbFields,
 }
 
 const fieldsFor = (type: string) => [...commonFields, ...(fields[type] ?? usbFields)]
@@ -212,13 +208,11 @@ function OutputForm(props: { index: number; old?: OutputConfig; onDone: () => vo
       <label>
         Type
         <select value={type} onChange={(e) => set('type', e.target.value)}>
-          {Object.entries(typeNames)
-            .filter(([id]) => id in fields || id === old?.type)
-            .map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
+          {Object.entries(typeNames).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
         </select>
       </label>
       <label>

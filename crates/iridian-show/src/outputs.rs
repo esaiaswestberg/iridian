@@ -193,11 +193,13 @@ impl OutputManager {
             OutputConfig::EnttecPro(c)
             | OutputConfig::Dmxking(c)
             | OutputConfig::Eurolite(c)
-            | OutputConfig::OpenDmx(c) => {
+            | OutputConfig::OpenDmx(c)
+            | OutputConfig::Udmx(c) => {
                 let kind = match config {
                     OutputConfig::Dmxking(_) => UsbKind::Dmxking,
                     OutputConfig::Eurolite(_) => UsbKind::Eurolite,
                     OutputConfig::OpenDmx(_) => UsbKind::OpenDmx,
+                    OutputConfig::Udmx(_) => UsbKind::Udmx,
                     _ => UsbKind::EnttecPro,
                 };
                 let universes = config.universes().into_iter().map(universe);
@@ -213,7 +215,6 @@ impl OutputManager {
                 let driver = UsbOutput::new(kind, device, universes);
                 self.outputs.start(&name, c.enabled, driver)
             }
-            _ => return Err("this type of output is not supported yet".into()),
         };
         output.map_err(|e| e.to_string())
     }
