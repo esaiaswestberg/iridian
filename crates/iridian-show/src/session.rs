@@ -14,7 +14,7 @@ use std::{
 
 use arc_swap::ArcSwapOption;
 use iridian_core::{
-    ControlKey, Frame, ShowGraph,
+    ControlKey, Frame, Problem, ShowGraph,
     control::{ControlInput, ControlValue},
     show::Command,
 };
@@ -30,7 +30,8 @@ use iridian_script::{
 use serde_json::Value;
 
 use crate::{
-    ControlChanges, Log, OutputInfo,
+    ControlChanges, Log, OutputInfo, TypeChecker,
+    checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
     outputs::OutputManager,
@@ -67,6 +68,8 @@ pub struct ScriptStatus {
     pub load_time: Option<Duration>,
     /// How long the code takes to compute a frame.
     pub frame_time: Duration,
+    /// How many type errors the code on disk has.
+    pub type_errors: usize,
 }
 
 /// How to open a project.
@@ -77,6 +80,8 @@ pub struct SessionOptions {
     /// How long code must have run to be started again if it stops by itself. If it stops sooner, it
     /// would only do so again.
     pub restart_after: Duration,
+    /// What checks types. Nothing if they are not to be checked.
+    pub type_checker: Option<TypeChecker>,
 }
 
 impl Default for SessionOptions {
@@ -84,6 +89,7 @@ impl Default for SessionOptions {
         Self {
             outputs_enabled: true,
             restart_after: Duration::from_secs(10),
+            type_checker: None,
         }
     }
 }
@@ -162,6 +168,7 @@ pub struct Session {
     _watcher: Option<Watcher>,
     // Dropped once nothing changes any more.
     _saver: Saver,
+    checks: Option<Checks>,
 }
 
 impl Session {
@@ -223,6 +230,11 @@ impl Session {
             saved,
         )
         .map_err(OpenError::Engine)?;
+        let checks = options
+            .type_checker
+            .map(|checker| Checks::start(checker, &shared.project, shared.log.clone()))
+            .transpose()
+            .map_err(OpenError::Engine)?;
         let (messages, rx) = mpsc::channel();
         let controller = Controller {
             shared: shared.clone(),
@@ -230,6 +242,10 @@ impl Session {
             cache: TranspileCache::default(),
             generation: 0,
             restart_after: options.restart_after,
+            check_types: match &checks {
+                Some(checks) => Box::new(checks.request()),
+                None => Box::new(|| {}),
+            },
             entry: None,
             outdated: false,
             loading: None,
@@ -259,6 +275,7 @@ impl Session {
             thread: Some(thread),
             _watcher: watcher.ok(),
             _saver: saver,
+            checks,
         };
         session.reload();
         Ok(session)
@@ -278,9 +295,15 @@ impl Session {
         let _ = self.messages.send(Message::Reload);
     }
 
+    /// The type errors of the code on disk.
+    pub fn type_errors(&self) -> Vec<Problem> {
+        self.checks.as_ref().map(Checks::errors).unwrap_or_default()
+    }
+
     pub fn script(&self) -> ScriptStatus {
         ScriptStatus {
             frame_time: Duration::from_nanos(self.shared.frames.cost.load(SeqCst)),
+            type_errors: self.checks.as_ref().map_or(0, Checks::count),
             ..self.shared.script.lock().unwrap().clone()
         }
     }
@@ -392,6 +415,8 @@ struct Controller {
     cache: TranspileCache,
     generation: u64,
     restart_after: Duration,
+    /// Has types checked in the background.
+    check_types: Box<dyn Fn() + Send>,
     /// Whether what runs is not the code on disk, as that could not be loaded.
     outdated: bool,
     /// The entry point of the latest load. Nothing if the manifest was invalid.
@@ -415,8 +440,8 @@ struct Loading {
     script: Script,
     entry: String,
     started: Instant,
-    /// How often controls had been moved by then.
-    moves: u64,
+    /// How often the values of controls had changed by then.
+    changes: u64,
     /// Whether this is the code that was running before, and not that on disk.
     restart: bool,
 }
@@ -450,8 +475,9 @@ impl Controller {
         // If one is still loading, it is out of date.
         self.loading = None;
         self.generation += 1;
+        (self.check_types)();
         let started = Instant::now();
-        let moves = self.shared.controls.moves();
+        let changes = self.shared.controls.changes();
         let (script, entry) = match self.start_from_disk() {
             Ok(started) => started,
             Err(error) => return self.failed(&error),
@@ -460,7 +486,7 @@ impl Controller {
             script,
             entry,
             started,
-            moves,
+            changes,
             restart: false,
         });
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
@@ -477,7 +503,7 @@ impl Controller {
         }
         let (entry, code) = (running.entry.clone(), running.code.clone());
         self.generation += 1;
-        let moves = self.shared.controls.moves();
+        let changes = self.shared.controls.changes();
         let Ok(script) = self.start(entry.clone(), Some(code)) else {
             return false;
         };
@@ -487,7 +513,7 @@ impl Controller {
             script,
             entry,
             started: Instant::now(),
-            moves,
+            changes,
             restart: true,
         });
         true
@@ -578,7 +604,7 @@ impl Controller {
             self.generation,
             surfaces,
             loaded.controls,
-            loading.moves,
+            loading.changes,
             loading.script.inbox(),
             loading.restart,
         );
@@ -605,6 +631,7 @@ impl Controller {
             },
             load_time: Some(load_time),
             frame_time: Duration::ZERO,
+            type_errors: 0,
         };
         let mut message = format!("Loaded in {:.0} ms", load_time.as_secs_f64() * 1e3);
         if !diff.is_empty() {

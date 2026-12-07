@@ -11,6 +11,8 @@ my-show/
 ├── fixtures/             # imported/converted fixture definitions (committed)
 ├── assets/               # audio tracks, venue models (committed or LFS)
 └── .iridian/             # local, gitignored
+    ├── types/            # the SDK's typings, for editors
+    ├── tsconfig.json     # settings for TypeScript, which your own extend
     ├── state.json        # persisted control values
     ├── sacn-cid          # identifies this machine's sACN streams
     ├── cache/            # transpiled code, converted GDTF models

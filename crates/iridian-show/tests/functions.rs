@@ -434,7 +434,7 @@ marker.dimmer.set(0.2)",
 fn running_out_of_memory_that_v8_does_not_count_does_not_delay_the_output() {
     check(
         "const memory = ((globalThis as any).memory ??= new WebAssembly.Memory({ initial: 1, maximum: 60000 }))
-         const start = memory.grow(500) * 65536; new Uint8Array(memory.buffer, start).fill(1)",
+         const start = memory.grow(250) * 65536; new Uint8Array(memory.buffer, start).fill(1)",
         false,
         "used far too much memory",
     );

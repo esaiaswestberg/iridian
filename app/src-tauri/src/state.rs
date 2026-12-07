@@ -10,7 +10,7 @@ use std::{
 };
 
 use iridian_core::ShowGraph;
-use iridian_show::{Log, LogRecord, Session};
+use iridian_show::{Log, LogRecord, Session, TypeChecker};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
@@ -41,6 +41,8 @@ pub struct State {
     pub watching: Mutex<Option<Watching>>,
     /// To the UI's surfaces.
     pub surfaces: Mutex<Option<surfaces::Watcher>>,
+    /// Nothing if the app was built without.
+    pub type_checker: Option<TypeChecker>,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -86,7 +88,7 @@ pub enum Event {
 }
 
 impl State {
-    pub fn new(recent: Recent) -> Self {
+    pub fn new(recent: Recent, type_checker: Option<TypeChecker>) -> Self {
         Self {
             log: Arc::new(Log::new()),
             open: Mutex::new(None),
@@ -96,6 +98,7 @@ impl State {
             meter: Mutex::default(),
             watching: Mutex::new(None),
             surfaces: Mutex::new(None),
+            type_checker,
             ui: Mutex::new(None),
         }
     }
