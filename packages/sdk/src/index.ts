@@ -128,6 +128,13 @@ export {
   type XYOptions,
 } from './surface'
 export { tempo, type Beat, type Tempo } from './tempo'
+export {
+  transport,
+  type ClockSource,
+  type FrameRate,
+  type TimeInput,
+  type Transport,
+} from './transport'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'
 

@@ -10,6 +10,7 @@ use crate::{
     generator::Generated,
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
+    transport::TransportConfig,
 };
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
@@ -25,6 +26,7 @@ pub struct Declarations {
     pub layers: Vec<LayerDeclaration>,
     pub effects: Vec<EffectDeclaration>,
     pub cue_stacks: Vec<CueStackDeclaration>,
+    pub transport: TransportConfig,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.

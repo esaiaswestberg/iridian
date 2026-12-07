@@ -8,14 +8,16 @@ The show has one **transport**: a time position plus a play state. Its **clock s
 import { transport } from '@iridian/sdk'
 
 transport.source = 'internal'   // 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
-transport.frameRate = 25        // 24 | 25 | 29.97df | 30, used for display and timecode parsing
+transport.frameRate = 25        // 24 | 25 | '29.97df' | 30, used for display and timecode parsing
 transport.position              // signal, seconds
 transport.timecode              // signal, 'HH:MM:SS:FF'
 transport.playing               // signal
 transport.play(); transport.pause(); transport.seek('00:01:00:00')
 ```
 
-With external timecode (MTC, LTC or Art-Net) the transport follows the incoming signal, and play/seek are read-only. Iridian freewheels for a configurable time (default 1 s) when timecode drops out, then holds.
+With external timecode (MTC, LTC or Art-Net) the transport follows the incoming signal, and play, pause and seek do nothing. When timecode drops out, Iridian freewheels for `transport.freewheel` seconds (1 by default), then holds.
+
+The transport carries on when you save. `play()`, `pause()` and `seek()` **while the code loads** only count when the project has just been opened, and a source that was changed later stays until the code says a different one. The frame rate can only be set while the code loads.
 
 ## Audio tracks
 

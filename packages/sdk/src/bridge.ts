@@ -97,6 +97,21 @@ export type PlaybackCommand =
   | { type: 'back'; stack: string }
   | { type: 'goTo'; stack: string; cue: string; initial: boolean }
   | { type: 'releaseStack'; stack: string; fade: number }
+  | { type: 'transportPlay' | 'transportPause'; initial: boolean }
+  | { type: 'transportSeek'; to: number | string; initial: boolean }
+  | { type: 'transportSource'; source: ClockSource }
+  | { type: 'transportFreewheel'; seconds: number }
+
+/** Matches `ClockSource` in crates/iridian-core/src/transport.rs. */
+export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
+
+/** Matches `TransportConfig` in crates/iridian-core/src/transport.rs. */
+export interface TransportConfig {
+  source: ClockSource
+  frameRate: '24' | '25' | '29.97df' | '30'
+  /** In seconds. */
+  freewheel: number
+}
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
 export interface Moment {
@@ -127,6 +142,15 @@ export interface Moment {
     /** The names of the last cues it has gone to, up to now. */
     readonly recent: readonly string[]
   }[]
+  readonly transport: {
+    readonly source: ClockSource
+    /** In seconds. */
+    readonly position: number
+    readonly timecode: string
+    readonly playing: boolean
+    /** How external timecode is doing. */
+    readonly signal: 'none' | 'present' | 'freewheel'
+  }
 }
 
 /** Matches `EffectDeclaration` in crates/iridian-core/src/show.rs. */
@@ -257,6 +281,7 @@ export interface Bridge {
     releases: readonly number[],
     actions: readonly PlaybackCommand[],
   ): void
+  declareTransport(transport: TransportConfig): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number
   /** Returns a number that stands for the control. */

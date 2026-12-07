@@ -250,7 +250,6 @@ impl Playback {
                     }
                 }
             }
-            PlaybackCommand::Bpm { .. } | PlaybackCommand::Tap { .. } => {}
             PlaybackCommand::Program(edits) => {
                 let programmer = Arc::make_mut(&mut self.programmer);
                 for ProgrammerEdit { place, value } in edits {
@@ -304,6 +303,14 @@ impl Playback {
                     state.release(time, *fade);
                 }
             }
+            // These are for others.
+            PlaybackCommand::Bpm { .. }
+            | PlaybackCommand::Tap { .. }
+            | PlaybackCommand::TransportPlay { .. }
+            | PlaybackCommand::TransportPause { .. }
+            | PlaybackCommand::TransportSeek { .. }
+            | PlaybackCommand::TransportSource { .. }
+            | PlaybackCommand::TransportFreewheel { .. } => {}
         }
         Vec::new()
     }

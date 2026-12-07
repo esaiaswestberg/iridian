@@ -151,7 +151,20 @@ export interface Playback {
   stacks: CueStack[]
   /** What is set by hand. */
   programmer: Programmed[]
+  transport: Transport
 }
+
+export interface Transport {
+  source: ClockSource
+  timecode: string
+  /** In seconds. */
+  position: number
+  playing: boolean
+  /** How external timecode is doing. */
+  signal: 'none' | 'present' | 'freewheel'
+}
+
+export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
 
 export interface Programmed {
   /** The name of the fixture or cell. */
@@ -192,7 +205,19 @@ type CoreEvent =
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
-let playback: Playback = { bpm: 120, effects: [], stacks: [], programmer: [] }
+let playback: Playback = {
+  bpm: 120,
+  effects: [],
+  stacks: [],
+  programmer: [],
+  transport: {
+    source: 'internal',
+    timecode: '00:00:00:00',
+    position: 0,
+    playing: false,
+    signal: 'none',
+  },
+}
 let log: LogRecord[] = []
 const listeners = new Set<() => void>()
 

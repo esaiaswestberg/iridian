@@ -5,7 +5,7 @@ Iridian has two modes.
 ## Programming mode (default)
 
 - Saving a file hot-reloads the changed modules immediately.
-- Runtime state is preserved across reloads where identities match: control values, including buttons that are held, the tempo, running effects and the positions of cue stacks, and later the transport. Identity is the declared `id`/name: a control is the same one if its surface has the same name and it has the same `id`, or label if it has none. Where it is in the code or on the surface does not matter.
+- Runtime state is preserved across reloads where identities match: control values, including buttons that are held, the tempo, the transport, running effects and the positions of cue stacks. Identity is the declared `id`/name: a control is the same one if its surface has the same name and it has the same `id`, or label if it has none. Where it is in the code or on the surface does not matter.
 - If the new code fails to type-check, Iridian warns but still loads it. If the code throws at load time, the **last good version keeps running** and the error is shown.
 
 ## Show Lock

@@ -20,6 +20,7 @@ use iridian_core::{
         FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration, Release, Setting,
         Target, Value, Write,
     },
+    transport::{ClockSignal, ClockSource, TransportConfig},
 };
 use iridian_fixtures::{
     AttributeKind, AttributeValue, Color, EmitterKind, FixtureDefinition, Slot, Strobe,
@@ -47,6 +48,7 @@ struct Context {
     layers: Vec<LayerDeclaration>,
     effects: Vec<EffectDeclaration>,
     cue_stacks: Vec<CueStackDeclaration>,
+    transport: TransportConfig,
     surfaces: Surfaces,
     /// By the position of the control.
     controls: Vec<ControlState>,
@@ -127,6 +129,7 @@ pub fn set_up(
         layers: Vec::new(),
         effects: Vec::new(),
         cue_stacks: Vec::new(),
+        transport: TransportConfig::default(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
         kept,
@@ -230,6 +233,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         layers: std::mem::take(&mut context.layers),
         effects: std::mem::take(&mut context.effects),
         cue_stacks: std::mem::take(&mut context.cue_stacks),
+        transport: context.transport.clone(),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
         osc: context.uses_osc,
@@ -429,6 +433,12 @@ fn op_add_cue(
             actions,
         });
     }
+}
+
+/// Says what the transport follows. The last call counts.
+#[op2]
+fn op_declare_transport(state: &mut OpState, #[serde] transport: TransportConfig) {
+    state.borrow_mut::<Context>().transport = transport;
 }
 
 /// Returns a number for a surface, to add controls to it with.
@@ -874,6 +884,16 @@ struct MomentInfo {
     applied: u64,
     effects: Vec<EffectInfo>,
     stacks: Vec<StackInfo>,
+    transport: TransportInfo,
+}
+
+#[derive(serde::Serialize)]
+struct TransportInfo {
+    source: ClockSource,
+    position: f64,
+    timecode: String,
+    playing: bool,
+    signal: ClockSignal,
 }
 
 #[derive(serde::Serialize)]
@@ -921,6 +941,13 @@ fn op_now(state: &mut OpState) -> MomentInfo {
         applied: now.applied.seq,
         effects: effects.collect(),
         stacks: stacks.collect(),
+        transport: TransportInfo {
+            source: now.transport.source,
+            position: now.transport.position,
+            timecode: now.transport.timecode().to_string(),
+            playing: now.transport.playing,
+            signal: now.transport.signal,
+        },
     }
 }
 
@@ -941,6 +968,7 @@ deno_core::extension!(
         op_declare_effect,
         op_declare_cue_stack,
         op_add_cue,
+        op_declare_transport,
         op_declare_surface,
         op_declare_control,
         op_control_value,

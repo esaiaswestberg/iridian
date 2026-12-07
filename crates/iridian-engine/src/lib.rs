@@ -3,11 +3,13 @@
 mod clock;
 mod cues;
 mod engine;
+mod follower;
 mod frame_loop;
 mod playback;
 mod realtime;
 mod render;
 mod tempo;
+mod transport;
 mod universes;
 
 pub use clock::{Clock, FakeClock, MonotonicClock};

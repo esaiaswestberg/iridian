@@ -66,7 +66,7 @@ A banner with what [Show Lock](../guide/show-lock.md) keeps from being applied, 
 
 ## Status bar
 
-Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate and late frames, how long the script took to load or whether that failed, and the tempo, and an LED per output.
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate and late frames, how long the script took to load or whether that failed, the clock source and timecode, the tempo, and an LED per output.
 
 ## Panic controls
 

@@ -7,12 +7,14 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::{self, Sender},
     },
+    time::Instant,
 };
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     Frame, ShowGraph,
     playback::{Applied, Moment, PlaybackCommand},
+    transport::ClockSample,
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -50,13 +52,23 @@ impl RunningShow {
 
 /// Tells the engine what to do. Never waits for it.
 #[derive(Clone)]
-pub struct EngineCommands(Sender<(PlaybackCommand, Option<Applied>)>);
+pub struct EngineCommands(Sender<Message>);
+
+enum Message {
+    Command(PlaybackCommand, Option<Applied>),
+    Clock(Instant, ClockSample),
+}
 
 impl EngineCommands {
     /// The engine follows it before its next frame. `from` is which one it is, if it is from code.
     pub fn send(&self, command: PlaybackCommand, from: Option<Applied>) {
         // It only fails if the engine has ended.
-        let _ = self.0.send((command, from));
+        let _ = self.0.send(Message::Command(command, from));
+    }
+
+    /// A clock that the transport may follow has said where it is.
+    pub fn clock(&self, at: Instant, sample: ClockSample) {
+        let _ = self.0.send(Message::Clock(at, sample));
     }
 }
 
@@ -88,17 +100,26 @@ impl Engine {
             blackout: AtomicBool::new(false),
         });
         let (commands, queue) = mpsc::channel();
+        let epoch = Instant::now();
         let mut renderer = Renderer::new();
         let mut spare = Vec::new();
-        let frames = FrameLoop::start(rate, {
+        let frames = FrameLoop::start_from(epoch, rate, {
             let shared = shared.clone();
             move |tick| {
                 // Before the show, as they can be meant for a new one.
-                let commands: Vec<_> = queue.try_iter().collect();
+                let messages: Vec<_> = queue.try_iter().collect();
                 // Read once, so that a frame never mixes two versions of the show.
                 let show = shared.show.load();
-                for (command, from) in &commands {
-                    renderer.execute(&show.graph, command, *from, tick.time);
+                for message in &messages {
+                    match message {
+                        Message::Command(command, from) => {
+                            renderer.execute(&show.graph, command, *from, tick.time);
+                        }
+                        Message::Clock(at, sample) => {
+                            let at = at.saturating_duration_since(epoch);
+                            renderer.receive_clock(at.as_secs_f64(), sample);
+                        }
+                    }
                 }
                 renderer.set_blackout(shared.blackout.load(Relaxed));
                 let overlay = show.overlay.load();

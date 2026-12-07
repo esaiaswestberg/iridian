@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{Clock, MonotonicClock, make_current_thread_realtime};
@@ -160,8 +160,13 @@ impl Shared {
     }
 
     /// Runs frames until told to stop.
-    fn run(&self, clock: &impl Clock, realtime: bool, mut on_frame: impl FnMut(Tick)) {
-        let start = clock.now();
+    fn run(
+        &self,
+        clock: &impl Clock,
+        start: Duration,
+        realtime: bool,
+        mut on_frame: impl FnMut(Tick),
+    ) {
         let mut pacer = Pacer::new(self.rate(), start);
         let schedule = |rate: FrameRate| {
             // Without it the loop still works, only less punctually, and that shows in the stats.
@@ -212,10 +217,26 @@ pub struct FrameLoop {
 impl FrameLoop {
     /// Calls `on_frame` at the given rate on a new real-time thread.
     pub fn start(rate: FrameRate, on_frame: impl FnMut(Tick) + Send + 'static) -> io::Result<Self> {
+        Self::start_from(Instant::now(), rate, on_frame)
+    }
+
+    /// Likewise. `epoch`, which must be now, is what the times of ticks count from.
+    pub fn start_from(
+        epoch: Instant,
+        rate: FrameRate,
+        on_frame: impl FnMut(Tick) + Send + 'static,
+    ) -> io::Result<Self> {
         let shared = Arc::new(Shared::new(rate));
         let thread = std::thread::Builder::new().name("engine".into()).spawn({
             let shared = shared.clone();
-            move || shared.run(&MonotonicClock::new(), true, on_frame)
+            move || {
+                shared.run(
+                    &MonotonicClock::since(epoch),
+                    Duration::ZERO,
+                    true,
+                    on_frame,
+                )
+            }
         })?;
         Ok(Self {
             shared,
@@ -262,7 +283,7 @@ mod tests {
     ) -> (Vec<Tick>, LoopStats) {
         let shared = Shared::new(FrameRate::new(rate).unwrap());
         let mut ticks = Vec::new();
-        shared.run(clock, false, |tick| {
+        shared.run(clock, clock.now(), false, |tick| {
             ticks.push(tick);
             if tick.number + 1 == frames {
                 shared.stop.store(true, Relaxed);
