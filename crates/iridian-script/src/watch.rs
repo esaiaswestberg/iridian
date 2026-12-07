@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     sync::{
         Mutex,
-        atomic::{AtomicI64, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering::SeqCst},
     },
     time::{Duration, Instant},
 };
@@ -14,12 +14,47 @@ use std::{
 use deno_core::v8::IsolateHandle;
 use iridian_core::Location;
 
-/// A function that sets something in every frame.
+/// The numbers of callbacks start here. Those below are targets.
+const FIRST_CALLBACK: u32 = 1 << 29;
+
+/// A function of the project.
 #[derive(Clone, Debug)]
 pub struct FunctionInfo {
-    /// What it sets, such as "the dimmer of 'front'".
-    pub sets: String,
+    pub kind: FunctionKind,
     pub location: Option<Location>,
+}
+
+#[derive(Clone, Debug)]
+pub enum FunctionKind {
+    /// Sets something in every frame, such as "the dimmer of 'front'".
+    Sets(String),
+    /// Is called when something happens, such as "an onChange handler".
+    Callback(String),
+}
+
+impl FunctionInfo {
+    /// What to say if it is stopped.
+    pub fn stopped(&self, limit: Duration) -> String {
+        let ms = limit.as_millis();
+        match &self.kind {
+            FunctionKind::Sets(what) => format!(
+                "The function that sets {what} took more than {ms} ms, so it was stopped. It keeps its value until the code changes"
+            ),
+            FunctionKind::Callback(what) => format!(
+                "This took more than {ms} ms, so it was stopped: {what}. It is not called again until the code changes"
+            ),
+        }
+    }
+
+    /// What to say if it throws something.
+    pub fn failed(&self, message: &str) -> String {
+        match &self.kind {
+            FunctionKind::Sets(what) => format!(
+                "{message}. This is in the function that sets {what}, which keeps its value"
+            ),
+            FunctionKind::Callback(what) => format!("{message}. This is in {what}"),
+        }
+    }
 }
 
 /// What is running, for a thread that watches it.
@@ -31,8 +66,10 @@ pub struct Watch {
     current: AtomicI64,
     /// The target of what was stopped. Locked to stop something, and to say that all is over.
     stopped: Mutex<Option<i64>>,
-    /// By target.
+    /// By target or callback.
     functions: Mutex<HashMap<u32, FunctionInfo>>,
+    /// The number of the next callback.
+    next_callback: AtomicU32,
 }
 
 /// How a frame went.
@@ -51,6 +88,7 @@ impl Watch {
             current: AtomicI64::new(-1),
             stopped: Mutex::default(),
             functions: Mutex::default(),
+            next_callback: AtomicU32::new(FIRST_CALLBACK),
         }
     }
 
@@ -107,6 +145,17 @@ impl Watch {
 
     pub fn add_function(&self, target: u32, info: FunctionInfo) {
         self.functions.lock().unwrap().insert(target, info);
+    }
+
+    /// Returns a number that stands for it.
+    pub fn add_callback(&self, info: FunctionInfo) -> u32 {
+        let number = self.next_callback.fetch_add(1, SeqCst);
+        self.add_function(number, info);
+        number
+    }
+
+    pub fn forget(&self, number: u32) {
+        self.functions.lock().unwrap().remove(&number);
     }
 
     /// The function that is running, or was the last to.

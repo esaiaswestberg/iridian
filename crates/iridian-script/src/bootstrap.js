@@ -127,6 +127,8 @@
     output: (target) => ops.op_output(target),
     onFrame: (callback) => ops.op_on_frame(callback),
     setFunction: (target) => ops.op_set_function(target, ...caller()),
+    callback: (what) => ops.op_callback(what, ...caller()),
+    forget: (callback) => ops.op_forget(callback),
     begin: (target) => ops.op_begin(target),
     functionFailed: (target, error) => {
       let [message, stack] = ['Something was thrown that cannot be shown', '']

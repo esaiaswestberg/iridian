@@ -94,7 +94,7 @@ struct Shared {
 struct Frames {
     /// When the next frame is due, in nanoseconds.
     next: AtomicU64,
-    /// Nothing if the code sets nothing by itself.
+    /// Nothing until there is code.
     ticker: ArcSwapOption<Ticker>,
 }
 
@@ -421,7 +421,7 @@ impl Controller {
             .changes_since(&self.shared.engine.show().graph)
             .to_string();
         let ticker = self.commit(show, &loading.script, &loaded);
-        self.shared.frames.ticker.store(ticker.map(Arc::new));
+        self.shared.frames.ticker.store(Some(Arc::new(ticker)));
         self.running = Some(Running {
             generation: self.generation,
             _script: loading.script,
@@ -441,12 +441,9 @@ impl Controller {
         self.shared.log.write(LogLevel::Info, message);
     }
 
-    /// Starts to output a show. Returns what its code needs to be told of frames with, if it does.
-    fn commit(&self, show: ShowGraph, script: &Script, loaded: &Loaded) -> Option<Ticker> {
+    /// Starts to output a show. Returns what its code is told of frames with.
+    fn commit(&self, show: ShowGraph, script: &Script, loaded: &Loaded) -> Ticker {
         let show = self.shared.engine.commit(show);
-        if !loaded.animated {
-            return None;
-        }
         // If the code hangs, what it is given here is never dropped, so it must not be able to keep
         // the session open.
         let generation = self.generation;
@@ -454,7 +451,7 @@ impl Controller {
         let messages = self.messages.clone();
         let stopped = messages.clone();
         let mut places = Places::new(show.graph.clone(), &loaded.targets);
-        Some(script.run(
+        script.run(
             move |update| {
                 let problem = |message| log.write(LogLevel::Error, message);
                 show.set_overlay(places.overlay(&update, problem));
@@ -469,7 +466,7 @@ impl Controller {
             move |error| {
                 let _ = stopped.send(Message::Stopped { generation, error });
             },
-        ))
+        )
     }
 
     fn execute(&self, commands: &[Command]) {

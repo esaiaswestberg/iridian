@@ -1,10 +1,11 @@
 import { bridge, checkInteger, checkNumber, clamp, type Target } from './bridge'
 import { assign, Source } from './frame'
+import type { Signal } from './signal'
 
 /** One DMX channel, without any knowledge of what it does. */
 export interface RawChannel {
-  /** Sets the channel's value, from 0 to 255, or to what a function returns in every frame. */
-  set(value: number | ((frame: { readonly time: number }) => number)): void
+  /** Sets the channel's value, from 0 to 255, to that of a signal, or to what a function returns in every frame. */
+  set(value: number | Signal<number> | ((frame: { readonly time: number }) => number)): void
 }
 
 export interface Universe {

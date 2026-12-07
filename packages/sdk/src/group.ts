@@ -11,12 +11,13 @@ import { bridge } from './bridge'
 import type { AnyFixture } from './fixture'
 import { onLoaded, Source } from './frame'
 import { onFixtureAdded, rig } from './rig'
+import type { Signal } from './signal'
 import { distance, vector, type VectorInput } from './vector'
 
 /** An attribute of several fixtures at once. */
 export interface GroupAttribute<In> {
   /** Sets the attribute of every fixture. A function is called for each of them. */
-  set(value: In | ((frame: FrameContext) => In)): void
+  set(value: In | Signal<In> | ((frame: FrameContext) => In)): void
 }
 
 /** Some fixtures, in order. */

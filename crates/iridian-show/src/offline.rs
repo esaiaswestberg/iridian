@@ -87,7 +87,7 @@ pub fn record(
             break;
         }
         // The values for the first frame are from when it was loaded.
-        if loaded.animated && number > 0 {
+        if number > 0 {
             ticker.tick(time);
             let update = updates
                 .recv()

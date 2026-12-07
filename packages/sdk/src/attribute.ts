@@ -3,6 +3,7 @@ import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
 import { assign, once, Source } from './frame'
+import type { Signal } from './signal'
 
 /** What a function that sets an attribute in every frame can use. */
 export interface FrameContext {
@@ -19,14 +20,16 @@ export interface FrameContext {
 /** Something about a fixture that can be changed, such as its intensity. */
 export interface Attribute<In, Out = In> {
   /**
-   * Sets the attribute to a value, or to what a function returns in every frame:
+   * Sets the attribute to a value, to that of a signal, or to what a function returns in every
+   * frame:
    *
    * ```ts
    * wash.dimmer.set(0.5)
    * wash.dimmer.set(({ time }) => Math.sin(time) / 2 + 0.5)
+   * wash.dimmer.set(master)
    * ```
    */
-  set(value: In | ((frame: FrameContext) => In)): void
+  set(value: In | Signal<In> | ((frame: FrameContext) => In)): void
   /** The value that is being sent. */
   readonly output: Out
 }

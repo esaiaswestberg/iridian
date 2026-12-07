@@ -1,0 +1,258 @@
+//! What scripts do after they have loaded.
+
+use std::{
+    fs,
+    sync::{Arc, Mutex, mpsc},
+    time::Duration,
+};
+
+use iridian_core::show::Value;
+use iridian_fixtures::AttributeValue;
+use iridian_script::{
+    FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, LogEntry, Script, ScriptOptions, Ticker, TranspileCache,
+};
+
+/// A script that has loaded. Time only passes when it is told to.
+struct Show {
+    _dir: tempfile::TempDir,
+    _script: Script,
+    ticker: Ticker,
+    updates: mpsc::Receiver<FrameUpdate>,
+    log: Arc<Mutex<Vec<LogEntry>>>,
+    frame: u64,
+}
+
+impl Show {
+    fn new(code: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let code = format!(
+            "import * as sdk from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+const {{ computed, fixture, group, onChange, signal }} = sdk
+const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
+{code}"
+        );
+        fs::write(dir.path().join("src/main.ts"), code).unwrap();
+        let log: Arc<Mutex<Vec<LogEntry>>> = Arc::default();
+        let (tx, loaded) = mpsc::channel();
+        let options = ScriptOptions {
+            project: dir.path().into(),
+            entry: "src/main.ts".into(),
+            cache: TranspileCache::default(),
+            load_limit: LOAD_LIMIT,
+            frame_limit: FRAME_LIMIT,
+            time: Arc::new(|| Duration::ZERO),
+            log: Arc::new({
+                let log = log.clone();
+                move |entry| log.lock().unwrap().push(entry)
+            }),
+        };
+        let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();
+        let loaded = loaded.recv_timeout(Duration::from_secs(20)).unwrap();
+        loaded.unwrap();
+        let (tx, updates) = mpsc::channel();
+        let ticker = script.run(move |update| drop(tx.send(update)), |_| {});
+        Self {
+            _dir: dir,
+            _script: script,
+            ticker,
+            updates,
+            log,
+            frame: 0,
+        }
+    }
+
+    /// Computes the next frame. There are ten per second.
+    fn next(&mut self) -> FrameUpdate {
+        self.frame += 1;
+        self.ticker.tick(Duration::from_millis(self.frame * 100));
+        self.updates.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    /// What has been logged since the last time.
+    fn logged(&self) -> Vec<String> {
+        let log = std::mem::take(&mut *self.log.lock().unwrap());
+        log.into_iter().map(|entry| entry.message).collect()
+    }
+}
+
+fn dimmer(update: &FrameUpdate) -> f32 {
+    match update.values[0].1 {
+        Value::Attribute(AttributeValue::Scalar(value)) => value,
+        value => panic!("{value:?}"),
+    }
+}
+
+#[test]
+fn signals_can_be_read_written_and_derived() {
+    let show = Show::new(
+        "let computations = 0
+        const a = signal(1), b = signal(2)
+        const sum = computed(() => { computations++; return a.value + b.value })
+        const text = computed(() => `sum is ${sum.value}`)
+        console.log(text.value, text.value, computations)
+        a.value = 5
+        console.log(text.value, computations)
+        a.value = 5
+        signal(0).value = 1
+        console.log(text.value, computations)
+        // It does not depend on what it did not read.
+        const either = computed(() => a.value > 3 ? 'big' : b.value)
+        console.log(either.value)
+        b.value = 1
+        console.log(either.value, a.value = 2, either.value)",
+    );
+    assert_eq!(
+        show.logged(),
+        [
+            "sum is 3 sum is 3 1",
+            "sum is 7 2",
+            "sum is 7 2",
+            "big",
+            "big 2 1"
+        ]
+    );
+}
+
+#[test]
+fn wrong_uses_of_signals_are_errors() {
+    let show = Show::new(
+        "const a = signal(1)
+        const writes = computed(() => a.value = 2)
+        const self: { value: number } = computed(() => self.value + 1)
+        const fails = computed(() => { if (a.value === 1) throw new Error('oops'); return a.value })
+        const tell = (f: () => unknown) => { try { console.log(f()) } catch (e) { console.log((e as Error).message) } }
+        tell(() => writes.value)
+        tell(() => self.value)
+        tell(() => fails.value)
+        tell(() => a.value)
+        a.value = 3
+        // Nothing is left over from that.
+        tell(() => fails.value)
+        tell(() => computed('a' as any))
+        tell(() => onChange(1 as any, () => {}))
+        tell(() => onChange(a, 1 as any))",
+    );
+    assert_eq!(
+        show.logged(),
+        [
+            "A computed signal must not change other signals",
+            "A computed signal depends on itself",
+            "oops",
+            "1",
+            "3",
+            "computed() needs a function, not \"a\"",
+            "onChange() needs a signal or a function, not 1",
+            "This must be a function, not 1",
+        ]
+    );
+}
+
+#[test]
+fn handlers_are_called_once_per_frame_with_the_final_value() {
+    let mut show = Show::new(
+        "const a = signal(1), b = signal(10)
+        a.onChange((v, prev) => console.log('a', v, prev))
+        onChange(() => a.value + b.value, (v, prev) => console.log('sum', v, prev))
+        onChange(() => a.value > 0, (v) => console.log('positive', v))
+        const stop = b.onChange(() => console.log('never'))
+        stop()
+        a.value = 2; a.value = 3; b.value = 20
+        console.log('loaded')",
+    );
+    show.next();
+    assert_eq!(show.logged(), ["loaded", "a 3 1", "sum 23 11"]);
+    show.next();
+    assert_eq!(show.logged(), [""; 0]);
+}
+
+#[test]
+fn handlers_see_what_other_handlers_change() {
+    let mut show = Show::new(
+        "const a = signal(0), b = signal(0)
+        b.onChange((v) => console.log('b', v, a.value))
+        a.onChange((v) => { b.value = v * 2 })
+        a.value = 1",
+    );
+    show.next();
+    assert_eq!(show.logged(), ["b 2 1"]);
+
+    let mut show = Show::new(
+        "const a = signal(0), b = signal(0)
+        onChange(a, (v) => { b.value = v + 1 })
+        onChange(b, (v) => { a.value = v + 1 })
+        a.value = 1",
+    );
+    show.next();
+    let logged = show.logged();
+    assert!(
+        logged.len() == 1 && logged[0].contains("without end"),
+        "{logged:?}"
+    );
+}
+
+#[test]
+fn everything_in_a_frame_sees_the_same_values() {
+    // The first function changes what the others read.
+    let mut show = Show::new(
+        "const second = fixture(Dimmer, { id: 'second', universe: 1, address: 2 })
+        const third = fixture(Dimmer, { id: 'third', universe: 1, address: 3 })
+        const a = signal(0)
+        const twice = computed(() => a.value * 2)
+        front.dimmer.set(() => { a.value += 0.1; return a.value })
+        second.dimmer.set(() => twice.value / 2)
+        third.dimmer.set(a)",
+    );
+    let mut last = -1.0;
+    for _ in 0..5 {
+        let update = show.next();
+        let values: Vec<_> = update.values.iter().map(|(_, value)| *value).collect();
+        assert!(
+            values.len() == 3 && values.iter().all(|v| *v == values[0]),
+            "{values:?}"
+        );
+        assert!(dimmer(&update) > last);
+        last = dimmer(&update);
+    }
+}
+
+#[test]
+fn handlers_run_before_functions() {
+    let mut show = Show::new(
+        "const a = signal(0.5), b = signal(0)
+        a.onChange((v) => { b.value = v })
+        front.dimmer.set(() => b.value)
+        a.value = 0.75",
+    );
+    assert_eq!(dimmer(&show.next()), 0.75);
+}
+
+#[test]
+fn a_handler_that_throws_or_hangs_does_not_affect_others() {
+    let mut show = Show::new(
+        "const a = signal(0)
+        a.onChange((v) => { if (v === 1) throw new Error('oops') })
+        a.onChange((v) => { if (v === 2) for (;;) {} })
+        a.onChange((v) => { console.log('third', v) })
+        const slow = computed(() => { if (a.value === 3) for (;;) {} return 1 })
+        slow.onChange(() => {})
+        front.dimmer.set(() => { a.value += 1; return 0 })",
+    );
+    // More than it counts up to, as frames that are interrupted do not count.
+    for _ in 0..8 {
+        show.next();
+    }
+    let logged = show.logged();
+    let third: Vec<_> = logged.iter().filter(|l| l.starts_with("third")).collect();
+    assert_eq!(
+        third[..4],
+        ["third 1", "third 2", "third 3", "third 4"],
+        "{logged:?}"
+    );
+    let others: Vec<_> = logged.iter().filter(|l| !l.starts_with("third")).collect();
+    let hung = "This took more than 250 ms, so it was stopped: an onChange handler. It is not called again until the code changes";
+    assert_eq!(
+        others,
+        ["Error: oops. This is in an onChange handler", hung, hung]
+    );
+}

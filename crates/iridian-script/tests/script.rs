@@ -682,7 +682,7 @@ fn attributes_can_be_set_and_read() {
     ";
     let project = Project::new(&[("src/main.ts", code)]);
     let (script, loaded) = project.start();
-    assert!(loaded.recv().unwrap().unwrap().animated);
+    loaded.recv().unwrap().unwrap();
     let (tx, updates) = mpsc::channel();
     let ticker = script.run(move |update| drop(tx.send(update)), |_| {});
     ticker.tick(Duration::from_secs(1));
