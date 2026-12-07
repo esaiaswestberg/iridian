@@ -1268,3 +1268,136 @@ input::placeholder {
   user-select: text;
   -webkit-user-select: text;
 }
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.timeline .log-controls {
+  align-items: center;
+}
+
+.timeline .spacer {
+  flex: 1;
+}
+
+.timeline-play {
+  min-width: 64px;
+  background: #2a3142;
+}
+
+.timeline .timecode {
+  padding: 0 8px;
+  font:
+    16px ui-monospace,
+    monospace;
+}
+
+.timeline-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid #2a3142;
+}
+
+.timeline-content {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.timeline-ruler {
+  position: absolute;
+  inset: 0 0 auto;
+  border-bottom: 1px solid #2a3142;
+  background: #181c26;
+}
+
+.timeline-ruler.controllable {
+  cursor: pointer;
+}
+
+.timeline-ruler span {
+  position: absolute;
+  height: 100%;
+  padding: 3px 4px;
+  border-left: 1px solid #3d465c;
+  font-size: 11px;
+  color: #7d869a;
+  pointer-events: none;
+}
+
+.timeline-bar {
+  position: absolute;
+  bottom: 0;
+  border-left: 1px solid #1b202b;
+  pointer-events: none;
+}
+
+.timeline-bar.labelled {
+  border-color: #2a3142;
+}
+
+.timeline-bar small {
+  padding-left: 4px;
+  color: #566078;
+}
+
+.timeline-tempo {
+  position: absolute;
+  padding: 2px 4px;
+  border-left: 2px solid #b98be0;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #b98be0;
+  background: #10131a;
+  pointer-events: none;
+}
+
+.timeline-label {
+  position: absolute;
+  height: 18px;
+  margin-top: 2px;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 0 3px 3px 0;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.timeline-marker {
+  border-left: 2px solid #e0b34c;
+  color: #e0b34c;
+}
+
+.timeline-event {
+  border-left: 2px solid #4cc38a;
+  font-family: ui-monospace, monospace;
+  background: #17271f;
+}
+
+.timeline-event.range {
+  min-width: 4px;
+  background: #1f4d38;
+}
+
+.timeline-waveform {
+  position: absolute;
+  background: #18202f;
+}
+
+.timeline-track {
+  margin: 0;
+  background: #18202fb0;
+}
+
+.timeline-playhead {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-left: 1px solid #ff5d5d;
+  pointer-events: none;
+}
