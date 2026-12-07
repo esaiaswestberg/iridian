@@ -353,7 +353,7 @@ fn send_mtc(source: &VirtualSource, origin: Instant, until: Instant) {
         ];
         let i = quarter % 8;
         let part = parts[i as usize / 2] >> (4 * (i % 2)) & 0xF;
-        send(source, &[0xF1, (i << 4 | part) as u8]);
+        send_at(source, at, &[0xF1, (i << 4 | part) as u8]);
         quarter += 1;
     }
 }
