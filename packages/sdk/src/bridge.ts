@@ -14,6 +14,9 @@ export interface FixturePatch {
   position: [number, number, number]
   rotation: [number, number, number]
   tags: readonly string[]
+  options: {
+    white?: string
+  }
 }
 
 export type Target =

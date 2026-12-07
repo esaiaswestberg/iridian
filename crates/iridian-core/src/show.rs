@@ -2,7 +2,7 @@
 
 use std::{fmt, sync::Arc};
 
-use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition};
+use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition, MapperOptions};
 use serde::Deserialize;
 
 use crate::Location;
@@ -40,6 +40,8 @@ pub struct FixturePatch {
     /// In degrees, around its own Y axis, then X, then Z.
     pub rotation: [f64; 3],
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub options: MapperOptions,
 }
 
 #[derive(Clone, Debug, PartialEq)]

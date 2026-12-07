@@ -239,7 +239,7 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
         definition: definition.clone(),
         mode: mode.clone(),
         channels: channels.clone(),
-        mapper: Mapper::new(definition, channels),
+        mapper: Mapper::new(definition, channels, patch.options),
         declared_at: declaration.declared_at.clone(),
     })
 }

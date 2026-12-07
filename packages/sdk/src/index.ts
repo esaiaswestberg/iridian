@@ -37,6 +37,7 @@ export {
   type Fixture,
   type FixtureOptions,
   type PatchOptions,
+  type WhiteStrategy,
 } from './fixture'
 export { output, type OutputControl } from './output'
 export { universe, type RawChannel, type Universe } from './universe'

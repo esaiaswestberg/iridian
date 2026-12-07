@@ -57,6 +57,8 @@ mix('red', 'blue', 0.5) // in between, around the colour wheel: magenta
 color('blue').with({ uv: 1 })   // sets an emitter that is not part of the colour
 ```
 
+White LEDs replace the white part of a colour. To have them add to it instead, or leave them alone, use `fixture(Par, { …, white: 'add' })` or `white: 'off'`.
+
 Colours look as they would on a screen. Lights are more linear than screens, so `rgb(1, 0.5, 0)` sets green to 21%, not to 50%.
 
 ## Setting attributes
