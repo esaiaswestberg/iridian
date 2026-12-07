@@ -8,6 +8,7 @@ pub mod layer;
 mod location;
 pub mod playback;
 pub mod show;
+pub mod tempo_map;
 pub mod timecode;
 pub mod timeline;
 pub mod transport;

@@ -127,11 +127,14 @@ export {
   type TriggerButtonOptions,
   type XYOptions,
 } from './surface'
-export { tempo, type Beat, type Tempo } from './tempo'
+export { tempo, type Beat, type Tempo, type TempoSource } from './tempo'
 export {
   transport,
+  type BarTime,
   type ClockSource,
   type FrameRate,
+  type Marker,
+  type TempoChange,
   type TimeInput,
   type Transport,
 } from './transport'

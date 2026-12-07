@@ -387,6 +387,9 @@ impl StackState {
                     if now.time < self.done {
                         break;
                     }
+                    // It may have gone somewhere else meanwhile.
+                    self.follow_beat
+                        .take_if(|beat| *beat > now.beat + 1.0 + 1e-3);
                     let beat = *self.follow_beat.get_or_insert_with(|| {
                         let beat = now.beat - (now.time - self.done) * pace;
                         // If it was done on a beat, the next one is meant.

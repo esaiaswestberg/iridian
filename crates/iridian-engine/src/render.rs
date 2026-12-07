@@ -13,7 +13,7 @@ use iridian_core::{
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
-    transport::{ClockSample, TransportStatus},
+    transport::{ClockSample, TempoSource, TransportStatus},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -121,6 +121,9 @@ impl Renderer {
     fn adopt(&mut self, show: &ShowGraph) {
         self.playback.adopt(show);
         self.transport.adopt(show);
+        if show.from_code {
+            self.tempo.declare(show.transport.tempo_source);
+        }
     }
 
     /// A clock has said where it is, at a time in seconds.
@@ -136,6 +139,7 @@ impl Renderer {
             match queue.pop_front() {
                 None => return,
                 Some(PlaybackCommand::Bpm { bpm }) => self.tempo.set_bpm(bpm, time),
+                Some(PlaybackCommand::TempoSource { source }) => self.tempo.set_source(source),
                 Some(PlaybackCommand::Tap { at }) => self.tempo.tap(at),
                 Some(command) if self.transport.execute(&command, time) => {}
                 Some(command) => {
@@ -184,6 +188,7 @@ impl Renderer {
             time,
             beat: self.tempo.beat(time.as_secs_f64()),
             bpm: self.tempo.bpm(),
+            tempo_source: self.tempo.source(),
             declared_bpm: self.declared_bpm,
             applied: self.applied,
             playback: Arc::new(self.playback.status(show, time)),
@@ -202,13 +207,14 @@ impl Renderer {
         self.follow_tempo(tick);
         self.frames += 1;
         let time = tick.time.as_secs_f64();
+        let step = self.transport.step(time);
+        self.follow_tempo_map(show, step, time);
+        self.follow_timeline(show, step, time);
         let now = Now {
             frame: self.frames,
             time,
             beat: self.tempo.beat(time),
         };
-        let step = self.transport.step(time);
-        self.follow_timeline(show, step, time);
         let actions = self.playback.follow(show, now, self.tempo.bpm());
         self.follow(show, actions, time);
         let parameters = &self.parameters;
@@ -331,6 +337,21 @@ impl Renderer {
         {
             self.declared_bpm = Some(bpm);
             self.tempo.set_bpm(bpm.into(), tick.time.as_secs_f64());
+        }
+    }
+
+    /// Uses the tempo that the timeline says.
+    fn follow_tempo_map(&mut self, show: &ShowGraph, step: Step, time: f64) {
+        let map = &show.time.tempo;
+        if self.tempo.source() == TempoSource::Timeline {
+            match map.bpm(step.to) {
+                // While nothing plays, beats go on by themselves.
+                Some(bpm) => {
+                    let beat = map.beat(step.to).filter(|_| step.playing);
+                    self.tempo.lock(time, bpm, beat);
+                }
+                None => self.tempo.unlock(),
+            }
         }
     }
 

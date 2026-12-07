@@ -327,6 +327,7 @@ impl Playback {
             // These are for others.
             PlaybackCommand::Bpm { .. }
             | PlaybackCommand::Tap { .. }
+            | PlaybackCommand::TempoSource { .. }
             | PlaybackCommand::TransportPlay { .. }
             | PlaybackCommand::TransportPause { .. }
             | PlaybackCommand::TransportSeek { .. }

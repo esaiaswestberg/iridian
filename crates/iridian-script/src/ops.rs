@@ -21,7 +21,10 @@ use iridian_core::{
         Target, Value, Write,
     },
     timeline::{EventActions, EventDeclaration},
-    transport::{ClockSignal, ClockSource, TransportConfig},
+    transport::{
+        ClockSignal, ClockSource, MarkerDeclaration, TempoDeclaration, TempoSource, TimeInput,
+        TransportConfig,
+    },
 };
 use iridian_fixtures::{
     AttributeKind, AttributeValue, Color, EmitterKind, FixtureDefinition, Slot, Strobe,
@@ -50,6 +53,8 @@ struct Context {
     effects: Vec<EffectDeclaration>,
     cue_stacks: Vec<CueStackDeclaration>,
     events: Vec<EventDeclaration>,
+    markers: Vec<MarkerDeclaration>,
+    tempo_map: Vec<TempoDeclaration>,
     transport: TransportConfig,
     surfaces: Surfaces,
     /// By the position of the control.
@@ -132,6 +137,8 @@ pub fn set_up(
         effects: Vec::new(),
         cue_stacks: Vec::new(),
         events: Vec::new(),
+        markers: Vec::new(),
+        tempo_map: Vec::new(),
         transport: TransportConfig::default(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
@@ -237,6 +244,8 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         effects: std::mem::take(&mut context.effects),
         cue_stacks: std::mem::take(&mut context.cue_stacks),
         events: std::mem::take(&mut context.events),
+        markers: std::mem::take(&mut context.markers),
+        tempo_map: std::mem::take(&mut context.tempo_map),
         transport: context.transport.clone(),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
@@ -458,6 +467,46 @@ fn op_declare_event(
     event.declared_at = locate(&context.project, url, line.into(), column.into());
     context.events.push(event);
     Ok(context.events.len() as u32 - 1)
+}
+
+#[op2]
+fn op_declare_marker(
+    state: &mut OpState,
+    #[string] name: String,
+    #[serde] time: TimeInput,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<(), JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.markers.iter().any(|other| other.name == name) {
+        return Err(JsErrorBox::generic(format!(
+            "There is already a marker named '{name}'"
+        )));
+    }
+    context.markers.push(MarkerDeclaration {
+        name,
+        time,
+        declared_at: locate(&context.project, url, line.into(), column.into()),
+    });
+    Ok(())
+}
+
+/// Says what the tempo is on the timeline. The last call counts.
+#[op2]
+fn op_declare_tempo_map(
+    state: &mut OpState,
+    #[serde] mut map: Vec<TempoDeclaration>,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) {
+    let context = state.borrow_mut::<Context>();
+    let declared_at = locate(&context.project, url, line.into(), column.into());
+    for tempo in &mut map {
+        tempo.declared_at = declared_at.clone();
+    }
+    context.tempo_map = map;
 }
 
 /// Says what an event does.
@@ -913,6 +962,7 @@ struct MomentInfo {
     time: f64,
     beat: f64,
     bpm: f64,
+    tempo_source: TempoSource,
     declared_bpm: Option<f32>,
     applied: u64,
     effects: Vec<EffectInfo>,
@@ -972,6 +1022,7 @@ fn op_now(state: &mut OpState) -> MomentInfo {
         time: now.time.as_secs_f64(),
         beat: now.beat,
         bpm: now.bpm,
+        tempo_source: now.tempo_source,
         declared_bpm: now.declared_bpm,
         applied: now.applied.seq,
         effects: effects.collect(),
@@ -1012,6 +1063,8 @@ deno_core::extension!(
         op_add_cue,
         op_declare_event,
         op_set_event,
+        op_declare_marker,
+        op_declare_tempo_map,
         op_declare_transport,
         op_declare_surface,
         op_declare_control,

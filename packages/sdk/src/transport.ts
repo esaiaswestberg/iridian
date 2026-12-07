@@ -1,4 +1,10 @@
-import { bridge, checkNumber, type ClockSource, insideIridian } from './bridge'
+import {
+  bridge,
+  checkNumber,
+  type ClockSource,
+  insideIridian,
+  type TransportConfig,
+} from './bridge'
 import { now } from './callback'
 import { isLoading, onFrame } from './frame'
 import { play } from './playback'
@@ -10,8 +16,31 @@ export type { ClockSource } from './bridge'
 /** Frames per second of timecode. `'29.97df'` is drop-frame. */
 export type FrameRate = 24 | 25 | '29.97df' | 30
 
-/** A point in time: in seconds, or timecode such as `'00:01:30:00'`. */
-export type TimeInput = number | string
+/** A beat of a bar, if there is a tempo map. Both count from 1. */
+export interface BarTime {
+  readonly bar: number
+  /** Defaults to 1. */
+  readonly beat?: number | undefined
+}
+
+/** A point in time that has a name. */
+export interface Marker {
+  /** Its name. */
+  readonly marker: string
+}
+
+/**
+ * A point in time: in seconds, timecode such as `'00:01:30:00'`, a bar such as `{ bar: 17 }`, or a
+ * marker.
+ */
+export type TimeInput = number | string | BarTime | Marker
+
+/** The tempo from a point on. */
+export interface TempoChange {
+  readonly at: TimeInput
+  /** In beats per minute. */
+  readonly bpm: number
+}
 
 /** Where the show is in time. Iridian keeps it, so it carries on when the code changes. */
 export interface Transport {
@@ -25,6 +54,16 @@ export interface Transport {
   frameRate: FrameRate
   /** How long it carries on when timecode drops out, in seconds. Then it holds. Defaults to 1. */
   freewheel: number
+  /**
+   * All markers, by their names. They can be used before they are made.
+   *
+   * ```ts
+   * at(transport.markers.chorus, () => song.go())
+   * ```
+   */
+  // With `Marker`, every use would have to check for `undefined` in strict projects.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly markers: Readonly<Record<string, any>>
   /** In seconds. */
   readonly position: Signal<number>
   /** Such as `'00:01:30:00'`. */
@@ -40,13 +79,50 @@ export interface Transport {
   pause(): void
   /** Goes somewhere else. */
   seek(to: TimeInput): void
+  /** Gives a name to a point in time. */
+  marker(name: string, time: TimeInput): Marker
+  /**
+   * Says what the tempo is on the timeline:
+   *
+   * ```ts
+   * transport.tempoMap([{ at: 0, bpm: 128 }, { at: '00:02:10:00', bpm: 140 }])
+   * ```
+   *
+   * The first bar starts at the first tempo. `tempo.source = 'timeline'` has everything else follow it.
+   */
+  tempoMap(map: readonly TempoChange[]): void
 }
 
 const SOURCES: readonly ClockSource[] = ['internal', 'audio', 'mtc', 'ltc', 'artnet-tc']
 const FRAME_RATES: readonly FrameRate[] = [24, 25, '29.97df', 30]
 const LONGEST_FREEWHEEL = 3600
 
+// As in crates/iridian-engine/src/tempo.rs.
+const SLOWEST = 1
+const FASTEST = 999
+
+const config: TransportConfig = {
+  source: 'internal',
+  frameRate: '25',
+  freewheel: 1,
+  tempoSource: 'manual',
+  beatsPerBar: 4,
+}
+
+/** Says something about the transport or the tempo while the code loads. */
+export function declareTransport(changes: Partial<TransportConfig>): void {
+  Object.assign(config, changes)
+  bridge().declareTransport(config)
+}
+
+/** The names of all markers. */
+const markers = new Set<string>()
+
 class OwnTransport implements Transport {
+  readonly markers = new Proxy<Record<string, Marker>>(
+    {},
+    { get: (_, name) => ({ marker: String(name) }) },
+  )
   readonly position = new State(now().transport.position)
   readonly timecode = new State(now().transport.timecode)
   readonly playing = new State(now().transport.playing)
@@ -77,7 +153,7 @@ class OwnTransport implements Transport {
       this.#told = told
     }
     this.#source = source
-    if (isLoading()) this.#declare()
+    if (isLoading()) declareTransport({ source })
   }
 
   get frameRate(): FrameRate {
@@ -94,7 +170,7 @@ class OwnTransport implements Transport {
       throw new Error('The frame rate of the transport can only be set while the code loads')
     }
     this.#frameRate = rate
-    this.#declare()
+    declareTransport({ frameRate: `${rate}` })
   }
 
   get freewheel(): number {
@@ -107,15 +183,7 @@ class OwnTransport implements Transport {
     if (recording() || !isLoading()) play({ type: 'transportFreewheel', seconds: clamped })
     if (recording()) return
     this.#freewheel = clamped
-    if (isLoading()) this.#declare()
-  }
-
-  #declare(): void {
-    bridge().declareTransport({
-      source: this.#source,
-      frameRate: `${this.#frameRate}`,
-      freewheel: this.#freewheel,
-    })
+    if (isLoading()) declareTransport({ freewheel: clamped })
   }
 
   play(): void {
@@ -130,8 +198,39 @@ class OwnTransport implements Transport {
 
   seek(to: TimeInput): void {
     checkTime(to, this.#frameRate)
+    if (typeof to === 'object' && 'marker' in to && !isLoading() && !markers.has(to.marker)) {
+      throw new Error(`There is no marker '${to.marker}'`)
+    }
     this.#warn('seek')
     play({ type: 'transportSeek', to, initial: isInitial() })
+  }
+
+  marker(name: string, time: TimeInput): Marker {
+    if (typeof name !== 'string' || name === '') {
+      throw new TypeError(`A marker's name must be a string, not ${bridge().inspect(name)}`)
+    }
+    checkTime(time)
+    checkLoading('Markers')
+    bridge().declareMarker(name, time)
+    markers.add(name)
+    return { marker: name }
+  }
+
+  tempoMap(map: readonly TempoChange[]): void {
+    if (!Array.isArray(map)) {
+      throw new TypeError(
+        `A tempo map is a list such as [{ at: 0, bpm: 120 }], not ${bridge().inspect(map)}`,
+      )
+    }
+    checkLoading('The tempo map')
+    for (const { at, bpm } of map as readonly TempoChange[]) {
+      checkTime(at)
+      checkNumber(bpm, 'A tempo')
+      if (bpm < SLOWEST || bpm > FASTEST) {
+        throw new RangeError(`A tempo must be from ${SLOWEST} to ${FASTEST}, not ${bpm}`)
+      }
+    }
+    bridge().declareTempoMap(map)
   }
 
   /** Says so if something will not do anything. */
@@ -150,6 +249,10 @@ class OwnTransport implements Transport {
   }
 }
 
+function checkLoading(what: string): void {
+  if (!isLoading() || recording()) throw new Error(`${what} can only be set while the code loads`)
+}
+
 const isInitial = () => isLoading() && !recording()
 
 const isExternal = (source: ClockSource) =>
@@ -158,9 +261,15 @@ const isExternal = (source: ClockSource) =>
 /** Throws unless it is a time. */
 export function checkTime(time: unknown, rate?: FrameRate): asserts time is TimeInput {
   if (typeof time === 'number' && Number.isFinite(time)) return
+  if (typeof time === 'object' && time !== null) {
+    if ('marker' in time && typeof time.marker === 'string') return
+    if ('bar' in time && Number.isFinite(time.bar)) {
+      if (!('beat' in time) || time.beat === undefined || Number.isFinite(time.beat)) return
+    }
+  }
   if (typeof time !== 'string') {
     throw new TypeError(
-      `A time must be in seconds or like '00:01:30:00', not ${bridge().inspect(time)}`,
+      `A time must be in seconds, like '00:01:30:00', like { bar: 17 } or a marker, not ${bridge().inspect(time)}`,
     )
   }
   const match = /^(\d{1,2}):(\d{1,2}):(\d{1,2})[:;.](\d{1,2})$/.exec(time)

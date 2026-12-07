@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use iridian_core::playback::DEFAULT_BPM;
+use iridian_core::{playback::DEFAULT_BPM, transport::TempoSource};
 
 /// The slowest and fastest tempo.
 const RANGE: (f64, f64) = (1.0, 999.0);
@@ -20,6 +20,11 @@ pub struct Tempo {
     /// A time and the beat at that time. All others follow from it.
     anchor: (f64, f64),
     taps: VecDeque<f64>,
+    /// What the code says, and what is used instead if that was changed since.
+    declared: TempoSource,
+    source: TempoSource,
+    /// Whether the source says what the tempo is.
+    locked: bool,
 }
 
 impl Default for Tempo {
@@ -28,11 +33,43 @@ impl Default for Tempo {
             bpm: DEFAULT_BPM,
             anchor: (0.0, 0.0),
             taps: VecDeque::new(),
+            declared: TempoSource::default(),
+            source: TempoSource::default(),
+            locked: false,
         }
     }
 }
 
 impl Tempo {
+    /// Starts to use what another version of the code says.
+    pub fn declare(&mut self, source: TempoSource) {
+        if std::mem::replace(&mut self.declared, source) != source {
+            self.set_source(source);
+        }
+    }
+
+    pub fn source(&self) -> TempoSource {
+        self.source
+    }
+
+    pub fn set_source(&mut self, source: TempoSource) {
+        self.source = source;
+        self.locked = false;
+    }
+
+    /// Its source says how fast it is from a time on, and which beat there is if that is known.
+    /// Nothing else has an effect as long as it does.
+    pub fn lock(&mut self, time: f64, bpm: f64, beat: Option<f64>) {
+        self.locked = true;
+        self.taps.clear();
+        self.anchor = (time, beat.unwrap_or_else(|| self.beat(time)));
+        self.bpm = bpm.clamp(RANGE.0, RANGE.1);
+    }
+
+    pub fn unlock(&mut self) {
+        self.locked = false;
+    }
+
     pub fn bpm(&self) -> f64 {
         self.bpm
     }
@@ -45,7 +82,7 @@ impl Tempo {
 
     /// Changes the tempo from a time on. The beat goes on from where it is.
     pub fn set_bpm(&mut self, bpm: f64, time: f64) {
-        if bpm.is_nan() {
+        if bpm.is_nan() || self.locked {
             return;
         }
         let bpm = bpm.clamp(RANGE.0, RANGE.1);
@@ -57,6 +94,9 @@ impl Tempo {
 
     /// There is a beat at this time. From the second one, taps say what the tempo is as well.
     pub fn tap(&mut self, time: f64) {
+        if self.locked {
+            return;
+        }
         if let (Some(&first), Some(&last)) = (self.taps.front(), self.taps.back()) {
             let gap = time - last;
             if gap <= 0.0 {

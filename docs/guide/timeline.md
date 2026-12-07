@@ -61,7 +61,11 @@ transport.marker('chorus', '00:00:58:00')
 transport.tempoMap([{ at: 0, bpm: 128 }, { at: '00:02:10:00', bpm: 140 }])
 ```
 
-When `tempo.source = 'timeline'`, the tempo map drives `tempo`.
+A marker can be used before it is made: `at(transport.markers.chorus, ...)`. Markers can be in bars, and tempos can be at markers.
+
+Bar 1 starts at the first tempo of the map, and has `tempo.beatsPerBar` beats, as all others. `{ bar: 17, beat: 3 }` is the third beat of bar 17.
+
+When `tempo.source = 'timeline'`, the tempo map drives `tempo`: beats and bars are those of the timeline while the transport plays, also after a seek. While it doesn't, the beat goes on by itself, at the tempo of where the transport is. Tapping does nothing.
 
 ## Timeline view
 

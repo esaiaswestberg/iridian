@@ -1,10 +1,13 @@
-import { bridge, checkInteger, clamp, insideIridian } from './bridge'
+import { bridge, checkInteger, clamp, insideIridian, type TempoSource } from './bridge'
 import { Callback, frameTime, now } from './callback'
 import { isLoading, onFrame } from './frame'
 import { type NumberInput, Parameter, TEMPO } from './parameter'
 import { play } from './playback'
 import { onGo, recording } from './recording'
+import { declareTransport } from './transport'
 import { Readable, type Signal, State } from './signal'
+
+export type { TempoSource } from './bridge'
 
 /** A beat of the music. */
 export interface Beat {
@@ -31,6 +34,11 @@ export interface Tempo extends Signal<number> {
    */
   get bpm(): number
   set bpm(bpm: NumberInput)
+  /**
+   * Where it comes from. Defaults to `'manual'`, which is what code sets and people tap. With
+   * `'timeline'`, it is from `transport.tempoMap()`.
+   */
+  source: TempoSource
   /** How many beats there have been. Carries on when the tempo changes. */
   readonly beat: number
   /** Defaults to 4. */
@@ -47,6 +55,8 @@ export interface Tempo extends Signal<number> {
 const SLOWEST = 1
 const FASTEST = 999
 
+const SOURCES: readonly TempoSource[] = ['manual', 'timeline']
+
 class OwnTempo extends Readable<number> implements Tempo {
   readonly #bpm = new State(now().bpm)
   /** Only kept up to date once someone has asked. */
@@ -59,6 +69,9 @@ class OwnTempo extends Readable<number> implements Tempo {
   #parameter: Parameter | undefined
   /** The number of the last command. */
   #told = 0
+  #source: TempoSource = 'manual'
+  /** The number of the last command that changes the source. */
+  #sourceTold = 0
 
   constructor() {
     super()
@@ -104,6 +117,26 @@ class OwnTempo extends Readable<number> implements Tempo {
     this.#bpm.value = bpm
   }
 
+  get source(): TempoSource {
+    return this.#source
+  }
+
+  set source(source: TempoSource) {
+    if (!SOURCES.includes(source)) {
+      const list = SOURCES.map((source) => `'${source}'`).join(', ')
+      throw new TypeError(
+        `The source of the tempo must be one of ${list}, not ${bridge().inspect(source)}`,
+      )
+    }
+    if (recording() || !isLoading()) {
+      const told = play({ type: 'tempoSource', source })
+      if (recording()) return
+      this.#sourceTold = told
+    }
+    this.#source = source
+    if (isLoading()) declareTransport({ tempoSource: source })
+  }
+
   get beat(): number {
     this.#beat ??= new State(now().beat)
     return this.#beat.value
@@ -116,6 +149,7 @@ class OwnTempo extends Readable<number> implements Tempo {
   set beatsPerBar(count: number) {
     checkInteger(count, 'The number of beats per bar', 1, 64)
     this.#beatsPerBar = count
+    if (isLoading()) declareTransport({ beatsPerBar: count })
   }
 
   tap(): void {
@@ -132,7 +166,8 @@ class OwnTempo extends Readable<number> implements Tempo {
   }
 
   #update(): void {
-    const { beat, bpm, applied, declaredBpm } = now()
+    const { beat, bpm, applied, declaredBpm, tempoSource } = now()
+    if (applied >= this.#sourceTold) this.#source = tempoSource
     const parameter = this.#parameter && Math.fround(this.#parameter.value)
     // Until then, what the code has said is not in there.
     const isCurrent = applied >= this.#told && (!parameter || parameter === declaredBpm)
@@ -141,8 +176,8 @@ class OwnTempo extends Readable<number> implements Tempo {
 
     const whole = Math.floor(beat)
     const before = this.#last
-    // A tap can take it back a little.
-    if (whole <= before) return
+    // A tap can take it back a little. Further than that, it has gone somewhere else.
+    if (whole <= before && whole >= before - 1) return
     this.#last = whole
     const bar = Math.floor(whole / this.#beatsPerBar)
     const info: Beat = Object.freeze({

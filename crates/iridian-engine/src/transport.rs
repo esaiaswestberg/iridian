@@ -6,7 +6,7 @@ use iridian_core::{
     ShowGraph,
     graph::GraphId,
     playback::PlaybackCommand,
-    transport::{ClockSample, ClockSignal, ClockSource, TransportConfig, TransportStatus},
+    transport::{ClockSample, ClockSignal, ClockSource, TimeMap, TransportConfig, TransportStatus},
 };
 
 use crate::follower::{Follower, Outcome};
@@ -28,6 +28,7 @@ pub struct Transport {
     /// What the code says, and what is used instead if that was changed since.
     declared: TransportConfig,
     config: TransportConfig,
+    map: TimeMap,
     position: f64,
     playing: bool,
     /// When the position was last brought up to date.
@@ -60,6 +61,7 @@ impl Transport {
         }
         self.show = Some(show.id);
         self.versions += u64::from(show.from_code);
+        self.map = show.time.clone();
         let before = std::mem::replace(&mut self.declared, show.transport.clone());
         let declared = self.declared.clone();
         // What is still the same may have been changed since on purpose.
@@ -101,7 +103,7 @@ impl Transport {
             PlaybackCommand::TransportSeek { to, initial } => {
                 if applies(*initial)
                     && !external
-                    && let Ok(position) = to.resolve(self.config.frame_rate)
+                    && let Ok(position) = to.resolve(&self.map)
                 {
                     self.advance(time);
                     self.position = position;
