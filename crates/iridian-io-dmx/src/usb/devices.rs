@@ -8,13 +8,14 @@ use crate::OutputError;
 pub enum UsbKind {
     EnttecPro,
     Dmxking,
+    Eurolite,
 }
 
 impl UsbKind {
     /// How many universes an interface can have.
     pub fn max_universes(self) -> usize {
         match self {
-            Self::EnttecPro => 1,
+            Self::EnttecPro | Self::Eurolite => 1,
             Self::Dmxking => 2,
         }
     }
@@ -23,6 +24,7 @@ impl UsbKind {
         match self {
             Self::EnttecPro => "Enttec DMX USB Pro",
             Self::Dmxking => "DMXking interface",
+            Self::Eurolite => "Eurolite USB-DMX512 PRO",
         }
     }
 
@@ -33,12 +35,16 @@ impl UsbKind {
             // "DMX USB PRO" or "DMX USB PRO Mk2". Also the product name of some DMXking interfaces.
             Self::EnttecPro => device.product.contains("dmx usb pro") && !device.is_dmxking(),
             Self::Dmxking => device.is_dmxking(),
+            // The MK2 looks like any other serial adapter.
+            Self::Eurolite => device.id == EUROLITE,
         }
     }
 }
 
 /// The ultraDMX MAX, which has an id of its own.
 const DMXKING_MAX: (u16, u16) = (0x1fc9, 0x0094);
+
+const EUROLITE: (u16, u16) = (0x04d8, 0xfa63);
 
 /// A USB device with a serial port. The texts are in lower case.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -145,6 +151,17 @@ mod tests {
             assert_eq!(choose(UsbKind::Dmxking, None, &devices), Ok(&dmxking));
             assert_eq!(choose(UsbKind::EnttecPro, None, &devices), Ok(&pro));
         }
+    }
+
+    #[test]
+    fn a_eurolite_is_found_unless_it_is_an_mk2() {
+        let mut first = device("eurolite", "eurolite dmx512 pro", "");
+        first.id = EUROLITE;
+        let mk2 = device("ftdi", "ft232r usb uart", "a1");
+        let devices = [mk2.clone(), first.clone()];
+        assert_eq!(choose(UsbKind::Eurolite, None, &devices), Ok(&first));
+        choose(UsbKind::Eurolite, None, &devices[..1]).unwrap_err();
+        assert_eq!(choose(UsbKind::Eurolite, Some("A1"), &devices), Ok(&mk2));
     }
 
     #[test]

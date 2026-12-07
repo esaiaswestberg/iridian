@@ -22,8 +22,12 @@ pub(super) struct ProLink {
 
 impl ProLink {
     pub fn open(path: &str, kind: UsbKind, ports: usize) -> Result<Self, OutputError> {
-        // The speed only matters between the computer and a real serial port.
-        let port = serialport::new(path, 57_600).timeout(WRITE_TIMEOUT).open();
+        let speed = match kind {
+            UsbKind::Eurolite => 250_000,
+            // Makes no difference.
+            UsbKind::EnttecPro | UsbKind::Dmxking => 57_600,
+        };
+        let port = serialport::new(path, speed).timeout(WRITE_TIMEOUT).open();
         let port = port.map_err(|e| OutputError(format!("{path}: {e}")))?;
         let labels = labels(kind, ports);
         Ok(Self { port, labels })
@@ -52,7 +56,7 @@ fn labels(kind: UsbKind, ports: usize) -> &'static [u8] {
     match kind {
         // Those with one port may not know the other messages.
         UsbKind::Dmxking if ports > 1 => DMXKING_PORTS,
-        UsbKind::EnttecPro | UsbKind::Dmxking => &[SEND_DMX],
+        UsbKind::EnttecPro | UsbKind::Dmxking | UsbKind::Eurolite => &[SEND_DMX],
     }
 }
 
