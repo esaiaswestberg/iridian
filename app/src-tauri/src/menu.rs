@@ -10,7 +10,7 @@ use tauri::{
     },
 };
 
-use crate::{panic, project, state::State};
+use crate::{lock, panic, project, state::State};
 
 const RECENT: &str = "recent:";
 
@@ -86,13 +86,22 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 .build(app)?,
         )
         .build()?;
+    let show = SubmenuBuilder::new(app, "Show")
+        .item(
+            &CheckMenuItemBuilder::with_id("lock", "Show Lock")
+                .accelerator("CmdOrCtrl+L")
+                .checked(state.locked())
+                .enabled(is_open)
+                .build(app)?,
+        )
+        .build()?;
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
         .fullscreen()
         .build()?;
     MenuBuilder::new(app)
-        .items(&[&app_menu, &file, &edit, &output, &window])
+        .items(&[&app_menu, &file, &edit, &show, &output, &window])
         .build()
 }
 
@@ -109,6 +118,12 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
             let state = app.state::<State>();
             let enabled = !state.outputs_enabled.load(Relaxed);
             panic::set_outputs_enabled(state, enabled);
+        }
+        "lock" => {
+            let locked = app.state::<State>().locked();
+            lock::set_locked(app.clone(), !locked);
+            // The system has ticked it, but it may not be locked yet, or stay so.
+            update(app);
         }
         "clear-recent" => project::clear_recent(app),
         id => {

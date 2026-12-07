@@ -13,6 +13,7 @@ import {
   refresh,
   revert,
   save,
+  setReadOnly,
   show,
   useWorkspace,
 } from './workspace'
@@ -21,6 +22,11 @@ const REFRESH_INTERVAL_MS = 1000
 
 export default function EditorPanel({ api }: IDockviewPanelProps) {
   const project = useCore((core) => core.project?.path)
+  const locked = useCore((core) => core.lock.locked)
+  // Whether the user wants to edit nevertheless, until Show Lock is turned off.
+  const [editing, setEditing] = useState(false)
+  if (editing && !locked) setEditing(false)
+  const readOnly = locked && !editing
   const { tabs, active, error, files, errors } = useWorkspace()
   const element = useRef<HTMLDivElement>(null)
 
@@ -54,6 +60,8 @@ export default function EditorPanel({ api }: IDockviewPanelProps) {
     }
   }, [api, project])
 
+  useEffect(() => setReadOnly(readOnly), [readOnly])
+
   useEffect(() => (element.current ? attach(element.current) : undefined), [])
 
   const tab = tabs.find((tab) => tab.path === active)
@@ -67,7 +75,7 @@ export default function EditorPanel({ api }: IDockviewPanelProps) {
         }
       }}
     >
-      <FileTree files={files} errors={errors} active={active} />
+      <FileTree readOnly={readOnly} files={files} errors={errors} active={active} />
       <div className="editor-main">
         <div className="editor-tabs">
           <div className="editor-tab-list">
@@ -79,7 +87,7 @@ export default function EditorPanel({ api }: IDockviewPanelProps) {
             <>
               <button
                 type="button"
-                disabled={!tab.changed}
+                disabled={!tab.changed || readOnly}
                 title="⌘S"
                 onClick={() => void save(tab.path)}
               >
@@ -95,6 +103,14 @@ export default function EditorPanel({ api }: IDockviewPanelProps) {
             </>
           )}
         </div>
+        {readOnly && (
+          <div className="editor-banner">
+            <span>Show Lock is on.</span>
+            <button type="button" onClick={() => setEditing(true)}>
+              Edit anyway
+            </button>
+          </div>
+        )}
         {error !== undefined && (
           <div className="editor-banner error" role="alert">
             <span>{error}</span>
@@ -164,6 +180,7 @@ function Tab({ path, changed, active }: TabProps) {
 }
 
 interface FileTreeProps {
+  readOnly: boolean
   files: string[]
   errors: ReadonlyMap<string, number>
   active: string | undefined
@@ -188,7 +205,7 @@ function toTree(files: string[]) {
   return root
 }
 
-function FileTree({ files, errors, active }: FileTreeProps) {
+function FileTree({ readOnly, files, errors, active }: FileTreeProps) {
   const [creating, setCreating] = useState(false)
   const contents = (folder: Folder) => (
     <ul>
@@ -222,11 +239,16 @@ function FileTree({ files, errors, active }: FileTreeProps) {
     <nav className="editor-files" aria-label="Files">
       <header>
         Files
-        <button type="button" aria-label="New file" onClick={() => setCreating(true)}>
+        <button
+          type="button"
+          aria-label="New file"
+          disabled={readOnly}
+          onClick={() => setCreating(true)}
+        >
           +
         </button>
       </header>
-      {creating && (
+      {creating && !readOnly && (
         <form
           onSubmit={(e) => {
             e.preventDefault()

@@ -16,7 +16,7 @@ use iridian_core::{
     control::{ControlInput, ControlValue},
 };
 use iridian_script::LogLevel;
-use iridian_show::{Log, Session, SessionOptions};
+use iridian_show::{Log, Session, SessionOptions, TypeChecker};
 
 /// Longer than any hiccup of a busy machine, and shorter than a function may take.
 const LONGEST_GAP: Duration = Duration::from_millis(200);
@@ -180,5 +180,16 @@ fn key(id: &str) -> ControlKey {
     ControlKey {
         surface: "Main".into(),
         id: id.into(),
+    }
+}
+
+/// With type checks.
+pub fn type_checked() -> SessionOptions {
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/resources");
+    let checker = TypeChecker::find(&resources)
+        .expect("the compiler is missing: run `pnpm install` and `pnpm -r build`");
+    SessionOptions {
+        type_checker: Some(checker),
+        ..SessionOptions::default()
     }
 }

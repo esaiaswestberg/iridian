@@ -6,11 +6,13 @@ import { showPanel } from './panels'
 export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   const engine = useCore((core) => core.engine)
   const script = useCore((core) => core.script)
+  const locked = useCore((core) => core.lock.locked)
   const outputs = useCore((core) => core.outputs.list)
   if (!api || !engine || !script) return <footer className="status-bar" />
 
   return (
     <footer className="status-bar">
+      <span className={locked ? 'warning' : undefined}>{locked ? 'Show Lock' : 'Programming'}</span>
       <span title="Frames that were late or skipped since the project was opened">
         Engine{' '}
         <span className="status-value">

@@ -29,6 +29,16 @@ export interface CoreState {
     nodes: { ip: string; name: string }[]
   }
   blackout: boolean
+  lock: {
+    /** Whether changes to files wait until they are applied. */
+    locked: boolean
+    /** The files that have changed since. */
+    pending: string[]
+    /** Whether changes are being checked, to be applied. */
+    applying: boolean
+    /** Why changes were not applied. */
+    problems: { message: string; location: Location | null }[]
+  }
   /** Whether any output may send. */
   outputsEnabled: boolean
   /** The universes in use. */
@@ -217,6 +227,29 @@ export function editOutput(index: number, old: OutputConfig | null, changed: Out
 /** Enables or disables an output, at once and in the manifest. */
 export function setOutputEnabled(index: number, old: OutputConfig, enabled: boolean) {
   void invoke('set_output_enabled', { index, old, enabled })
+}
+
+/** Turns Show Lock on or off. Asks the user first if that loads changes. */
+export function setLocked(locked: boolean) {
+  void invoke('set_locked', { locked })
+}
+
+/** Has changes checked, and applied if they are fine. */
+export function applyChanges() {
+  void invoke('apply_changes')
+}
+
+/** A file that Show Lock has not applied the changes of. */
+export interface FileChange {
+  file: string
+  /** Nothing if it is new. */
+  before: string | null
+  /** Nothing if it was deleted. */
+  after: string | null
+}
+
+export function pendingChanges() {
+  return invoke<FileChange[]>('pending_changes')
 }
 
 export function setBlackout(on: boolean) {
