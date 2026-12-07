@@ -1,4 +1,5 @@
-import { surface } from '../src'
+import { computed, fixture, surface, type Encoder, type Fader } from '../src'
+import { Dimmer } from './rig'
 
 const main = surface('Main', { grid: [12, 8], color: '#7a3cff' })
 surface('Plain')
@@ -17,3 +18,43 @@ main.label('Lost')
 main.label('Deep', { at: [0, 0, 0] })
 // @ts-expect-error: a text has no value
 void main.label('Text', { at: [0, 0] }).value
+
+const front = fixture(Dimmer, { id: 'front', patch: '1.1' })
+
+const master = main.fader('Master', { at: [0, 0], size: [1, 4], default: 1 })
+const speed = main.fader('Speed', { at: [1, 0], range: [60, 180], unit: 'BPM', step: 1 })
+master satisfies Fader
+master.value satisfies number
+master.value = 0.5
+master.range satisfies readonly [number, number]
+master.label satisfies string
+master.onChange((value, previous) => value - previous)
+front.dimmer.set(master)
+front.dimmer.set(() => master.value * speed.value)
+computed(() => master.value / 2).value satisfies number
+main.fader('A', { at: [0, 0], id: 'a', key: 'q', persist: false })
+// @ts-expect-error: not a number
+master.value = 'loud'
+// @ts-expect-error: only the code says what it is
+master.range = [0, 2]
+// @ts-expect-error: not a number
+main.fader('B', { at: [0, 0], default: 'full' })
+// @ts-expect-error: a fader has an end
+main.fader('B', { at: [0, 0], range: null })
+// @ts-expect-error: a typo
+main.fader('B', { at: [0, 0], defualt: 1 })
+// @ts-expect-error: it has to be somewhere
+main.fader('B', { default: 1 })
+// @ts-expect-error: it cannot be pressed
+master.onPress(() => {})
+
+const zoom = main.encoder('Zoom', { at: [7, 0], range: [5, 50], step: 0.5 })
+const endless = main.encoder('Endless', { at: [8, 0], range: null })
+zoom satisfies Encoder
+zoom.value satisfies number
+endless.value += 1
+endless.range satisfies readonly [number, number] | null
+// @ts-expect-error: not a number
+zoom.value = true
+// @ts-expect-error: three numbers
+main.encoder('C', { at: [0, 0], range: [0, 1, 2] })

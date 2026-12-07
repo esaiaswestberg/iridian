@@ -13,7 +13,11 @@ use std::{
 };
 
 use arc_swap::ArcSwapOption;
-use iridian_core::{Frame, ShowGraph, show::Command};
+use iridian_core::{
+    ControlKey, Frame, ShowGraph,
+    control::{ControlInput, ControlValue},
+    show::Command,
+};
 use iridian_engine::{Engine, FrameRate, LoopStats, Tick};
 use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
@@ -25,7 +29,12 @@ use iridian_script::{
 
 use serde_json::Value;
 
-use crate::{Log, OutputInfo, frames::Places, outputs::OutputManager};
+use crate::{
+    ControlChanges, Log, OutputInfo,
+    controls::{Controls, start_value},
+    frames::Places,
+    outputs::OutputManager,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
@@ -108,6 +117,7 @@ struct Shared {
     log: Arc<Log>,
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
+    controls: Arc<Controls>,
 }
 
 /// How much of the average the last frame makes up.
@@ -186,6 +196,7 @@ impl Session {
             log,
             script: Mutex::default(),
             frames,
+            controls: Arc::default(),
         });
         let (messages, rx) = mpsc::channel();
         let controller = Controller {
@@ -257,6 +268,22 @@ impl Session {
     pub fn values(&self) -> (Arc<ShowGraph>, Vec<AttributeValues>) {
         let show = self.shared.engine.show();
         (show.graph.clone(), show.attributes())
+    }
+
+    /// Moves a control, or presses a button.
+    pub fn operate(&self, control: &ControlKey, input: ControlInput) {
+        self.shared.controls.operate(control, input);
+    }
+
+    /// The value of a control.
+    pub fn control(&self, control: &ControlKey) -> Option<ControlValue> {
+        self.shared.controls.value(control)
+    }
+
+    /// What has changed about controls, given the generation and the number of changes that are
+    /// known already.
+    pub fn control_changes(&self, generation: u64, changes: u64) -> ControlChanges {
+        self.shared.controls.changes_since(generation, changes)
     }
 
     /// The latest frame.
@@ -362,6 +389,8 @@ struct Loading {
     script: Script,
     entry: String,
     started: Instant,
+    /// How often controls had been moved by then.
+    moves: u64,
     /// Whether this is the code that was running before, and not that on disk.
     restart: bool,
 }
@@ -396,6 +425,7 @@ impl Controller {
         self.loading = None;
         self.generation += 1;
         let started = Instant::now();
+        let moves = self.shared.controls.moves();
         let (script, entry) = match self.start_from_disk() {
             Ok(started) => started,
             Err(error) => return self.failed(&error),
@@ -404,6 +434,7 @@ impl Controller {
             script,
             entry,
             started,
+            moves,
             restart: false,
         });
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
@@ -420,6 +451,7 @@ impl Controller {
         }
         let (entry, code) = (running.entry.clone(), running.code.clone());
         self.generation += 1;
+        let moves = self.shared.controls.moves();
         let Ok(script) = self.start(entry.clone(), Some(code)) else {
             return false;
         };
@@ -429,6 +461,7 @@ impl Controller {
             script,
             entry,
             started: Instant::now(),
+            moves,
             restart: true,
         });
         true
@@ -474,6 +507,10 @@ impl Controller {
                 let frames = self.shared.frames.clone();
                 move || Duration::from_nanos(frames.next.load(SeqCst))
             }),
+            kept: Arc::new({
+                let controls = self.shared.controls.clone();
+                move |key, control| start_value(control, controls.kept(key))
+            }),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)
@@ -508,7 +545,15 @@ impl Controller {
         let diff = show
             .changes_since(&self.shared.engine.show().graph)
             .to_string();
+        let surfaces = show.surfaces.clone();
         let ticker = self.commit(show, &loading.script, &loaded);
+        self.shared.controls.commit(
+            self.generation,
+            surfaces,
+            loaded.controls,
+            loading.moves,
+            loading.script.inbox(),
+        );
         self.shared.frames.ticker.store(Some(Arc::new(ticker)));
         self.running = Some(Running {
             generation: self.generation,
@@ -548,6 +593,7 @@ impl Controller {
         let generation = self.generation;
         let log = self.shared.log.clone();
         let frames = self.shared.frames.clone();
+        let controls = self.shared.controls.clone();
         let messages = self.messages.clone();
         let stopped = messages.clone();
         let mut places = Places::new(show.graph.clone(), &loaded.targets);
@@ -555,6 +601,7 @@ impl Controller {
             move |update| {
                 let problem = |message| log.write(LogLevel::Error, message);
                 show.set_overlay(places.overlay(&update, problem));
+                controls.changed_by_code(generation, update.last_input, &update.controls);
                 frames.add_cost(update.duration);
                 if !update.commands.is_empty() {
                     let commands = update.commands;

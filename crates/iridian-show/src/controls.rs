@@ -1,0 +1,224 @@
+//! The values of controls. They outlive the code that declares them.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use iridian_core::{
+    ControlDeclaration, ControlKey, Surfaces,
+    control::{ControlInput, ControlValue},
+};
+use iridian_script::{Inbox, Input};
+
+/// All controls, and where what is done to them goes.
+#[derive(Default)]
+pub struct Controls(Mutex<State>);
+
+#[derive(Default)]
+struct State {
+    /// Which load the surfaces are from.
+    generation: u64,
+    surfaces: Arc<Surfaces>,
+    /// The positions of controls that have a value.
+    positions: HashMap<ControlKey, usize>,
+    /// Nothing until there is code.
+    inbox: Option<Inbox>,
+    /// Includes those of controls that are gone, as they may come back.
+    values: HashMap<ControlKey, Kept>,
+    /// Goes up whenever a control is moved from outside the code.
+    moves: u64,
+    /// Goes up whenever any value changes.
+    changes: u64,
+}
+
+struct Kept {
+    value: ControlValue,
+    /// When it was last moved, in moves.
+    moved: u64,
+    /// When it last changed, in changes.
+    changed: u64,
+}
+
+/// What has changed about controls.
+#[derive(Debug, PartialEq)]
+pub struct ControlChanges {
+    /// Which load this is about.
+    pub generation: u64,
+    /// What to ask for changes since next time.
+    pub now: u64,
+    /// All surfaces, if they are other than before.
+    pub surfaces: Option<Arc<Surfaces>>,
+    /// By the position of the control.
+    pub values: Vec<(usize, ControlValue)>,
+}
+
+impl Controls {
+    /// The value that a control had before, if it has one of the same name.
+    pub fn kept(&self, key: &ControlKey) -> Option<ControlValue> {
+        let state = self.0.lock().unwrap();
+        state.values.get(key).map(|kept| kept.value.clone())
+    }
+
+    /// How often controls have been moved so far.
+    pub fn moves(&self) -> u64 {
+        self.0.lock().unwrap().moves
+    }
+
+    /// The code has been replaced.
+    ///
+    /// `values` are those that it has started with, by the position of the control, and `moves` is
+    /// how often controls had been moved by the time that it started to load.
+    pub fn commit(
+        &self,
+        generation: u64,
+        surfaces: Arc<Surfaces>,
+        values: Vec<Option<ControlValue>>,
+        moves: u64,
+        inbox: Inbox,
+    ) {
+        let mut state = self.0.lock().unwrap();
+        state.generation = generation;
+        state.positions.clear();
+        for (i, (control, value)) in surfaces.controls.iter().zip(values).enumerate() {
+            if !control.kind.is_operable() {
+                continue;
+            }
+            let key = surfaces.key(control);
+            state.positions.insert(key.clone(), i);
+            let Some(value) = value else { continue };
+            match state.values.get(&key) {
+                // The code does not know that yet.
+                Some(kept) if kept.moved > moves => {
+                    if let Some(value) = control.kind.accept(&kept.value) {
+                        let seq = kept.moved;
+                        let input = ControlInput::Set { value };
+                        inbox.push(Input::Control {
+                            control: i,
+                            seq,
+                            input,
+                        });
+                    } else {
+                        state.put(key, value, None);
+                    }
+                }
+                _ => state.put(key, value, None),
+            }
+        }
+        state.surfaces = surfaces;
+        state.inbox = Some(inbox);
+    }
+
+    /// Someone has moved a control or pressed a button.
+    pub fn operate(&self, key: &ControlKey, input: ControlInput) {
+        let mut state = self.0.lock().unwrap();
+        let Some(&i) = state.positions.get(key) else {
+            return;
+        };
+        state.moves += 1;
+        let seq = state.moves;
+        let input = match input {
+            ControlInput::Set { value } => {
+                let Some(value) = state.surfaces.controls[i].kind.accept(&value) else {
+                    return;
+                };
+                state.put(key.clone(), value.clone(), Some(seq));
+                ControlInput::Set { value }
+            }
+            // What it does is up to the code.
+            ControlInput::Press { .. } => input,
+        };
+        if let Some(inbox) = &state.inbox {
+            inbox.push(Input::Control {
+                control: i,
+                seq,
+                input,
+            });
+        }
+    }
+
+    /// The code has changed values. `seen` is the last time that a control was moved that it knows
+    /// of. What it says about controls that were moved later is out of date, and it will know better
+    /// in the next frame.
+    pub fn changed_by_code(&self, generation: u64, seen: u64, values: &[(usize, ControlValue)]) {
+        if values.is_empty() {
+            return;
+        }
+        let mut state = self.0.lock().unwrap();
+        if state.generation != generation {
+            return;
+        }
+        for (i, value) in values {
+            let surfaces = state.surfaces.clone();
+            let Some(control) = surfaces.controls.get(*i) else {
+                continue;
+            };
+            let key = surfaces.key(control);
+            let moved = state.values.get(&key).map_or(0, |kept| kept.moved);
+            if moved <= seen {
+                state.put(key, value.clone(), None);
+            }
+        }
+    }
+
+    /// What has changed, given what is known already: a generation, and a number of changes.
+    pub fn changes_since(&self, generation: u64, changes: u64) -> ControlChanges {
+        let state = self.0.lock().unwrap();
+        let all = state.generation != generation;
+        let mut values = Vec::new();
+        if all || state.changes != changes {
+            for (key, &i) in &state.positions {
+                if let Some(kept) = state.values.get(key)
+                    && (all || kept.changed > changes)
+                {
+                    values.push((i, kept.value.clone()));
+                }
+            }
+        }
+        values.sort_by_key(|(i, _)| *i);
+        ControlChanges {
+            generation: state.generation,
+            now: state.changes,
+            surfaces: all.then(|| state.surfaces.clone()),
+            values,
+        }
+    }
+
+    /// The value of a control.
+    pub fn value(&self, control: &ControlKey) -> Option<ControlValue> {
+        let state = self.0.lock().unwrap();
+        state.positions.get(control)?;
+        state.values.get(control).map(|kept| kept.value.clone())
+    }
+}
+
+impl State {
+    /// `moved` is when, if this is because it was moved.
+    fn put(&mut self, key: ControlKey, value: ControlValue, moved: Option<u64>) {
+        let kept = self.values.get(&key);
+        let same = kept.is_some_and(|kept| kept.value == value);
+        if !same {
+            self.changes += 1;
+        }
+        let changed = match kept {
+            Some(kept) if same => kept.changed,
+            _ => self.changes,
+        };
+        let moved = moved.or(kept.map(|kept| kept.moved)).unwrap_or(0);
+        let kept = Kept {
+            value,
+            moved,
+            changed,
+        };
+        self.values.insert(key, kept);
+    }
+}
+
+/// What a control starts with: the value that it had before, if that still makes sense.
+pub fn start_value(
+    control: &ControlDeclaration,
+    kept: Option<ControlValue>,
+) -> Option<ControlValue> {
+    let kept = kept.filter(|_| control.persist);
+    kept.and_then(|value| control.kind.accept(&value))
+}

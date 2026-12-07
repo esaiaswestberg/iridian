@@ -2,6 +2,7 @@
 
 mod builtin;
 mod error;
+mod input;
 mod loader;
 mod log;
 mod memory;
@@ -11,6 +12,7 @@ mod script;
 mod watch;
 
 pub use error::ScriptError;
+pub use input::{Inbox, Input};
 pub use loader::{Code, TranspileCache};
 pub use log::{LogEntry, LogLevel};
 pub use script::{

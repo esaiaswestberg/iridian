@@ -56,6 +56,7 @@ pub fn record(
         frame_limit: FRAME_LIMIT,
         frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
+        kept: Arc::new(|_, _| None),
         log: log.clone(),
     };
     let script = Script::start(options, move |result| drop(tx.send(result)))

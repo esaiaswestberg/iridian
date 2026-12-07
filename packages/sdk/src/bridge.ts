@@ -41,7 +41,31 @@ export interface ControlDeclaration {
   kind: ControlKind
 }
 
-export type ControlKind = { type: 'label' }
+export type ControlKind =
+  | { type: 'label' }
+  | {
+      type: 'fader'
+      range: readonly [number, number]
+      default: number
+      unit: string | null
+      step: number | null
+    }
+  | {
+      type: 'encoder'
+      range: readonly [number, number] | null
+      default: number
+      unit: string | null
+      step: number
+    }
+
+/** Matches `ControlValue` in crates/iridian-core/src/control.rs. */
+export type ControlValue = number
+
+/** Matches `Input` in crates/iridian-script/src/input.rs. */
+export type Input = { type: 'control'; control: number; input: ControlInput }
+
+export type ControlInput =
+  { type: 'set'; value: ControlValue } | { type: 'press'; pressed: boolean }
 
 export interface Bridge {
   /** Throws if it is not valid. Returns a number that stands for the definition. */
@@ -54,6 +78,11 @@ export interface Bridge {
   declareSurface(name: string, columns: number, rows: number, color: string | null): number
   /** Returns a number that stands for the control. */
   declareControl(control: ControlDeclaration): number
+  /** The value that a control has at first. */
+  controlValue(control: number): ControlValue
+  setControl(control: number, value: ControlValue): void
+  /** What has happened since the last time. */
+  takeInputs(): Input[]
   /** Returns a number that stands for the target. */
   target(target: Target): number
   /** What the numbers mean depends on the target. */

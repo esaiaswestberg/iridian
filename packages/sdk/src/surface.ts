@@ -1,4 +1,11 @@
-import { bridge, checkInteger, type ControlDeclaration, type ControlKind } from './bridge'
+import {
+  bridge,
+  checkInteger,
+  checkNumber,
+  type ControlDeclaration,
+  type ControlKind,
+} from './bridge'
+import { type Encoder, type Fader, NumberControl } from './control'
 
 export interface SurfaceOptions {
   /** How many columns and rows it has, up to 64 each. Defaults to 12 × 8. */
@@ -20,6 +27,10 @@ export interface Surface {
   readonly name: string
   /** Adds a text. */
   label(text: string, options: Placement): void
+  /** Adds a slider. */
+  fader(label: string, options: FaderOptions): Fader
+  /** Adds a knob. */
+  encoder(label: string, options: EncoderOptions): Encoder
 }
 
 const DEFAULT_GRID = [12, 8] as const
@@ -51,10 +62,38 @@ export function surface(name: string, options: SurfaceOptions = {}): Surface {
 }
 
 /** What all controls have in common. */
-export interface CommonOptions extends Placement {
+export interface ControlOptions extends Placement {
+  /**
+   * Tells the control apart from others on the surface, so that it keeps its value when the code
+   * changes. Defaults to the label.
+   */
   id?: string
+  /** A key that operates the control, such as `'q'`. */
   key?: string
+  /** Whether the control keeps its value when the code changes or Iridian restarts. Defaults to `true`. */
   persist?: boolean
+}
+
+export interface FaderOptions extends ControlOptions {
+  /** The lowest and the highest value. Defaults to 0 and 1. */
+  range?: readonly [number, number]
+  /** Its value at first. Defaults to the lowest one. */
+  default?: number
+  /** Shown after the value, such as `'BPM'`. */
+  unit?: string
+  /** It only moves to multiples of this. */
+  step?: number
+}
+
+export interface EncoderOptions extends ControlOptions {
+  /** The lowest and the highest value. Defaults to 0 and 1. `null` if it can be turned forever. */
+  range?: readonly [number, number] | null
+  /** Its value at first. Defaults to the lowest one, or 0. */
+  default?: number
+  /** Shown after the value, such as `'°'`. */
+  unit?: string
+  /** How much the value changes at a time. Defaults to a hundredth of the range, or 1. */
+  step?: number
 }
 
 class SurfaceWithControls implements Surface {
@@ -67,7 +106,7 @@ class SurfaceWithControls implements Surface {
   }
 
   /** Returns a number that stands for the control. */
-  #declare(label: string, options: CommonOptions, kind: ControlKind): number {
+  #declare(label: string, options: ControlOptions, kind: ControlKind): number {
     if (typeof label !== 'string' || label === '') {
       throw new TypeError(
         `A control on surface '${this.name}' needs a label, not ${bridge().inspect(label)}`,
@@ -102,6 +141,58 @@ class SurfaceWithControls implements Surface {
 
   label(text: string, options: Placement): void {
     this.#declare(text, options, { type: 'label' })
+  }
+
+  fader(label: string, options: FaderOptions): Fader {
+    const what = `'${label}' on surface '${this.name}'`
+    const { unit = null, step } = options ?? {}
+    const range = checkRange(options?.range ?? [0, 1], what)
+    const value = options?.default ?? range[0]
+    checkDefault(value, range, what)
+    checkStep(step, what)
+    const kind = { type: 'fader', range, default: value, unit, step: step ?? null } as const
+    const number = this.#declare(label, options, kind)
+    return new NumberControl(number, label, what, range, kind.step) as NumberControl & Fader
+  }
+
+  encoder(label: string, options: EncoderOptions): Encoder {
+    const what = `'${label}' on surface '${this.name}'`
+    const { unit = null } = options ?? {}
+    const range = options?.range === null ? null : checkRange(options?.range ?? [0, 1], what)
+    const value = options?.default ?? range?.[0] ?? 0
+    checkDefault(value, range ?? [-Number.MAX_VALUE, Number.MAX_VALUE], what)
+    checkStep(options?.step, what)
+    const step = options?.step ?? (range ? (range[1] - range[0]) / 100 : 1)
+    const kind = { type: 'encoder', range, default: value, unit, step } as const
+    const number = this.#declare(label, options, kind)
+    return new NumberControl(number, label, what, range, step)
+  }
+}
+
+function checkRange(range: unknown, what: string): [number, number] {
+  const [min, max] = pair(range, `The range of ${what}`)
+  checkNumber(min, `The lowest value of ${what}`)
+  checkNumber(max, `The highest value of ${what}`)
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+    throw new RangeError(
+      `The range of ${what} must go from a lower to a higher number, not from ${min} to ${max}`,
+    )
+  }
+  return [min, max]
+}
+
+function checkDefault(value: number, [min, max]: readonly [number, number], what: string): void {
+  checkNumber(value, `The default of ${what}`)
+  if (value < min || value > max) {
+    throw new RangeError(`The default of ${what} must be from ${min} to ${max}, not ${value}`)
+  }
+}
+
+function checkStep(step: number | undefined, what: string): void {
+  if (step === undefined) return
+  checkNumber(step, `The step of ${what}`)
+  if (!(step > 0) || step === Infinity) {
+    throw new RangeError(`The step of ${what} must be more than 0, not ${step}`)
   }
 }
 

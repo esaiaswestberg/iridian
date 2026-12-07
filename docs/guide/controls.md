@@ -42,6 +42,12 @@ main.label('Washes', { at: [0, 4] })
 | `colorPicker` | `Color` | |
 | `select` | one of `options` | |
 
+Faders and encoders take a `range`, a `default` (the lowest value if there is none), a `unit` to show, and a `step` that the UI and bindings round to. A fader that is wider than it is tall is horizontal. In the UI:
+
+- Drag, scroll or use the arrow keys to move a control. Several can be moved at once on a touch screen.
+- Hold shift while dragging for small changes.
+- Double-click for the default.
+
 ## Reactive values
 
 Every control is a **signal**: a value that changes over time. Use signals where you would use a value, or read `.value` inside a function:

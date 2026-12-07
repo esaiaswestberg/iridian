@@ -4,6 +4,7 @@ import { DmxMonitor } from './DmxMonitor'
 import { FixturesPanel } from './FixturesPanel'
 import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
+import { SurfacesPanel } from './SurfacesPanel'
 
 const titles = {
   surfaces: 'Surfaces',
@@ -24,6 +25,7 @@ export type PanelId = keyof typeof titles
 export const panels = Object.entries(titles) as [PanelId, string][]
 
 const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
+  surfaces: SurfacesPanel,
   'dmx-monitor': DmxMonitor,
   fixtures: FixturesPanel,
   outputs: OutputsPanel,

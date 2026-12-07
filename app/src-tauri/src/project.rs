@@ -2,7 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::Ordering::Relaxed,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
 use iridian_project::Manifest;
@@ -15,6 +15,8 @@ use crate::{activity::Activity, menu, state::State};
 
 /// A project while it is open.
 pub struct Open {
+    /// Not the same for any other, and never 0.
+    pub id: u64,
     pub session: Session,
     _activity: Activity,
 }
@@ -77,7 +79,9 @@ fn replace(state: &State, project: &Path) -> Result<(), OpenError> {
         let message = format!("Could not save the recent projects: {error}");
         state.log.write(LogLevel::Warn, message);
     }
+    static LAST_ID: AtomicU64 = AtomicU64::new(0);
     *open = Some(Open {
+        id: LAST_ID.fetch_add(1, Relaxed) + 1,
         session,
         _activity: Activity::begin(),
     });

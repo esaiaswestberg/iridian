@@ -13,6 +13,7 @@ mod project;
 mod recent;
 mod state;
 mod status;
+mod surfaces;
 
 use std::path::PathBuf;
 
@@ -39,6 +40,8 @@ pub fn run() {
             project::choose_project,
             project::open_project,
             state::connect,
+            surfaces::operate_controls,
+            surfaces::watch_surfaces,
         ])
         .on_menu_event(menu::on_event)
         .setup(|app| {
@@ -48,6 +51,7 @@ pub fn run() {
             menu::update(app);
             state::start_updates(app.clone());
             dmx::start(app.clone());
+            surfaces::start(app.clone());
             if let Some(path) = std::env::args_os().nth(1) {
                 project::open(app, PathBuf::from(path));
             }
