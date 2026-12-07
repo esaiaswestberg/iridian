@@ -9,8 +9,8 @@ use std::{io, net::SocketAddrV4, sync::Arc};
 
 use iridian_core::{Frame, UniverseId};
 
-pub use discovery::{ArtNet, Node};
-pub use packet::PORT;
+pub use discovery::{ArtNet, Node, TimecodeListener};
+pub use packet::{ArtTimecode, PORT};
 
 use crate::{OutputDriver, OutputError};
 

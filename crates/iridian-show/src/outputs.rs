@@ -1,7 +1,7 @@
 //! The outputs that a manifest asks for.
 
 use std::{
-    mem,
+    io, mem,
     net::{IpAddr, Ipv4Addr, SocketAddrV4},
     path::Path,
     sync::Arc,
@@ -184,13 +184,7 @@ impl OutputManager {
                         .ok_or(format!("{interface} cannot broadcast"))?,
                     (None, None) => Ipv4Addr::BROADCAST,
                 };
-                let network = match &self.artnet {
-                    Some(network) => network.clone(),
-                    None => {
-                        let network = ArtNet::open(artnet::PORT).map_err(|e| e.to_string())?;
-                        self.artnet.insert(network).clone()
-                    }
-                };
+                let network = self.artnet().map_err(|e| e.to_string())?;
                 let config = ArtNetConfig {
                     target: SocketAddrV4::new(target, c.port.unwrap_or(artnet::PORT)),
                     universes,
@@ -294,6 +288,14 @@ impl OutputManager {
                 config: running.config.clone(),
             });
         outputs.collect()
+    }
+
+    /// The app's connection to Art-Net.
+    pub fn artnet(&mut self) -> io::Result<Arc<ArtNet>> {
+        match &self.artnet {
+            Some(network) => Ok(network.clone()),
+            None => Ok(self.artnet.insert(ArtNet::open(artnet::PORT)?).clone()),
+        }
     }
 
     /// The Art-Net nodes that have been found.

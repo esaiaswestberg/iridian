@@ -4,11 +4,14 @@
 mod common;
 
 use std::{
-    sync::mpsc::{self, Receiver},
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        mpsc::{self, Receiver},
+    },
     time::{Duration, Instant},
 };
 
-use common::{Rig, STEPS};
+use common::{CI_TRIES, Rig, STEPS};
 use coremidi::{Client, PacketBuffer, VirtualDestination, VirtualSource};
 use iridian_core::control::ControlValue;
 use iridian_io_input::midi::Parser;
@@ -334,11 +337,11 @@ a.dimmer.set(() => sdk.tempo.bpm / 255)";
 }
 
 /// Sends MTC at 25 frames per second, as if it had been 0 at `origin`, until some time.
-fn send_mtc(source: &VirtualSource, origin: Instant, until: Instant) {
+fn send_mtc(source: &VirtualSource, origin: Instant, until: Instant, stop: &AtomicBool) {
     let mut quarter = (origin.elapsed().as_millis() / 10).next_multiple_of(8) as u64;
     loop {
         let at = origin + Duration::from_millis(quarter * 10);
-        if at > until {
+        if at > until || stop.load(SeqCst) {
             return;
         }
         std::thread::sleep(at.saturating_duration_since(Instant::now()));
@@ -379,11 +382,13 @@ b.dimmer.set(() => sdk.transport.playing.value ? 1 : 0)"
     // After five minutes.
     let origin = Instant::now() - Duration::from_secs(300);
     let position = |at: Instant| at.duration_since(origin).as_secs_f64();
-    let until = Instant::now() + Duration::from_secs(6);
+    let until = Instant::now() + Duration::from_secs(6) * CI_TRIES;
+    let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        scope.spawn(|| send_mtc(&pad, origin, until));
+        scope.spawn(|| send_mtc(&pad, origin, until, &stop));
         rig.wait("to play", |values| values[1] == 255);
         rig.check_steps(Duration::from_secs(5), 0.04, position);
+        stop.store(true, SeqCst);
     });
     // It freewheels for a second, and then holds.
     let stopped = Instant::now();

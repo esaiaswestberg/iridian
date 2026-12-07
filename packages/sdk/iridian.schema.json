@@ -540,9 +540,37 @@
           "type": ["string", "null"],
           "description": "The MIDI device that MTC is from: a name from `midi`, or that of the device itself. Any, if left\nout.",
           "default": null
+        },
+        "artnet": {
+          "$ref": "#/$defs/ArtNetTimecodeConfig"
         }
       },
       "description": "Where timecode comes from."
+    },
+    "ArtNetTimecodeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": ["string", "null"],
+          "description": "The IP address that it has to be from. Any, if left out.",
+          "default": null
+        },
+        "port": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The UDP port, if it is not the standard 6454.",
+          "default": null
+        },
+        "host": {
+          "type": ["string", "null"],
+          "description": "The address of the network to listen on, such as `127.0.0.1` for this computer only. Only for\nother ports than 6454.",
+          "default": null
+        }
+      },
+      "description": "How Art-Net timecode is received."
     }
   }
 }

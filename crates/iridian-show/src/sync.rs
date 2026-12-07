@@ -2,6 +2,7 @@
 
 use std::{
     io,
+    net::{Ipv4Addr, SocketAddrV4},
     sync::{
         Arc, Mutex,
         mpsc::{self, RecvTimeoutError, Sender},
@@ -16,10 +17,11 @@ use iridian_core::{
     transport::{ClockSample, ClockSource, TempoSample, TempoSource, TransportConfig},
 };
 use iridian_engine::EngineCommands;
+use iridian_io_dmx::artnet::{self, ArtNet, ArtTimecode, TimecodeListener};
 use iridian_io_input::midi::{
     ClockTempo, Listener, Matcher, MidiClock, MidiTimecode, TimecodeFound, TimecodeParts,
 };
-use iridian_project::InputsConfig;
+use iridian_project::{ArtNetTimecodeConfig, InputsConfig};
 use iridian_script::LogLevel;
 
 use crate::{Log, inputs};
@@ -49,6 +51,7 @@ impl Sync {
     pub fn start(
         commands: EngineCommands,
         log: Arc<Log>,
+        network: impl Fn() -> io::Result<Arc<ArtNet>> + Send + 'static,
         situation: impl Fn() -> Option<Situation> + Send + 'static,
     ) -> io::Result<Self> {
         let (stop, stopped) = mpsc::channel();
@@ -57,6 +60,8 @@ impl Sync {
             log,
             midi_clock: Slot::default(),
             mtc: Slot::default(),
+            artnet: Slot::default(),
+            network: Box::new(network),
         };
         let thread = std::thread::Builder::new()
             .name("sync".into())
@@ -117,6 +122,9 @@ struct Sources {
     log: Arc<Log>,
     midi_clock: Slot<Matcher, Listener>,
     mtc: Slot<Matcher, Listener>,
+    artnet: Slot<ArtNetTimecodeConfig, TimecodeListener>,
+    /// Gets the app's connection to Art-Net.
+    network: Box<dyn Fn() -> io::Result<Arc<ArtNet>> + Send>,
 }
 
 impl Sources {
@@ -141,17 +149,34 @@ impl Sources {
         let mtc = (moment.transport.source == ClockSource::Mtc).then_some(device);
         self.mtc
             .update(mtc, |device| follow_mtc(device, commands, log));
+        let artnet = moment.transport.source == ClockSource::ArtnetTc;
+        let artnet = artnet.then(|| inputs.timecode.artnet.clone());
+        let network = &self.network;
+        self.artnet.update(artnet, |config| {
+            let listener = follow_artnet(config, commands, network);
+            listener
+                .map_err(|error| {
+                    let message = format!("Art-Net timecode cannot be received: {error}");
+                    log.write(LogLevel::Error, message);
+                })
+                .ok()
+        });
     }
 }
 
-/// Of several devices, the one that is listened to.
-#[derive(Default)]
-struct Chosen(Option<(u32, Instant)>);
+/// Of several sources, the one that is listened to.
+struct Chosen<T>(Option<(T, Instant)>);
 
-impl Chosen {
+impl<T> Default for Chosen<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Copy + PartialEq> Chosen<T> {
     /// Whether to listen to a device that has just sent something. Also returns whether it is another
     /// one than before.
-    fn choose(&mut self, device: u32, at: Instant) -> Option<bool> {
+    fn choose(&mut self, device: T, at: Instant) -> Option<bool> {
         match self.0 {
             Some((other, last))
                 if other != device && at.saturating_duration_since(last) < SILENCE =>
@@ -227,12 +252,7 @@ fn mtc_sample(found: TimecodeFound) -> Option<ClockSample> {
         quarters,
         running,
     } = found;
-    let rate = match time.rate {
-        0 => TimecodeRate::F24,
-        1 => TimecodeRate::F25,
-        2 => TimecodeRate::F2997Drop,
-        _ => TimecodeRate::F30,
-    };
+    let rate = rate(time.rate);
     let TimecodeParts {
         hours,
         minutes,
@@ -249,6 +269,95 @@ fn mtc_sample(found: TimecodeFound) -> Option<ClockSample> {
         interval: frame / 4.0,
         frame,
     })
+}
+
+/// How fast timecode is, in the order that MIDI and Art-Net have.
+fn rate(number: u8) -> TimecodeRate {
+    match number {
+        0 => TimecodeRate::F24,
+        1 => TimecodeRate::F25,
+        2 => TimecodeRate::F2997Drop,
+        _ => TimecodeRate::F30,
+    }
+}
+
+fn follow_artnet(
+    config: &ArtNetTimecodeConfig,
+    commands: &EngineCommands,
+    network: impl Fn() -> io::Result<Arc<ArtNet>>,
+) -> io::Result<TimecodeListener> {
+    let network = match config.port.unwrap_or(artnet::PORT) {
+        artnet::PORT => network()?,
+        port => {
+            let host = config.host.unwrap_or(Ipv4Addr::UNSPECIFIED);
+            ArtNet::open_at(SocketAddrV4::new(host, port))?
+        }
+    };
+    let commands = commands.clone();
+    let from = config.from;
+    let mut chosen = Chosen::default();
+    let mut repeats = Repeats::default();
+    Ok(network.listen(move |sender, at, timecode| {
+        if from.is_some_and(|from| from != sender) {
+            return;
+        }
+        let Some(new) = chosen.choose((sender, timecode.stream), at) else {
+            return;
+        };
+        if new {
+            repeats = Repeats::default();
+        }
+        if let Some(sample) = repeats.receive(at, timecode) {
+            commands.clock(at, sample);
+        }
+    }))
+}
+
+/// Timecode that is sent again and again has stopped, but the same one can also be sent a few times while
+/// it runs.
+#[derive(Default)]
+struct Repeats {
+    /// The last one, when it first came, and whether it has stopped there.
+    last: Option<(ArtTimecode, Instant, bool)>,
+}
+
+/// How long timecode has to stay the same to have stopped, in frames.
+const STOPPED: f64 = 4.0;
+
+impl Repeats {
+    /// What it says. Nothing if that is not new, or makes no sense.
+    fn receive(&mut self, at: Instant, timecode: ArtTimecode) -> Option<ClockSample> {
+        let rate = rate(timecode.rate);
+        let frame = 1.0 / rate.fps();
+        let ArtTimecode {
+            hours,
+            minutes,
+            seconds,
+            frames,
+            ..
+        } = timecode;
+        let position = Timecode::new(rate, hours, minutes, seconds, frames)?.position();
+        let running = match &mut self.last {
+            Some((last, since, stopped)) if *last == timecode => {
+                let same_for = at.saturating_duration_since(*since).as_secs_f64();
+                if same_for < STOPPED * frame || std::mem::replace(stopped, true) {
+                    return None;
+                }
+                false
+            }
+            _ => {
+                self.last = Some((timecode, at, false));
+                true
+            }
+        };
+        Some(ClockSample {
+            source: ClockSource::ArtnetTc,
+            position,
+            running,
+            interval: frame,
+            frame,
+        })
+    }
 }
 
 fn listen(
