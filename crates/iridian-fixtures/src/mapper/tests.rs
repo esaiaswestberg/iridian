@@ -221,7 +221,16 @@ fn emitters_can_be_set_explicitly() {
 #[test]
 fn white_can_be_added_or_left_out() {
     let all = channels(&["color.red", "color.green", "color.blue", "color.white"]);
-    let with = |white| Fixture::with_options(json!({}), all.clone(), MapperOptions { white });
+    let with = |white| {
+        Fixture::with_options(
+            json!({}),
+            all.clone(),
+            MapperOptions {
+                white,
+                ..Default::default()
+            },
+        )
+    };
     let mut add = with(WhiteStrategy::Add);
     assert_mix(&mut add, PINK, &[100, 40, 40, 40]);
     let mut off = with(WhiteStrategy::Off);
@@ -229,6 +238,7 @@ fn white_can_be_added_or_left_out() {
     // It makes no sense without other colours.
     let options = MapperOptions {
         white: WhiteStrategy::Off,
+        ..Default::default()
     };
     let mut white = Fixture::with_options(json!({}), channels(&["color.white"]), options);
     assert_mix(&mut white, GREY, &[50]);
@@ -433,4 +443,64 @@ fn warm_light_does_not_need_the_wheel() {
     let warm = fixture.color(Color::kelvin(3200.0).rgb).slots();
     assert!(matches!(warm[..], [4, 250..=255]), "{warm:?}");
     assert_eq!(fixture.color(RED).slots(), [14, 0]);
+}
+
+fn head(physical: Value, options: MapperOptions) -> Fixture {
+    let channels = json!([
+        { "name": "Pan", "attribute": "pan", "fine": "Pan fine" },
+        { "name": "Pan fine" },
+        { "name": "Tilt", "attribute": "tilt" },
+    ]);
+    Fixture::with_options(json!({ "physical": physical }), channels, options)
+}
+
+#[test]
+fn heads_turn_by_degrees_from_the_middle() {
+    let mut fixture = head(
+        json!({ "panRange": 540, "tiltRange": 180 }),
+        MapperOptions::default(),
+    );
+    assert_eq!(fixture.slots(), [128, 0, 128]);
+    let mut at = |pan, tilt| {
+        fixture.set(Attribute::Pan, AttributeValue::Angle(pan));
+        fixture
+            .set(Attribute::Tilt, AttributeValue::Angle(tilt))
+            .slots()
+    };
+    assert_eq!(at(0.0, 0.0), [128, 0, 128]);
+    assert_eq!(at(-270.0, -90.0), [0, 0, 0]);
+    assert_eq!(at(270.0, 90.0), [255, 255, 255]);
+    // 45/540 of 65535, from the middle.
+    assert_eq!(
+        at(45.0, 45.0)[..],
+        [&38229u16.to_be_bytes()[..], &[191]].concat()
+    );
+    assert_eq!(at(9999.0, -9999.0), [255, 255, 0]);
+}
+
+#[test]
+fn heads_can_be_inverted() {
+    let options = MapperOptions {
+        invert_pan: true,
+        ..Default::default()
+    };
+    // The usual range.
+    let mut fixture = head(json!({}), options);
+    fixture.set(Attribute::Pan, AttributeValue::Angle(270.0));
+    fixture.set(Attribute::Tilt, AttributeValue::Angle(135.0));
+    assert_eq!(fixture.slots(), [0, 0, 255]);
+    let options = MapperOptions {
+        invert_tilt: true,
+        ..Default::default()
+    };
+    let mut fixture = head(json!({}), options);
+    fixture.set(Attribute::Pan, AttributeValue::Angle(270.0));
+    fixture.set(Attribute::Tilt, AttributeValue::Angle(135.0));
+    assert_eq!(fixture.slots(), [255, 255, 0]);
+}
+
+#[test]
+fn heads_can_rest_elsewhere() {
+    let fixture = Fixture::new(json!([{ "name": "Pan", "attribute": "pan", "default": 10 }]));
+    assert_eq!(fixture.slots(), [10]);
 }

@@ -132,6 +132,29 @@ function number(min: number, max: number, initial = 0): Codec<number, number> {
   }
 }
 
+// As in crates/iridian-fixtures/src/mapper/mod.rs.
+const PAN_RANGE = 540
+const TILT_RANGE = 270
+
+/** Degrees, up to half the range from the middle. */
+function angle(range: number): Codec<number, number> {
+  const codec = number(-range / 2, range / 2)
+  let warned = false
+  return {
+    ...codec,
+    write(target, value, what) {
+      codec.write(target, value, what)
+      if (Math.abs(value) > range / 2 && !warned) {
+        // It may happen in every frame.
+        warned = true
+        console.warn(
+          `${what} is ${value.toFixed(1)}°, but it only goes from ${-range / 2}° to ${range / 2}°`,
+        )
+      }
+    },
+  }
+}
+
 const colorCodec: Codec<ColorInput, Color> = {
   write(target, value) {
     const { red, green, blue, emitters } = color(value)
@@ -229,8 +252,9 @@ function codecFor(
     case 'control':
       return action(rangeNames(channels, 'control'))
     case 'pan':
+      return angle(physical?.panRange ?? PAN_RANGE)
     case 'tilt':
-      return number(-Infinity, Infinity)
+      return angle(physical?.tiltRange ?? TILT_RANGE)
     case 'zoom': {
       const angle = physical?.beamAngle
       return number(0, 360, typeof angle === 'object' ? angle[0] : angle)

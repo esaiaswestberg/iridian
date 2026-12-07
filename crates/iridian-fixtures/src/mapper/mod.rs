@@ -22,6 +22,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", default)]
 pub struct MapperOptions {
     pub white: WhiteStrategy,
+    pub invert_pan: bool,
+    pub invert_tilt: bool,
 }
 
 /// How a fixture's attributes set its channels. This is worked out once, when the code loads.
@@ -38,9 +40,24 @@ pub struct Mapper {
     wheels: Vec<Wheel>,
     temperatures: Vec<Temperature>,
     shutters: Vec<Ranged>,
+    angles: Vec<Angle>,
     /// What dims the fixture.
     dimming: Dimming,
 }
+
+/// A channel that turns the fixture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Angle {
+    attribute: Attribute,
+    output: Output,
+    /// From one end to the other, in degrees. Negative if it is inverted.
+    range: f32,
+    has_default: bool,
+}
+
+/// How far fixtures usually turn, in degrees.
+const PAN_RANGE: f64 = 540.0;
+const TILT_RANGE: f64 = 270.0;
 
 /// The colour temperature of white light without a filter, in kelvin.
 const NEUTRAL: f32 = 6500.0;
@@ -97,6 +114,24 @@ impl Mapper {
                         .temperatures
                         .push(Temperature::new(output, channel, CTB));
                 }
+                Some(path @ (AttributePath::Pan | AttributePath::Tilt)) => {
+                    let physical = &definition.physical;
+                    let (range, invert) = match path {
+                        AttributePath::Pan => {
+                            (physical.pan_range.unwrap_or(PAN_RANGE), options.invert_pan)
+                        }
+                        _ => (
+                            physical.tilt_range.unwrap_or(TILT_RANGE),
+                            options.invert_tilt,
+                        ),
+                    };
+                    mapper.angles.push(Angle {
+                        attribute: path.attribute(),
+                        output,
+                        range: if invert { -range } else { range } as f32,
+                        has_default: channel.default.is_some(),
+                    });
+                }
                 Some(AttributePath::Strobe) => {
                     mapper.shutters.push(Ranged::new(output, channel));
                 }
@@ -135,6 +170,14 @@ impl Mapper {
         }
         self.map_color(values, dimmer, slots);
         self.map_shutter(values, dimmer, slots);
+        for angle in &self.angles {
+            let value = match values.get(angle.attribute) {
+                Some(AttributeValue::Angle(degrees)) => degrees,
+                _ if angle.has_default => continue,
+                _ => 0.0,
+            };
+            angle.output.set(slots, 0.5 + value / angle.range);
+        }
     }
 
     fn map_color(&self, values: &AttributeValues, dimmer: Option<f32>, slots: &mut [u8]) {
