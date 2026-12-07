@@ -22,6 +22,7 @@ const Spot = defineFixture({
 
 // Only the attributes that are asked for.
 select({ has: 'dimmer' }).dimmer.set(1)
+select({ id: ['a', 'b'], has: 'dimmer' }).dimmer.set(1)
 select({ tag: 'upstage', has: ['pan', 'tilt'] }).tilt.set(() => 1)
 select({ tag: ['a', 'b'], region: { x: [-5, 0] } }).fixtures[0]?.id satisfies string | undefined
 // @ts-expect-error: they may not have any

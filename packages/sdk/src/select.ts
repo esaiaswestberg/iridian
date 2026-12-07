@@ -7,6 +7,8 @@ import { rig } from './rig'
 
 /** What fixtures must be like to be selected. All of it has to be true. */
 export interface Query<A extends AttributeName = AttributeName> {
+  /** The id of a fixture, or several. */
+  id?: string | readonly string[]
   /** A tag that they have, or several. */
   tag?: string | readonly string[]
   /** What type of fixture they are. */
@@ -44,8 +46,9 @@ export function select<A extends AttributeName = never>(
   query: Query<A>,
 ): Group<AnyFixture & Pick<Attributes, A>>
 export function select(query: Query): unknown {
-  const { tag, type, has, region, cells = false, ...rest } = query
+  const { id, tag, type, has, region, cells = false, ...rest } = query
   for (const key in rest) throw new Error(`Fixtures cannot be selected by '${key}'`)
+  const ids = list(id, 'id')
   const tags = list(tag, 'tag')
   const attributes = list(has, 'attribute') as readonly AttributeName[]
   for (const name of attributes) {
@@ -61,6 +64,7 @@ export function select(query: Query): unknown {
     }
   }
   const matches = (fixture: AnyFixture) =>
+    (id === undefined || ids.includes(fixture.id)) &&
     tags.every((tag) => fixture.tags.includes(tag)) &&
     (type === undefined || fixture.definition === type) &&
     attributes.every((name) => fixture.has(name)) &&

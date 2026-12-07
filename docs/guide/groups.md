@@ -39,6 +39,7 @@ import { select } from '@iridian/sdk'
 
 select({ tag: 'upstage' })
 select({ tag: 'upstage', has: 'dimmer' }).dimmer.set(0.5)
+select({ id: ['wash1', 'wash2'], has: 'dimmer' })
 select({ type: MovingWash })
 select({ has: ['pan', 'tilt'] })               // anything that moves
 select({ has: 'color', cells: true })          // the cells of LED bars, rather than the bars

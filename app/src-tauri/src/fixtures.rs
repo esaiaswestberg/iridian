@@ -1,10 +1,10 @@
 //! Shows the UI the fixtures and groups, and what the fixtures are doing.
 
-use iridian_core::{Fixture, Location, ShowGraph};
+use iridian_core::{Fixture, Location, ShowGraph, show::part_name};
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues, Color, Strobe};
 use serde::Serialize;
 
-use crate::state::State;
+use crate::{programmer::AttributeView, state::State};
 
 /// What does not change until the code does.
 #[derive(Clone, Default, Serialize)]
@@ -26,7 +26,16 @@ struct FixtureView {
     end: u16,
     position: [f64; 3],
     tags: Vec<String>,
+    /// Itself, followed by its cells.
+    parts: Vec<PartView>,
     location: Option<Location>,
+}
+
+#[derive(Clone, Serialize)]
+struct PartView {
+    /// As written by people, such as `bar.cells[0]`.
+    name: String,
+    attributes: Vec<AttributeView>,
 }
 
 #[derive(Clone, Serialize)]
@@ -57,6 +66,7 @@ impl From<&ShowGraph> for RigView {
             end: fixture.end(),
             position: fixture.position,
             tags: fixture.tags.clone(),
+            parts: part_views(fixture),
             location: fixture.declared_at.clone(),
         });
         let groups = show.groups.iter().map(|group| GroupView {
@@ -69,6 +79,27 @@ impl From<&ShowGraph> for RigView {
             groups: groups.collect(),
         }
     }
+}
+
+fn part_views(fixture: &Fixture) -> Vec<PartView> {
+    let parts = fixture.parts.iter().map(|part| {
+        let attributes = Attribute::ALL.into_iter().filter(|attribute| {
+            // A fixture has those of its cells as well.
+            let mut parts = match part.cell {
+                Some(_) => std::slice::from_ref(part),
+                None => &fixture.parts,
+            }
+            .iter();
+            parts.any(|part| part.initial.get(*attribute).is_some())
+        });
+        PartView {
+            name: part_name(&fixture.id, part.cell),
+            attributes: attributes
+                .map(|attribute| AttributeView::new(fixture, attribute))
+                .collect(),
+        }
+    });
+    parts.collect()
 }
 
 fn member(show: &ShowGraph, id: &str) -> MemberView {
@@ -160,19 +191,23 @@ fn text(fixture: &Fixture, attribute: Attribute, value: AttributeValue) -> Optio
 }
 
 fn css(color: &Color) -> String {
-    let [r, g, b] = color.rgb.map(|light| {
-        let light = light.clamp(0.0, 1.0);
-        let value = match light <= 0.003_130_8 {
-            true => light * 12.92,
-            false => 1.055 * light.powf(1.0 / 2.4) - 0.055,
-        };
-        (value * 255.0).round() as u8
-    });
+    let [r, g, b] = color
+        .rgb
+        .map(|light| (to_screen(light) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// The sRGB value for an amount of light.
+pub fn to_screen(light: f32) -> f32 {
+    let light = light.clamp(0.0, 1.0);
+    match light <= 0.003_130_8 {
+        true => light * 12.92,
+        false => 1.055 * light.powf(1.0 / 2.4) - 0.055,
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::{fs, sync::Arc, time::Duration};
 
     use iridian_show::{Log, Session};
@@ -180,7 +215,7 @@ mod tests {
     use super::*;
 
     /// Opens a project that sends nothing.
-    fn open(code: &str) -> (tempfile::TempDir, Session) {
+    pub fn open(code: &str) -> (tempfile::TempDir, Session) {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("iridian.json"), r#"{ "name": "Test" }"#).unwrap();
