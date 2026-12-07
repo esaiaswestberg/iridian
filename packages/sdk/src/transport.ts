@@ -61,9 +61,7 @@ export interface Transport {
    * at(transport.markers.chorus, () => song.go())
    * ```
    */
-  // With `Marker`, every use would have to check for `undefined` in strict projects.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  readonly markers: Readonly<Record<string, any>>
+  readonly markers: Readonly<Record<string, Marker>>
   /** In seconds. */
   readonly position: Signal<number>
   /** Such as `'00:01:30:00'`. */

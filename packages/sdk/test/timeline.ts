@@ -11,12 +11,14 @@ between(1, () => {})
 
 transport.marker('chorus', '00:00:58:00') satisfies Marker
 transport.marker('verse', { bar: 9 })
-at(transport.markers.chorus, () => {})
+// Projects do not have `noUncheckedIndexedAccess`.
+const chorus = transport.markers.chorus as Marker
+at(chorus, () => {})
 at({ bar: 17 }, () => {})
 at({ bar: 17, beat: 3 }, () => {})
 // @ts-expect-error: of which bar?
 at({ beat: 3 }, () => {})
-transport.seek(transport.markers.chorus)
+transport.seek(chorus)
 transport.tempoMap([
   { at: 0, bpm: 128 },
   { at: '00:02:10:00', bpm: 140 },
