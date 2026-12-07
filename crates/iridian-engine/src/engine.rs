@@ -10,8 +10,9 @@ use std::{
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{Frame, ShowGraph};
+use iridian_fixtures::AttributeValues;
 
-use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick};
+use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick, render::overlay_attributes};
 
 /// A show that the engine runs, or did.
 #[derive(Default)]
@@ -33,6 +34,13 @@ impl RunningShow {
     /// The values that replace the show's own.
     pub fn overlay(&self) -> Arc<Overlay> {
         self.overlay.load_full().unwrap_or_default()
+    }
+
+    /// The values of each part of each fixture, as they are now.
+    pub fn attributes(&self) -> Vec<AttributeValues> {
+        let mut attributes = self.graph.base.attributes.clone();
+        overlay_attributes(&mut attributes, &self.overlay());
+        attributes
     }
 }
 

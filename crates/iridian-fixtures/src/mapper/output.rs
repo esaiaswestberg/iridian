@@ -1,6 +1,6 @@
 //! Channels, as something to set to a value.
 
-use crate::{ChannelRange, ChannelSpec, RangeValue};
+use crate::{ChannelRange, ChannelSpec, RangeValue, definition::range_names};
 
 /// A channel, or two that make up a 16-bit one. They are indices into the fixture's channels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,15 +61,7 @@ impl Ranged {
 
     /// The names of its ranges, without repeats. Values refer to them by their position.
     pub fn names(&self) -> Vec<&str> {
-        let mut names = Vec::new();
-        for range in &self.ranges {
-            if let Some(RangeValue::Name(name)) = &range.value
-                && !names.contains(&name.as_str())
-            {
-                names.push(name.as_str());
-            }
-        }
-        names
+        range_names(&self.ranges)
     }
 
     fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a ChannelRange> {

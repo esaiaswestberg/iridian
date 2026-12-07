@@ -4,6 +4,7 @@ mod activity;
 mod dmx;
 mod editor;
 mod files;
+mod fixtures;
 mod layout;
 mod menu;
 mod outputs;
@@ -28,6 +29,7 @@ pub fn run() {
             dmx::unwatch_universe,
             dmx::watch_universe,
             editor::open_location,
+            fixtures::fixture_values,
             layout::load_layout,
             layout::save_layout,
             outputs::edit_output,

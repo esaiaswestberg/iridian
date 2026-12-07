@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 iridian-core = { version = "0.0.0", path = "../../crates/iridian-core" }
+iridian-fixtures = { version = "0.0.0", path = "../../crates/iridian-fixtures" }
 iridian-project = { version = "0.0.0", path = "../../crates/iridian-project" }
 iridian-script = { version = "0.0.0", path = "../../crates/iridian-script" }
 iridian-show = { version = "0.0.0", path = "../../crates/iridian-show" }

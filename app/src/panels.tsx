@@ -1,6 +1,7 @@
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 import type { ComponentType } from 'react'
 import { DmxMonitor } from './DmxMonitor'
+import { FixturesPanel } from './FixturesPanel'
 import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
 
@@ -11,6 +12,7 @@ const titles = {
   timeline: 'Timeline',
   programmer: 'Programmer',
   playback: 'Playback',
+  fixtures: 'Fixtures',
   'dmx-monitor': 'DMX monitor',
   outputs: 'Outputs & devices',
   log: 'Log',
@@ -23,6 +25,7 @@ export const panels = Object.entries(titles) as [PanelId, string][]
 
 const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   'dmx-monitor': DmxMonitor,
+  fixtures: FixturesPanel,
   outputs: OutputsPanel,
   log: LogPanel,
 }
@@ -62,6 +65,7 @@ export function applyDefaultLayout(api: DockviewApi) {
   add(api, 'editor', { referencePanel: 'surfaces', direction: 'within' })
   add(api, 'stage', { referencePanel: 'surfaces', direction: 'right' })
   add(api, 'timeline', { referencePanel: 'surfaces', direction: 'below' })
+  add(api, 'fixtures', { referencePanel: 'timeline', direction: 'within' })
   add(api, 'dmx-monitor', { referencePanel: 'timeline', direction: 'within' })
   add(api, 'log', { referencePanel: 'timeline', direction: 'within' })
   add(api, 'programmer', { referencePanel: 'stage', direction: 'below' })

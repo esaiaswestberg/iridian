@@ -15,6 +15,7 @@ arc-swap = "1"
 if-addrs = "0.15.0"
 iridian-core = { path = "../iridian-core" }
 iridian-engine = { path = "../iridian-engine" }
+iridian-fixtures = { path = "../iridian-fixtures" }
 iridian-io-dmx = { version = "0.0.0", path = "../iridian-io-dmx" }
 iridian-project = { path = "../iridian-project" }
 iridian-script = { path = "../iridian-script" }

@@ -411,3 +411,120 @@ input::placeholder {
   align-items: center;
   padding: 4px 0;
 }
+
+.fixtures {
+  display: flex;
+  height: 100%;
+}
+
+.groups {
+  flex: none;
+  width: 180px;
+  padding: 6px;
+  overflow: auto;
+  border-right: 1px solid #2a3142;
+}
+
+.groups summary {
+  display: flex;
+  align-items: center;
+}
+
+.groups summary::before {
+  content: '▸';
+  width: 12px;
+  color: #7d869a;
+}
+
+.groups details[open] summary::before {
+  content: '▾';
+}
+
+.groups button[aria-pressed] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.groups > button {
+  width: 100%;
+}
+
+.groups [aria-pressed='true'] {
+  background: #2a3142;
+}
+
+.groups ul {
+  margin: 0;
+  padding: 0 0 4px 32px;
+  list-style: none;
+  color: #9aa3b5;
+}
+
+.fixtures-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.fixtures-main .log-controls {
+  align-items: center;
+}
+
+.fixtures-table {
+  flex: 1;
+  overflow: auto;
+}
+
+.fixtures table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fixtures th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  text-align: left;
+  font-weight: 400;
+  color: #7d869a;
+  background: #10131a;
+}
+
+.fixtures td {
+  padding: 2px 8px;
+  border-top: 1px solid #1c2230;
+}
+
+/* So that their text lines up with the rest. */
+.fixtures th button,
+.fixtures td button {
+  margin: 0 -6px;
+  padding: 1px 6px;
+}
+
+.fixtures tbody tr:hover {
+  background: #181c26;
+}
+
+.fixtures .level {
+  background: linear-gradient(#2f5fd0, #2f5fd0) no-repeat left / calc(100% * var(--level)) 100%;
+}
+
+.swatches {
+  display: flex;
+  width: 72px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.swatches span {
+  flex: 1;
+}
