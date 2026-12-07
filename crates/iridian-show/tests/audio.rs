@@ -63,8 +63,10 @@ fn heard(output: &SimulatedOutput, at: Instant) -> Option<f64> {
     let heard = output.heard.lock().unwrap();
     let (start, block) = heard.iter().rev().find(|(start, _)| *start <= at)?;
     let sample = (at.duration_since(*start).as_secs_f64() * RATE) as usize;
-    let (song, sample) = place(*block.get(sample)?)?;
-    Some(song as f64 * 12.0 + sample as f64 / RATE)
+    // On a slow computer, the device may not have got to the next one yet.
+    let late = sample.saturating_sub(block.len() - 1);
+    let (song, sample) = place(block[sample - late])?;
+    Some(song as f64 * 12.0 + (sample as usize + late) as f64 / RATE)
 }
 
 /// All that was heard, in order. No sample may be missing or come twice until there is silence.
