@@ -431,6 +431,7 @@ export class OwnAttribute implements SettableAttribute {
         key: `${ownerKey(owner)} ${fixture} ${cell ?? ''} ${attribute}`,
         owner: ownerKey(owner),
         place,
+        ids: [this.#fixture.id, fixture],
       })
       return
     }

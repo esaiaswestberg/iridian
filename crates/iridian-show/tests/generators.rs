@@ -227,3 +227,97 @@ a.dimmer.set(1)",
     let [red, green, blue] = [slots[110], slots[111], slots[112]];
     assert!(red > 50 && blue > 50 && green < 60, "{red} {green} {blue}");
 }
+
+/// Two bars with four cells, and what to do with them. The bars are the wrong way around.
+fn bars(code: &str) -> String {
+    format!(
+        "const Bar = sdk.defineFixture({{
+  name: 'Bar', manufacturer: 'Test', shape: 'bar', cells: {{ columns: 4, spacing: 0.1 }},
+  modes: {{ all: [0, 1, 2, 3].map((cell) => ({{ name: `Cell ${{cell}}`, attribute: 'dimmer' as const, cell }})) }},
+}})
+const [right, left] = [1, -1].map((x, i) => fixture(Bar, {{ id: `bar${{i}}`, universe: 1, address: 100 + i * 10, position: [x, 0, 0] }})) as any[]
+const bars = sdk.group('bars', [right, left])
+const ramp = sdk.steps([0.2, 0.4, 0.6, 0.8], {{ beats: 1e9 }})
+a.dimmer.set(1)
+{code}"
+    )
+}
+
+/// The levels of the cells of the right bar and then of the left one, in fifths.
+fn levels(code: &str) -> [u8; 8] {
+    let rig = Rig::new(&bars(code));
+    let session = rig.open();
+    rig.wait("output", |values| values[0] == 255);
+    std::thread::sleep(Duration::from_millis(50));
+    let frame = session.frame();
+    let slots = &frame.universes[0].slots;
+    assert_eq!(rig.errors(), [""; 0]);
+    let all = [&slots[99..103], &slots[109..113]].concat();
+    let all: Vec<u8> = all.iter().map(|value| value / 51).collect();
+    all.try_into().unwrap()
+}
+
+#[test]
+fn operators_work_with_cells_and_orders() {
+    for (code, expected) in [
+        // Those that come later are behind, so they are at the end of the steps.
+        (
+            "bars.cells().dimmer.set(ramp.fan())",
+            [1, 4, 4, 3, 3, 2, 2, 1],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.fan(bars.cells().leftToRight()))",
+            [3, 2, 2, 1, 1, 4, 4, 3],
+        ),
+        // All cells of a bar are in the same place.
+        ("bars.dimmer.set(ramp.fan())", [1, 1, 1, 1, 3, 3, 3, 3]),
+        (
+            "bars.dimmer.set(ramp.fan(bars.cells()))",
+            [1, 4, 4, 3, 3, 2, 2, 1],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.fan(bars.leftToRight()))",
+            [3, 3, 3, 3, 1, 1, 1, 1],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.fan(-1))",
+            [1, 1, 2, 2, 3, 3, 4, 4],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.fan(-1).offset(0.25))",
+            [2, 2, 3, 3, 4, 4, 1, 1],
+        ),
+        (
+            "bars.cells().mirrored().dimmer.set(ramp.fan(-1))",
+            [1, 2, 3, 4, 4, 3, 2, 1],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.fan(-1).blocks(4))",
+            [1, 1, 1, 1, 3, 3, 3, 3],
+        ),
+        (
+            "bars.dimmer.set(1); bars.cells().dimmer.set(ramp.fan(-1).every(2))",
+            [1, 5, 2, 5, 3, 5, 4, 5],
+        ),
+        (
+            "bars.cells().dimmer.set(ramp.scale(1, 0).fan(-1))",
+            [4, 4, 3, 3, 2, 2, 1, 1],
+        ),
+        // What comes before reverse() is turned around, so this is the same as fan(1).
+        (
+            "bars.cells().dimmer.set(ramp.offset(0.1).reverse().fan(-1))",
+            [1, 4, 4, 3, 3, 2, 2, 1],
+        ),
+        // The same with a function.
+        (
+            "const all = bars.cells(); all.dimmer.set(0.2); all.dimmer.set(sdk.gen(({ index, count }) => index / count + 0.2).blocks(2).every(2).scale(0, 0.8))",
+            [0, 0, 1, 1, 2, 2, 1, 1],
+        ),
+        (
+            "bars.dimmer.set(sdk.gen(({ beat }) => beat > 1e6 ? 1 : 0.4).fan(-2e7).offset(() => 0))",
+            [2, 2, 2, 2, 5, 5, 5, 5],
+        ),
+    ] {
+        assert_eq!(levels(code), expected, "{code}");
+    }
+}
