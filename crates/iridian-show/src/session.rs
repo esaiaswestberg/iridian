@@ -880,11 +880,11 @@ impl Controller {
             Err(error) => return self.not_applied(vec![problem(error.to_string())]),
         };
         let started = Instant::now();
-        let changes = self.shared.controls.changes();
+        let (kept, changes) = self.shared.controls.snapshot();
         self.loading = None;
         self.generation += 1;
         let entry = manifest.entry.clone();
-        let script = match self.start(entry.clone(), None) {
+        let script = match self.start(entry.clone(), None, kept) {
             Ok(script) => script,
             Err(error) => return self.not_applied(vec![problem(error.message)]),
         };
