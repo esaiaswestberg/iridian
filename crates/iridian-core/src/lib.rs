@@ -1,10 +1,12 @@
 //! Show graph types, generators, merge.
 
+pub mod control;
 mod frame;
 pub mod graph;
 mod location;
 pub mod show;
 
+pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaration, Surfaces};
 pub use frame::{Frame, InvalidUniverse, Slots, UNIVERSE_SIZE, UniverseFrame, UniverseId};
 pub use graph::{Fixture, GraphDiff, Place, Problem, ShowGraph};
 pub use location::Location;

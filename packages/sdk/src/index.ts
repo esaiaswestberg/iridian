@@ -46,6 +46,7 @@ export { group, type FixtureSet, type Group, type GroupAttribute } from './group
 export { output, type OutputControl } from './output'
 export { select, type Query } from './select'
 export { computed, onChange, signal, type Signal, type WritableSignal } from './signal'
+export { surface, type Placement, type Surface, type SurfaceOptions } from './surface'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'
 

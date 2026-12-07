@@ -11,7 +11,7 @@ use iridian_fixtures::{
 };
 
 use crate::{
-    Location, UNIVERSE_SIZE, UniverseId,
+    Location, Surfaces, UNIVERSE_SIZE, UniverseId,
     show::{
         Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value, part_name,
     },
@@ -86,6 +86,7 @@ pub struct BaseLayer {
 pub struct ShowGraph {
     pub fixtures: Vec<Fixture>,
     pub groups: Vec<GroupDeclaration>,
+    pub surfaces: Arc<Surfaces>,
     pub base: BaseLayer,
 }
 
@@ -115,12 +116,15 @@ impl ShowGraph {
             }
         }
 
+        problems.extend(declarations.surfaces.check());
+
         let mut show = Self {
             base: BaseLayer {
                 attributes: vec![AttributeValues::default(); parts],
                 ..Default::default()
             },
             groups: declarations.groups.clone(),
+            surfaces: Arc::new(declarations.surfaces.clone()),
             fixtures,
         };
         // Otherwise there would be follow-on errors about fixtures that could not be created.

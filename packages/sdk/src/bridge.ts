@@ -28,6 +28,21 @@ export type Target =
 
 export type Command = { type: 'blackout'; on: boolean }
 
+/** Matches `ControlDeclaration` in crates/iridian-core/src/control.rs. */
+export interface ControlDeclaration {
+  /** Its number. */
+  surface: number
+  id: string
+  label: string
+  at: [number, number]
+  size: [number, number]
+  key: string | null
+  persist: boolean
+  kind: ControlKind
+}
+
+export type ControlKind = { type: 'label' }
+
 export interface Bridge {
   /** Throws if it is not valid. Returns a number that stands for the definition. */
   defineFixture(json: string): number
@@ -35,6 +50,10 @@ export interface Bridge {
   /** Returns a number that stands for the group. */
   declareGroup(name: string): number
   addToGroup(group: number, fixture: string): void
+  /** Returns a number that stands for the surface. */
+  declareSurface(name: string, columns: number, rows: number, color: string | null): number
+  /** Returns a number that stands for the control. */
+  declareControl(control: ControlDeclaration): number
   /** Returns a number that stands for the target. */
   target(target: Target): number
   /** What the numbers mean depends on the target. */

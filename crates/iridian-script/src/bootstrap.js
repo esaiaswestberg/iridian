@@ -120,6 +120,9 @@
       ops.op_declare_fixture(id, definition, patch, ...caller()),
     declareGroup: (name) => ops.op_declare_group(name, ...caller()),
     addToGroup: (group, fixture) => ops.op_add_to_group(group, fixture),
+    declareSurface: (name, columns, rows, color) =>
+      ops.op_declare_surface(name, columns, rows, color, ...caller()),
+    declareControl: (control) => ops.op_declare_control(control, ...caller()),
     target: (target) => ops.op_target(target, ...caller()),
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
     setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),

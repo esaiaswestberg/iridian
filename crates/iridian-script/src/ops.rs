@@ -10,7 +10,7 @@ use std::{
 use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
-    Location,
+    ControlDeclaration, Location, SurfaceDeclaration, Surfaces,
     show::{
         Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value,
         Write,
@@ -37,6 +37,7 @@ struct Context {
     definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
+    surfaces: Surfaces,
     commands: Vec<Command>,
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
@@ -69,6 +70,7 @@ pub fn set_up(
         definitions: Vec::new(),
         fixtures: Vec::new(),
         groups: Vec::new(),
+        surfaces: Surfaces::default(),
         commands: Vec::new(),
         targets: HashMap::new(),
         values: Vec::new(),
@@ -128,6 +130,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         values: values.collect(),
         fixtures: std::mem::take(&mut context.fixtures),
         groups: std::mem::take(&mut context.groups),
+        surfaces: context.surfaces.clone(),
         commands: std::mem::take(&mut context.commands),
     }
 }
@@ -229,6 +232,65 @@ fn op_add_to_group(state: &mut OpState, #[smi] group: u32, #[string] fixture: St
     if let Some(group) = groups.get_mut(group as usize) {
         group.members.push(fixture);
     }
+}
+
+/// Returns a number for a surface, to add controls to it with.
+#[op2]
+#[smi]
+#[allow(clippy::too_many_arguments)]
+fn op_declare_surface(
+    state: &mut OpState,
+    #[string] name: String,
+    #[smi] columns: u32,
+    #[smi] rows: u32,
+    #[string] color: Option<String>,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    let error = |message| Err(JsErrorBox::generic(message));
+    if context.loaded {
+        return error(format!(
+            "Surface '{name}' comes too late. Make surfaces while the code loads"
+        ));
+    }
+    let surfaces = &mut context.surfaces.surfaces;
+    if let Some(other) = surfaces.iter().find(|surface| surface.name == name) {
+        let at = other.declared_at.as_ref();
+        let at = at.map_or(String::new(), |location| format!(", at {location}"));
+        return error(format!("There is already a surface named '{name}'{at}"));
+    }
+    surfaces.push(SurfaceDeclaration {
+        name,
+        grid: [columns, rows],
+        color,
+        declared_at: locate(&context.project, url, line.into(), column.into()),
+    });
+    Ok(surfaces.len() as u32 - 1)
+}
+
+/// Returns a number for a control.
+#[op2]
+#[smi]
+fn op_declare_control(
+    state: &mut OpState,
+    #[serde] mut control: ControlDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.loaded {
+        return Err(JsErrorBox::generic(format!(
+            "'{}' comes too late. Add controls while the code loads",
+            control.label
+        )));
+    }
+    control.declared_at = locate(&context.project, url, line.into(), column.into());
+    let controls = &mut context.surfaces.controls;
+    controls.push(control);
+    Ok(controls.len() as u32 - 1)
 }
 
 /// Returns a number for a target, to set its value with. Looking targets up once makes setting them
@@ -437,6 +499,8 @@ deno_core::extension!(
         op_declare_fixture,
         op_declare_group,
         op_add_to_group,
+        op_declare_surface,
+        op_declare_control,
         op_target,
         op_set_value,
         op_set_color,
