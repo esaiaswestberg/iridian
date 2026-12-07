@@ -47,9 +47,16 @@ washes.byDistance([0, 0, 0])  // from a point
 washes.reversed()
 washes.mirrored()             // outside-in: [1,2,3,4] → index [0,1,1,0]
 washes.byPatch()
+bars.cells().leftToRight()    // the cells of LED bars, rather than the bars
 ```
 
 Each of these returns a new ordered view. The original group is unchanged.
+
+A function that sets an attribute can use a fixture's place in the order:
+
+```ts
+washes.leftToRight().dimmer.set(({ index, count }) => (index + 1) / count)
+```
 
 ## Using groups in the UI
 

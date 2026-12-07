@@ -1,4 +1,4 @@
-import { defineFixture, fixture, type AnyFixture } from '../src'
+import { defineFixture, fixture, group, type AnyFixture } from '../src'
 
 const cell = (cell: number) =>
   [
@@ -37,3 +37,12 @@ const simple = fixture(Bar, { id: 'simple', patch: '1.11', mode: 'simple' })
 simple.cells satisfies readonly []
 // @ts-expect-error: this mode has no cells
 void simple.cells[0].color
+
+const bars = group('bars', [bar, bar])
+bars.strobe.set('open')
+bars.cells().leftToRight().color.set('red')
+// @ts-expect-error: only all of it can
+void bars.cells().strobe
+// @ts-expect-error: the other does not have it
+void group('both', [bar, simple]).cells().color
+group('both', [bar, simple]).cells().dimmer.set(1)

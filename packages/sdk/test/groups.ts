@@ -88,3 +88,14 @@ const use = (group: Group<typeof par>) => group.color.set('red')
 use(pars)
 // @ts-expect-error: other fixtures
 use(moving)
+
+// In another order, it is still the same group.
+pars.leftToRight().color.set('red')
+pars.frontToBack().byPatch().reversed().mirrored().color.set('red')
+mixed.byDistance([0, 0, 0]).dimmer.set(1)
+// @ts-expect-error: still not
+void mixed.leftToRight().pan
+// @ts-expect-error: not a point
+mixed.byDistance(0)
+// These have no cells.
+pars.cells().color.set('red')

@@ -11,6 +11,7 @@ import { bridge } from './bridge'
 import type { AnyFixture } from './fixture'
 import { onLoaded, Source } from './frame'
 import { onFixtureAdded, rig } from './rig'
+import { distance, vector, type VectorInput } from './vector'
 
 /** An attribute of several fixtures at once. */
 export interface GroupAttribute<In> {
@@ -31,7 +32,32 @@ export interface FixtureSet<F extends AnyFixture> extends Iterable<F> {
    */
   where<G extends F>(predicate: (fixture: F) => fixture is G): Group<G>
   where(predicate: (fixture: F) => boolean): Group<F>
+  /** The cells of those that have some, instead of them. */
+  cells(): Group<CellsOrSelf<F>>
+  /** From the audience's left to its right. */
+  leftToRight(): Group<F>
+  /** From the closest to the audience to the furthest from it. */
+  frontToBack(): Group<F>
+  /** From the closest to a point to the furthest from it. The point is in metres. */
+  byDistance(point: VectorInput): Group<F>
+  /** By universe and address. */
+  byPatch(): Group<F>
+  /** In the opposite order. */
+  reversed(): Group<F>
+  /**
+   * From both ends to the middle: of four fixtures, the first and the last have the index 0, and the
+   * two in between have 1.
+   */
+  mirrored(): Group<F>
 }
+
+type CellsOrSelf<F extends AnyFixture> = F extends { readonly cells: readonly (infer C)[] }
+  ? [C] extends [never]
+    ? F
+    : C extends AnyFixture
+      ? C
+      : never
+  : never
 
 /** Several fixtures that can be used like one. It has the attributes that all of them have. */
 export type Group<F extends AnyFixture = AnyFixture> = FixtureSet<F> & GroupAttributes<F>
@@ -49,7 +75,11 @@ type CommonInput<T> = (
 
 type Member = AnyFixture | FixtureSet<AnyFixture>
 
-type FixtureOf<M> = M extends FixtureSet<infer F> ? F : M extends AnyFixture ? M : never
+type FixtureOf<M> = M extends { readonly fixtures: readonly (infer F extends AnyFixture)[] }
+  ? F
+  : M extends AnyFixture
+    ? M
+    : never
 
 /**
  * Makes a group of fixtures and other groups:
@@ -142,6 +172,50 @@ export class Selection {
     return this.#view((places) => inOrder(places.map((p) => p.fixture).filter((f) => predicate(f))))
   }
 
+  cells(): Selection {
+    const split = (f: AnyFixture) => (f.cells.length > 0 ? f.cells : [f])
+    return this.#view((places) => inOrder(places.flatMap((p) => split(p.fixture))))
+  }
+
+  #sorted(key: (fixture: AnyFixture) => number): Selection {
+    // Those that are in the same place stay in order.
+    const compare = (a: AnyFixture, b: AnyFixture) => key(a) - key(b)
+    return this.#view((places) => inOrder(places.map((p) => p.fixture).sort(compare)))
+  }
+
+  leftToRight(): Selection {
+    return this.#sorted((fixture) => rounded(fixture.position.x))
+  }
+
+  frontToBack(): Selection {
+    return this.#sorted((fixture) => -rounded(fixture.position.z))
+  }
+
+  byDistance(point: VectorInput): Selection {
+    const from = vector(point, 'A point')
+    return this.#sorted((fixture) => rounded(distance(fixture.position, from)))
+  }
+
+  byPatch(): Selection {
+    return this.#sorted((fixture) => fixture.universe * 1000 + fixture.address)
+  }
+
+  reversed(): Selection {
+    return this.#view((places) =>
+      places.map((placed) => ({ ...placed, index: placed.count - 1 - placed.index })).reverse(),
+    )
+  }
+
+  mirrored(): Selection {
+    return this.#view((places) =>
+      places.map(({ fixture }, i) => ({
+        fixture,
+        index: Math.min(i, places.length - 1 - i),
+        count: Math.ceil(places.length / 2),
+      })),
+    )
+  }
+
   /** @internal */
   setAttribute(name: AttributeName, value: unknown): void {
     const source: AttributeSource = new Source(value)
@@ -168,6 +242,9 @@ export class Selection {
     if (this.live) onFixtureAdded(apply)
   }
 }
+
+/** To a millimetre, as positions that are computed are never quite the same. */
+const rounded = (metres: number) => Math.round(metres * 1000)
 
 for (const name of allAttributes) {
   Object.defineProperty(Selection.prototype, name, {
