@@ -9,9 +9,9 @@ A project is a folder of `.ts` files. Each file can **export** things for other 
 ```ts
 // rig.ts
 import { fixture } from '@iridian/sdk'
-import { GenericRGB } from '@iridian/fixtures-generic'
+import { RgbPar } from '@iridian/fixtures-generic'
 
-export const par1 = fixture(GenericRGB, { id: 'par1', universe: 1, address: 1 })
+export const par1 = fixture(RgbPar, { id: 'par1', universe: 1, address: 1, mode: '3ch' })
 ```
 
 ```ts
@@ -56,7 +56,7 @@ button.onPress(() => strobes.flash(0.2))    // when pressed, flash for 0.2 s
 
 ```ts
 const pars = [1, 2, 3, 4, 5, 6].map(i =>
-  fixture(GenericRGB, { id: `par${i}`, universe: 1, address: 1 + (i - 1) * 3 })
+  fixture(RgbPar, { id: `par${i}`, universe: 1, address: 1 + (i - 1) * 3, mode: '3ch' })
 )
 ```
 

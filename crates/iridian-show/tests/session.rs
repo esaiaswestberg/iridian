@@ -353,3 +353,54 @@ fn raw_channels_must_exist() {
         );
     }
 }
+
+#[test]
+fn a_mixed_rig_of_generic_fixtures_is_output() {
+    let project = Project::new(
+        "import { Hazer, ledBar, MovingSpot, MovingWash, RgbaPar, RgbPar, RgbwauvPar, RgbwPar, SmokeMachine } from '@iridian/fixtures-generic'
+import { color } from '@iridian/sdk'
+const par = fixture(RgbwPar, { id: 'par', patch: '1.1', mode: '5ch' })
+par.dimmer.set(0.5)
+par.color.set('#ff0000')
+const wash = fixture(MovingWash, { id: 'wash', patch: '1.11' })
+wash.pan.set(-270)
+wash.dimmer.set(1)
+wash.color.set('white')
+wash.zoom.set(45)
+wash.strobe.set(20)
+const spot = fixture(MovingSpot, { id: 'spot', patch: '1.31' })
+spot.dimmer.set(1)
+spot.color.set('#f01010')
+spot.gobo.set('Stars')
+const bar = fixture(ledBar(4), { id: 'bar', patch: '1.51', mode: 'rgb' })
+bar.dimmer.set(1)
+bar.color.set('blue')
+bar.cells[1].color.set('red')
+bar.cells[2].dimmer.set(0.5)
+const hazer = fixture(Hazer, { id: 'hazer', patch: '1.71', mode: '2ch' })
+hazer.fog.set(0.2)
+fixture(SmokeMachine, { id: 'smoke', patch: '1.73', mode: '1ch' }).fog.set(1)
+const uv = fixture(RgbwauvPar, { id: 'uv', patch: '1.81', mode: '6ch' })
+uv.dimmer.set(1)
+uv.color.set(color('black').with({ uv: 1 }))
+fixture(RgbPar, { id: 'dark', patch: '1.91', mode: '3ch' }).color.set('white')
+const amber = fixture(RgbaPar, { id: 'amber', patch: '1.101', mode: '4ch' })
+amber.dimmer.set(1)
+amber.color.set('yellow')",
+    );
+    let session = project.open();
+    wait("output", || channel(&session, 1) == Some(128));
+    assert_eq!(project.errors(), [""; 0]);
+    let at = |first, count| -> Vec<u8> {
+        let channels = first..first + count;
+        channels.map(|n| channel(&session, n).unwrap()).collect()
+    };
+    assert_eq!(at(1, 5), [128, 255, 0, 0, 0]);
+    assert_eq!(at(11, 11), [0, 0, 128, 0, 255, 255, 0, 0, 0, 255, 255]);
+    assert_eq!(at(31, 10), [128, 0, 128, 0, 14, 24, 227, 255, 128, 0]);
+    assert_eq!(at(51, 12), [0, 0, 255, 255, 0, 0, 0, 0, 128, 0, 0, 255]);
+    assert_eq!(at(71, 3), [51, 0, 255]);
+    assert_eq!(at(81, 6), [0, 0, 0, 0, 0, 255]);
+    assert_eq!(at(91, 3), [0, 0, 0]);
+    assert_eq!(at(101, 4), [0, 153, 0, 255]);
+}

@@ -1,6 +1,21 @@
 # Fixture libraries
 
-A fixture definition can come from four sources. All of them become the same internal [fixture model](../architecture/fixture-model.md), and all of them are typed in your editor.
+A fixture definition can come from five sources. All of them become the same internal [fixture model](../architecture/fixture-model.md), and all of them are typed in your editor.
+
+## Generic fixtures
+
+`@iridian/fixtures-generic` comes with Iridian. Its fixtures are like many real ones, but check the channels in your fixture's manual.
+
+| Fixture | Modes |
+|---|---|
+| `Dimmer` | `1ch` |
+| `RgbPar` | `3ch`, or `4ch` with a dimmer first |
+| `RgbwPar`, `RgbaPar` | `4ch`, or `5ch` with a dimmer first |
+| `RgbwauvPar` | `6ch`, or `7ch` with a dimmer first |
+| `MovingWash` | `11ch`: pan and tilt (16-bit), dimmer, strobe, RGBW, zoom |
+| `MovingSpot` | `10ch`: pan and tilt (16-bit), colour wheel, gobo, shutter, dimmer, focus, control |
+| `Hazer`, `SmokeMachine` | `1ch`, or `2ch` with a fan |
+| `ledBar(16)`, for any number of cells | `rgb` or `rgbw` |
 
 ## Open Fixture Library (OFL)
 
