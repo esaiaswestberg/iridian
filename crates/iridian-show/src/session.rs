@@ -5,23 +5,26 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicU64, Ordering::SeqCst},
         mpsc::{self, Receiver, Sender},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
+use arc_swap::ArcSwapOption;
 use iridian_core::{Frame, ShowGraph, show::Command};
-use iridian_engine::{Engine, FrameRate, LoopStats};
+use iridian_engine::{Engine, FrameRate, LoopStats, Tick};
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
-    LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
+    FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, Ticker,
+    TranspileCache,
 };
 
 use serde_json::Value;
 
-use crate::{Log, OutputInfo, outputs::OutputManager};
+use crate::{Log, OutputInfo, frames::Places, outputs::OutputManager};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
@@ -42,6 +45,8 @@ pub enum ScriptState {
     Running,
     /// The code on disk could not be loaded. If an earlier version could, it is still running.
     Failed,
+    /// The code ran, but did something that it cannot carry on from. What it has set stays as it is.
+    Stopped,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -60,6 +65,16 @@ enum Message {
         generation: u64,
         result: Result<Loaded, ScriptError>,
     },
+    /// The running code wants something.
+    Commands {
+        generation: u64,
+        commands: Vec<Command>,
+    },
+    /// The running code has stopped by itself.
+    Stopped {
+        generation: u64,
+        error: ScriptError,
+    },
     Stop,
 }
 
@@ -70,6 +85,26 @@ struct Shared {
     outputs: Mutex<OutputManager>,
     log: Arc<Log>,
     script: Mutex<ScriptStatus>,
+    frames: Arc<Frames>,
+}
+
+/// How the engine tells the running code about frames.
+#[derive(Default)]
+struct Frames {
+    /// When the next frame is due, in nanoseconds.
+    next: AtomicU64,
+    /// Nothing if the code sets nothing by itself.
+    ticker: ArcSwapOption<Ticker>,
+}
+
+impl Frames {
+    /// Called by the engine, so this does not wait.
+    fn tick(&self, tick: Tick) {
+        self.next.store(tick.next.as_nanos() as u64, SeqCst);
+        if let Some(ticker) = &*self.ticker.load() {
+            ticker.tick(tick.next);
+        }
+    }
 }
 
 /// An open project. Closes when dropped.
@@ -102,7 +137,14 @@ impl Session {
         outputs.set_enabled(outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
-        let publish = move |frame| outputs.publish(frame);
+        let frames = Arc::new(Frames::default());
+        let publish = {
+            let frames = frames.clone();
+            move |frame, tick| {
+                outputs.publish(frame);
+                frames.tick(tick);
+            }
+        };
         let engine = Engine::start(frame_rate(&manifest), publish).map_err(OpenError::Engine)?;
         let shared = Arc::new(Shared {
             project,
@@ -111,6 +153,7 @@ impl Session {
             outputs: Mutex::new(manager),
             log,
             script: Mutex::default(),
+            frames,
         });
         let (messages, rx) = mpsc::channel();
         let controller = Controller {
@@ -170,7 +213,7 @@ impl Session {
 
     /// The show that is running.
     pub fn show(&self) -> Arc<ShowGraph> {
-        self.shared.engine.show()
+        self.shared.engine.show().graph.clone()
     }
 
     /// The latest frame.
@@ -248,7 +291,14 @@ struct Controller {
     entry: Option<String>,
     loading: Option<Loading>,
     /// The version of the code that the show is from.
-    running: Option<Script>,
+    running: Option<Running>,
+}
+
+struct Running {
+    generation: u64,
+    _script: Script,
+    /// By itself.
+    stopped: bool,
 }
 
 struct Loading {
@@ -267,6 +317,15 @@ impl Controller {
                 }
                 // Of a load that has since been replaced by another.
                 Message::Loaded { .. } => {}
+                Message::Commands {
+                    generation,
+                    commands,
+                } if self.is_running(generation) => self.execute(&commands),
+                Message::Stopped { generation, error } if self.is_running(generation) => {
+                    self.stopped(&error);
+                }
+                // Of code that has since been replaced.
+                Message::Commands { .. } | Message::Stopped { .. } => {}
                 Message::Stop => return,
             }
         }
@@ -317,6 +376,11 @@ impl Controller {
             entry: manifest.entry,
             cache: self.cache.clone(),
             load_limit: LOAD_LIMIT,
+            frame_limit: FRAME_LIMIT,
+            time: Arc::new({
+                let frames = self.shared.frames.clone();
+                move || Duration::from_nanos(frames.next.load(SeqCst))
+            }),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)
@@ -346,14 +410,17 @@ impl Controller {
                 return self.keep_going();
             }
         };
-        let diff = show.changes_since(&self.shared.engine.show()).to_string();
-        self.shared.engine.commit(show);
-        self.running = Some(loading.script);
-        for command in &loaded.declarations.commands {
-            match command {
-                Command::Blackout { on } => self.shared.engine.set_blackout(*on),
-            }
-        }
+        let diff = show
+            .changes_since(&self.shared.engine.show().graph)
+            .to_string();
+        let ticker = self.commit(show, &loading.script, &loaded);
+        self.shared.frames.ticker.store(ticker.map(Arc::new));
+        self.running = Some(Running {
+            generation: self.generation,
+            _script: loading.script,
+            stopped: false,
+        });
+        self.execute(&loaded.declarations.commands);
 
         let load_time = loading.started.elapsed();
         *self.shared.script.lock().unwrap() = ScriptStatus {
@@ -367,13 +434,70 @@ impl Controller {
         self.shared.log.write(LogLevel::Info, message);
     }
 
+    /// Starts to output a show. Returns what its code needs to be told of frames with, if it does.
+    fn commit(&self, show: ShowGraph, script: &Script, loaded: &Loaded) -> Option<Ticker> {
+        let show = self.shared.engine.commit(show);
+        if !loaded.animated {
+            return None;
+        }
+        // If the code hangs, what it is given here is never dropped, so it must not be able to keep
+        // the session open.
+        let generation = self.generation;
+        let log = self.shared.log.clone();
+        let messages = self.messages.clone();
+        let stopped = messages.clone();
+        let mut places = Places::new(show.graph.clone(), &loaded.targets);
+        Some(script.run(
+            move |update| {
+                let problem = |message| log.write(LogLevel::Error, message);
+                show.set_overlay(places.overlay(&update, problem));
+                if !update.commands.is_empty() {
+                    let commands = update.commands;
+                    let _ = messages.send(Message::Commands {
+                        generation,
+                        commands,
+                    });
+                }
+            },
+            move |error| {
+                let _ = stopped.send(Message::Stopped { generation, error });
+            },
+        ))
+    }
+
+    fn execute(&self, commands: &[Command]) {
+        for command in commands {
+            match command {
+                Command::Blackout { on } => self.shared.engine.set_blackout(*on),
+            }
+        }
+    }
+
+    fn is_running(&self, generation: u64) -> bool {
+        let running = self.running.as_ref();
+        running.is_some_and(|running| running.generation == generation)
+    }
+
+    fn stopped(&mut self, error: &ScriptError) {
+        self.shared.log.script_error(error);
+        if let Some(running) = &mut self.running {
+            running.stopped = true;
+        }
+        let mut script = self.shared.script.lock().unwrap();
+        // Otherwise there is newer code on disk, and how that is doing matters more.
+        if script.state == ScriptState::Running {
+            script.state = ScriptState::Stopped;
+        }
+    }
+
     fn failed(&self, error: &ScriptError) {
         self.shared.log.script_error(error);
         self.keep_going();
     }
 
     fn keep_going(&self) {
-        let running = match self.running {
+        let running = match &self.running {
+            Some(running) if running.stopped => "Everything keeps the value it has",
             Some(_) => "The last version that worked is still running",
             None => "Nothing is running yet",
         };

@@ -13,7 +13,7 @@ export interface CoreState {
     late: number
   } | null
   script: {
-    state: 'loading' | 'running' | 'failed'
+    state: 'loading' | 'running' | 'failed' | 'stopped'
     /** How long the last successful load took, in milliseconds. */
     loadTime: number | null
   } | null

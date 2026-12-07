@@ -2464,6 +2464,7 @@ dependencies = [
 name = "iridian-show"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "if-addrs",
  "iridian-core",
  "iridian-engine",

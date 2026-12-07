@@ -36,8 +36,9 @@ The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescrip
 - The script thread is separate from the engine thread. The engine never blocks on it.
 - Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
 - If loading takes more than **5 s**, the script is terminated and counts as failed to load.
-- If a single call exceeds a **hard limit** (default 250 ms), the watchdog calls `terminate_execution`. A new isolate is started from the last good code straight away, without waiting for the old one to stop, and the engine keeps outputting the last values meanwhile.
-- The V8 heap limit is configured, and near-OOM triggers the same recovery. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
+- If a single call exceeds a **hard limit** (250 ms), the watchdog calls `terminate_execution`. The function is not called again and what it sets keeps its value, while everything else carries on ([ADR-0016](../adr/0016-per-frame-functions.md)).
+- If that does not stop it, the script counts as stopped. Everything keeps its value until the code changes, which starts a new isolate without waiting for the old one.
+- The V8 heap limit is configured, and near-OOM stops the script in the same way. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
 
 ## SDK ↔ engine protocol
 

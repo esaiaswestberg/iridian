@@ -8,13 +8,36 @@ use std::{
     },
 };
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{Frame, ShowGraph};
 
-use crate::{FrameLoop, FrameRate, LoopStats, Renderer};
+use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick};
+
+/// A show that the engine runs, or did.
+#[derive(Default)]
+pub struct RunningShow {
+    pub graph: Arc<ShowGraph>,
+    overlay: ArcSwapOption<Overlay>,
+}
+
+impl RunningShow {
+    /// Replaces some of the show's values, from the next frame until this is called again. The engine
+    /// uses the latest there is, and never waits for it.
+    ///
+    /// This has no effect once another show has been committed, so whatever computes the values does
+    /// not have to stop first.
+    pub fn set_overlay(&self, overlay: Overlay) {
+        self.overlay.store(Some(Arc::new(overlay)));
+    }
+
+    /// The values that replace the show's own.
+    pub fn overlay(&self) -> Arc<Overlay> {
+        self.overlay.load_full().unwrap_or_default()
+    }
+}
 
 struct Shared {
-    show: ArcSwap<ShowGraph>,
+    show: ArcSwap<RunningShow>,
     frame: ArcSwap<Frame>,
     blackout: AtomicBool,
 }
@@ -24,14 +47,14 @@ pub struct Engine {
     shared: Arc<Shared>,
     frames: FrameLoop,
     /// Kept so that the engine thread is not the one to free it.
-    previous: Mutex<Option<Arc<ShowGraph>>>,
+    previous: Mutex<Option<Arc<RunningShow>>>,
 }
 
 impl Engine {
-    /// Calls `publish` with every frame, on the engine's thread. It must not block.
+    /// Calls `publish` with every frame, on the engine's thread, and with its tick. It must not block.
     pub fn start(
         rate: FrameRate,
-        publish: impl Fn(Arc<Frame>) + Send + 'static,
+        publish: impl Fn(Arc<Frame>, Tick) + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             show: ArcSwap::default(),
@@ -45,9 +68,11 @@ impl Engine {
                 // Read once, so that a frame never mixes two versions of the show.
                 let show = shared.show.load();
                 renderer.set_blackout(shared.blackout.load(Relaxed));
-                let frame = Arc::new(renderer.render(&show, tick));
+                let overlay = show.overlay.load();
+                let overlay = overlay.as_ref().map_or(&[][..], |overlay| overlay);
+                let frame = Arc::new(renderer.render(&show.graph, overlay, tick));
                 shared.frame.store(frame.clone());
-                publish(frame);
+                publish(frame, tick);
             }
         })?;
         Ok(Self {
@@ -58,13 +83,18 @@ impl Engine {
     }
 
     /// Replaces the show, from the start of the next frame.
-    pub fn commit(&self, show: ShowGraph) {
-        let previous = self.shared.show.swap(Arc::new(show));
+    pub fn commit(&self, show: ShowGraph) -> Arc<RunningShow> {
+        let show = Arc::new(RunningShow {
+            graph: Arc::new(show),
+            overlay: ArcSwapOption::empty(),
+        });
+        let previous = self.shared.show.swap(show.clone());
         *self.previous.lock().unwrap() = Some(previous);
+        show
     }
 
     /// The show that is running.
-    pub fn show(&self) -> Arc<ShowGraph> {
+    pub fn show(&self) -> Arc<RunningShow> {
         self.shared.show.load_full()
     }
 
@@ -118,7 +148,7 @@ mod tests {
     fn a_commit_takes_effect_all_at_once() {
         let (tx, rx) = mpsc::channel();
         let rate = FrameRate::new(200.0).unwrap();
-        let engine = Engine::start(rate, move |frame| drop(tx.send(frame))).unwrap();
+        let engine = Engine::start(rate, move |frame, _| drop(tx.send(frame))).unwrap();
         for value in 1..=100 {
             engine.commit(show(value));
             std::thread::sleep(Duration::from_millis(3));

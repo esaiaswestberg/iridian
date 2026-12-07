@@ -1,8 +1,8 @@
 //! What a script says the show is.
 
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
-use iridian_fixtures::{AttributePath, FixtureDefinition};
+use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition};
 use serde::Deserialize;
 
 use crate::Location;
@@ -45,7 +45,7 @@ pub struct FixturePatch {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Write {
     pub target: Target,
-    pub value: f64,
+    pub value: Value,
     /// Where the target was first written to.
     pub written_at: Option<Location>,
 }
@@ -57,12 +57,33 @@ pub enum Target {
     /// An attribute of a fixture, in the attribute's own unit.
     Attribute {
         fixture: String,
-        attribute: AttributePath,
+        attribute: Attribute,
     },
     /// A channel of a fixture, counted from 1. Values are 0 to 255.
     FixtureChannel { fixture: String, channel: u32 },
     /// A channel of a universe, both counted from 1. Values are 0 to 255.
     UniverseChannel { universe: u32, channel: u32 },
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Attribute { fixture, attribute } => write!(f, "the {attribute} of '{fixture}'"),
+            Self::FixtureChannel { fixture, channel } => {
+                write!(f, "channel {channel} of '{fixture}'")
+            }
+            Self::UniverseChannel { universe, channel } => {
+                write!(f, "channel {channel} of universe {universe}")
+            }
+        }
+    }
+}
+
+/// The value of a [`Target`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Value {
+    Attribute(AttributeValue),
+    Channel(u8),
 }
 
 /// Something a script tells Iridian to do.

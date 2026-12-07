@@ -5,6 +5,7 @@ mod color;
 mod definition;
 mod path;
 mod validate;
+mod values;
 
 pub use attribute::{Attribute, AttributeKind, AttributeValue, Slot, Strobe};
 pub use color::{Color, EmitterLevels};
@@ -14,3 +15,4 @@ pub use definition::{
 };
 pub use path::{AttributePath, ColorChannel, EmitterKind};
 pub use validate::DefinitionError;
+pub use values::{AttributeValues, attributes};

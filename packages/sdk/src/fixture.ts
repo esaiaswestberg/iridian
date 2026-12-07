@@ -1,45 +1,30 @@
-import { bridge, checkInteger, checkNumber, clamp } from './bridge'
+import {
+  attributeNames,
+  FixtureAttribute,
+  type AttributeName,
+  type Attributes,
+  type AttributesOf,
+} from './attribute'
+import { bridge, checkInteger, checkNumber } from './bridge'
 import {
   definitionNumber,
   type ChannelSpec,
   type FixtureDefinition,
   type ModeOf,
 } from './definition'
-import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 import { rawChannel, type RawChannel } from './universe'
+import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 
-/** What an attribute's value means, by the attribute's name. */
-export interface Attributes {
-  /** Intensity, from 0 to 1. */
-  dimmer: Attribute
-}
-
-export type AttributeName = keyof Attributes
-
-/** Something about a fixture that can be changed, such as its intensity. */
-export interface Attribute {
-  set(value: number): void
-}
-
-type ChannelOf<D extends FixtureDefinition, M extends ModeOf<D>> = D['modes'][M][number]
-
-type AttributesOf<Channel> = Channel extends { readonly attribute: infer A extends AttributeName }
-  ? A
-  : never
-
-/** What a mode is if none is given: the only one there is. */
-type DefaultMode<D extends FixtureDefinition> = IsUnion<ModeOf<D>> extends true ? never : ModeOf<D>
-
-type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
-
-/** A fixture in the rig, with the attributes that its mode has. */
-export type Fixture<
-  D extends FixtureDefinition = FixtureDefinition,
-  M extends ModeOf<D> = ModeOf<D>,
-> = {
+/** What all fixtures have in common. */
+export interface AnyFixture {
   readonly id: string
   /** The name for people, which is the id unless another was given. */
   readonly name: string
+  readonly definition: FixtureDefinition
+  readonly mode: string
+  readonly universe: number
+  /** The fixture's first channel, from 1. */
+  readonly address: number
   /** In metres. See the guide on the stage for the directions. */
   readonly position: Vector
   /** In degrees, around its own Y axis, then X, then Z. */
@@ -52,6 +37,26 @@ export type Fixture<
    *   rotated hangs pointing down, with its front to the audience.
    */
   toWorld(point: VectorInput): Vector
+  /** Whether the fixture has an attribute. */
+  has<A extends AttributeName>(attribute: A): this is Pick<Attributes, A>
+  /**
+   * One of the fixture's channels, for what its attributes do not cover. Raw values win over
+   * attributes.
+   *
+   * @param channel Its number within the fixture, from 1.
+   */
+  raw(channel: number): RawChannel
+}
+
+type ChannelOf<D extends FixtureDefinition, M extends ModeOf<D>> = D['modes'][M][number]
+
+/** A fixture in the rig, with the attributes that its mode has. */
+export type Fixture<
+  D extends FixtureDefinition = FixtureDefinition,
+  M extends ModeOf<D> = ModeOf<D>,
+> = AnyFixture & {
+  readonly definition: D
+  readonly mode: M
   /**
    * One of the fixture's channels, for what its attributes do not cover. Raw values win over
    * attributes.
@@ -59,7 +64,12 @@ export type Fixture<
    * @param channel Its number within the fixture, from 1, or its name.
    */
   raw(channel: number | ChannelOf<D, M>['name']): RawChannel
-} & Pick<Attributes, AttributesOf<ChannelOf<D, M>>>
+} & AttributesOf<ChannelOf<D, M>>
+
+/** What a mode is if none is given: the only one there is. */
+type DefaultMode<D extends FixtureDefinition> = IsUnion<ModeOf<D>> extends true ? never : ModeOf<D>
+
+type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
 
 export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = ModeOf<D>> = {
   /** Identifies the fixture. Every fixture needs a different one, and it should stay the same. */
@@ -121,7 +131,6 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   const { universe, address } = patchOf(id, options)
   const number = definitionNumber(definition)
   const mode = modeOf(definition, id, options.mode)
-  const channels = definition.modes[mode] ?? []
   const { name = id, tags = [] } = options
   if (typeof name !== 'string') {
     throw new TypeError(`The name of fixture '${id}' must be a string`)
@@ -143,18 +152,29 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     tags,
   })
 
-  const attributes: Partial<Attributes> = {}
-  for (const { attribute } of channels) {
-    if (attribute === 'dimmer') attributes[attribute] ??= scalar(id, attribute)
+  const channels = definition.modes[mode] ?? []
+  const names = attributeNames(channels)
+  const result: AnyFixture = {
+    id,
+    name,
+    definition,
+    mode,
+    universe,
+    address,
+    position,
+    rotation,
+    tags: [...tags],
+    toWorld: (point) => add(position, rotate(vector(point, 'A point'), rotation)),
+    has: (attribute): this is never => names.has(attribute),
+    raw(channel: number | string) {
+      const number = typeof channel === 'string' ? channelNumber(id, channels, channel) : channel
+      checkInteger(number, `A channel of fixture '${id}'`, 1, channels.length)
+      return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
+    },
   }
-  const raw = (channel: number | string) => {
-    const number = typeof channel === 'string' ? channelNumber(id, channels, channel) : channel
-    checkInteger(number, `A channel of fixture '${id}'`, 1, channels.length)
-    return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
-  }
-  const toWorld = (point: VectorInput) => add(position, rotate(vector(point, 'A point'), rotation))
-  const about = { id, name, position, rotation, tags: [...tags], toWorld, raw }
-  return { ...about, ...attributes } as unknown as Fixture<D, M>
+  const attributes: { [A in AttributeName]?: FixtureAttribute } = {}
+  for (const name of names) attributes[name] = new FixtureAttribute(result, name, channels)
+  return Object.assign(result, attributes) as unknown as Fixture<D, M>
 }
 
 function patchOf(id: string, options: PatchOptions): { universe: number; address: number } {
@@ -193,14 +213,4 @@ function channelNumber(id: string, channels: readonly ChannelSpec[], name: strin
     throw new Error(`Fixture '${id}' has no channel '${name}', only ${names}`)
   }
   return index + 1
-}
-
-function scalar(fixture: string, attribute: AttributeName): Attribute {
-  const target = bridge().target({ type: 'attribute', fixture, attribute })
-  return {
-    set(value) {
-      checkNumber(value, `The ${attribute} of fixture '${fixture}'`)
-      bridge().setValue(target, clamp(value, 0, 1))
-    },
-  }
 }

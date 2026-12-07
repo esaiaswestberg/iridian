@@ -1,4 +1,12 @@
 export {
+  type Attribute,
+  type AttributeName,
+  type Attributes,
+  type FrameContext,
+  type GoboInput,
+  type StrobeValue,
+} from './attribute'
+export {
   color,
   hsv,
   kelvin,
@@ -25,9 +33,7 @@ export {
 } from './definition'
 export {
   fixture,
-  type Attribute,
-  type AttributeName,
-  type Attributes,
+  type AnyFixture,
   type Fixture,
   type FixtureOptions,
   type PatchOptions,

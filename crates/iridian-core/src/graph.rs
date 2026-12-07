@@ -1,16 +1,12 @@
 //! A show that has been checked, ready for the engine.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    fmt,
-    sync::Arc,
-};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
-use iridian_fixtures::{AttributePath, ChannelSpec, FixtureDefinition};
+use iridian_fixtures::{Attribute, AttributeValues, ChannelSpec, FixtureDefinition, attributes};
 
 use crate::{
     Location, UNIVERSE_SIZE, UniverseId,
-    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Write},
+    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Value},
 };
 
 /// Something wrong with what a script declared.
@@ -59,8 +55,8 @@ impl Fixture {
 /// The values that top-level code has set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BaseLayer {
-    /// The value of each attribute, by the fixture's position in the show.
-    pub attributes: Vec<HashMap<AttributePath, f64>>,
+    /// The values of each fixture's attributes, in the order of the show.
+    pub attributes: Vec<AttributeValues>,
     /// Channel values by index, from 0. These win over attributes.
     pub raw: BTreeMap<UniverseId, BTreeMap<usize, u8>>,
 }
@@ -77,7 +73,6 @@ impl ShowGraph {
     pub fn build(declarations: &Declarations) -> Result<Self, Vec<Problem>> {
         let mut problems = Vec::new();
         let mut fixtures: Vec<Fixture> = Vec::new();
-        let mut positions = HashMap::new();
         for declaration in &declarations.fixtures {
             match check_fixture(declaration) {
                 Ok(fixture) => {
@@ -87,9 +82,6 @@ impl ShowGraph {
                             location: fixture.declared_at.clone(),
                         });
                     }
-                    positions
-                        .entry(fixture.id.clone())
-                        .or_insert(fixtures.len());
                     fixtures.push(fixture);
                 }
                 Err(message) => problems.push(Problem {
@@ -99,23 +91,27 @@ impl ShowGraph {
             }
         }
 
-        let mut base = BaseLayer {
-            attributes: vec![HashMap::new(); fixtures.len()],
-            ..Default::default()
+        let mut show = Self {
+            base: BaseLayer {
+                attributes: vec![AttributeValues::default(); fixtures.len()],
+                ..Default::default()
+            },
+            fixtures,
         };
         // Otherwise there would be follow-on errors about fixtures that could not be created.
         if problems.is_empty() {
             for write in &declarations.values {
-                if let Err(message) = base.add(write, &fixtures, &positions) {
-                    problems.push(Problem {
+                match show.resolve(&write.target) {
+                    Ok(place) => show.base.set(place, write.value),
+                    Err(message) => problems.push(Problem {
                         message,
                         location: write.written_at.clone(),
-                    });
+                    }),
                 }
             }
         }
         if problems.is_empty() {
-            Ok(Self { fixtures, base })
+            Ok(show)
         } else {
             Err(problems)
         }
@@ -273,29 +269,23 @@ fn conflict(fixture: &Fixture, others: &[Fixture]) -> Option<String> {
     ))
 }
 
-impl BaseLayer {
-    fn add(
-        &mut self,
-        write: &Write,
-        fixtures: &[Fixture],
-        positions: &HashMap<String, usize>,
-    ) -> Result<(), String> {
-        let position = |id: &String| {
-            let position = positions.get(id).copied();
+impl ShowGraph {
+    /// Finds what a target stands for.
+    pub fn resolve(&self, target: &Target) -> Result<Place, String> {
+        let find = |id: &String| {
+            let position = self.fixtures.iter().position(|fixture| fixture.id == *id);
             position.ok_or_else(|| format!("There is no fixture with the id '{id}'"))
         };
-        let (universe, channel) = match &write.target {
+        let (universe, channel) = match target {
             Target::Attribute { fixture, attribute } => {
-                let i = position(fixture)?;
-                let mut channels = fixtures[i].channels.iter();
-                if !channels.any(|c| c.attribute == Some(*attribute)) {
+                let i = find(fixture)?;
+                if !attributes(&self.fixtures[i].channels).contains(attribute) {
                     return Err(format!("Fixture '{fixture}' has no {attribute}"));
                 }
-                self.attributes[i].insert(*attribute, write.value);
-                return Ok(());
+                return Ok(Place::Attribute(i, *attribute));
             }
             Target::FixtureChannel { fixture, channel } => {
-                let fixture = &fixtures[position(fixture)?];
+                let fixture = &self.fixtures[find(fixture)?];
                 let count = fixture.channels.len();
                 if !(1..=count).contains(&(*channel as usize)) {
                     return Err(format!(
@@ -314,17 +304,39 @@ impl BaseLayer {
         if !(1..=UNIVERSE_SIZE).contains(&(channel as usize)) {
             return Err(format!("Channel {channel} does not exist, only 1 to 512"));
         }
-        // `as` clamps.
-        let value = write.value.round() as u8;
-        let slots = self.raw.entry(universe).or_default();
-        slots.insert(channel as usize - 1, value);
-        Ok(())
+        Ok(Place::Channel(universe, channel as usize - 1))
+    }
+}
+
+/// Where a value goes in a show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// An attribute of the fixture at a position in the show.
+    Attribute(usize, Attribute),
+    /// A channel by its index, from 0.
+    Channel(UniverseId, usize),
+}
+
+impl BaseLayer {
+    fn set(&mut self, place: Place, value: Value) {
+        match (place, value) {
+            (Place::Attribute(fixture, attribute), Value::Attribute(value)) => {
+                self.attributes[fixture].set(attribute, value);
+            }
+            (Place::Channel(universe, index), Value::Channel(value)) => {
+                self.raw.entry(universe).or_default().insert(index, value);
+            }
+            _ => {}
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use iridian_fixtures::AttributeValue;
+
     use super::*;
+    use crate::show::Write;
 
     fn location(line: u32) -> Option<Location> {
         Some(Location {
@@ -444,23 +456,27 @@ mod tests {
             universe: 5,
             channel,
         };
+        let level = Value::Attribute(AttributeValue::Scalar(0.5));
         declarations.values = vec![
-            write(attribute("a", "dimmer"), 0.5),
-            write(raw(2), 99.6),
-            write(channel(512), 300.0),
-            write(channel(1), -1.0),
+            write(attribute("a", "dimmer"), level),
+            write(raw(2), Value::Channel(100)),
+            write(channel(512), Value::Channel(255)),
+            write(channel(1), Value::Channel(0)),
         ];
         let base = ShowGraph::build(&declarations).unwrap().base;
-        assert_eq!(base.attributes[0][&AttributePath::Dimmer], 0.5);
+        assert_eq!(
+            base.attributes[0].get(Attribute::Dimmer),
+            Some(AttributeValue::Scalar(0.5))
+        );
         let universe = |id| &base.raw[&UniverseId::new(id).unwrap()];
         assert_eq!(*universe(1), BTreeMap::from([(10, 100)]));
         assert_eq!(*universe(5), BTreeMap::from([(0, 0), (511, 255)]));
 
         declarations.values = vec![
-            write(attribute("a", "pan"), 0.5),
-            write(attribute("x", "dimmer"), 0.5),
-            write(raw(3), 0.0),
-            write(channel(513), 0.0),
+            write(attribute("a", "pan"), level),
+            write(attribute("x", "dimmer"), level),
+            write(raw(3), Value::Channel(0)),
+            write(channel(513), Value::Channel(0)),
         ];
         assert_eq!(
             problems(&declarations),

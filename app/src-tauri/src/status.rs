@@ -19,7 +19,7 @@ pub struct EngineView {
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptView {
-    /// `loading`, `running` or `failed`.
+    /// `loading`, `running`, `failed` or `stopped`.
     state: &'static str,
     /// How long the last successful load took, in milliseconds.
     load_time: Option<u64>,
@@ -32,6 +32,7 @@ impl From<ScriptStatus> for ScriptView {
                 ScriptState::Loading => "loading",
                 ScriptState::Running => "running",
                 ScriptState::Failed => "failed",
+                ScriptState::Stopped => "stopped",
             },
             load_time: status.load_time.map(|time| time.as_millis() as u64),
         }

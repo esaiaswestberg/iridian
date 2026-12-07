@@ -4,8 +4,8 @@
   const { ops } = globalThis.Deno.core
 
   /** The place in the project that called Iridian, as [url, line, column]. */
-  const caller = () => {
-    const stack = new Error().stack
+  const caller = () => locate(new Error().stack)
+  const locate = (stack) => {
     const match =
       typeof stack === 'string' && /\(?(file:\/\/\/[^\n]*?):(\d+):(\d+)\)?(?:\n|$)/.exec(stack)
     return match ? [match[1], Number(match[2]), Number(match[3])] : ['', 0, 0]
@@ -119,7 +119,24 @@
     declareFixture: (id, definition, patch) =>
       ops.op_declare_fixture(id, definition, patch, ...caller()),
     target: (target) => ops.op_target(target, ...caller()),
-    setValue: (target, value) => ops.op_set_value(target, value),
+    setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
+    setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),
+    setEmitter: (target, emitter, level) => ops.op_set_emitter(target, emitter, level),
+    output: (target) => ops.op_output(target),
+    onFrame: (callback) => ops.op_on_frame(callback),
+    setFunction: (target) => ops.op_set_function(target, ...caller()),
+    begin: (target) => ops.op_begin(target),
+    functionFailed: (target, error) => {
+      let [message, stack] = ['Something was thrown that cannot be shown', '']
+      try {
+        // Both can be anything, as can what happens when they are read.
+        message = error instanceof Error ? `${error}` : format([error])
+        stack = error instanceof Error ? error.stack : ''
+      } catch {
+        // Then that is all there is to say.
+      }
+      ops.op_function_failed(target, cut(message), ...locate(stack))
+    },
     command: (command) => ops.op_command(command),
     inspect: (value) => inspect(value, 1, []),
   }

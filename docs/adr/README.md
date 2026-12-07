@@ -19,3 +19,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0013](0013-typescript-native-sidecar.md) | Type-checking: TypeScript 7 as a native sidecar |
 | [0014](0014-native-ltc-decoder.md) | LTC decoding: a native Rust decoder |
 | [0015](0015-usb-dmx-drivers.md) | USB-DMX on macOS: `serialport` and `nusb` (provisional) |
+| [0016](0016-per-frame-functions.md) | Functions that run every frame never delay the output |

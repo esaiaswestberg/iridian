@@ -9,10 +9,12 @@ use std::{
 
 use iridian_core::{
     Location,
-    show::{Command, Target, Write},
+    show::{Command, Target, Value, Write},
 };
+use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError, ScriptOptions, TranspileCache,
+    FRAME_LIMIT, LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError, ScriptOptions,
+    TranspileCache,
 };
 
 struct Project {
@@ -78,6 +80,8 @@ fn start(
         entry: "src/main.ts".into(),
         cache: TranspileCache::default(),
         load_limit,
+        frame_limit: FRAME_LIMIT,
+        time: Arc::new(|| Duration::ZERO),
         log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
     };
     let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();
@@ -398,7 +402,7 @@ output.blackout(false)";
     let loaded = Project::new(&[("src/main.ts", code)]).load().unwrap();
     let channel = |universe, channel, value, line| Write {
         target: Target::UniverseChannel { universe, channel },
-        value,
+        value: Value::Channel(value),
         written_at: Some(Location {
             file: "src/main.ts".into(),
             line,
@@ -408,7 +412,7 @@ output.blackout(false)";
     let declarations = loaded.declarations;
     assert_eq!(
         declarations.values,
-        [channel(1, 2, 128.0, 3), channel(7, 512, 255.0, 5)]
+        [channel(1, 2, 128, 3), channel(7, 512, 255, 5)]
     );
     assert_eq!(
         declarations.commands,
@@ -634,4 +638,72 @@ fn the_examples_load() {
         }
     }
     assert!(count > 0);
+}
+
+#[test]
+fn attributes_can_be_set_and_read() {
+    let code = "
+        import { color, defineFixture, fixture } from '@iridian/sdk'
+        const Spot = defineFixture({
+            name: 'Spot', manufacturer: 'Test', shape: 'moving-head',
+            modes: { a: [
+                { name: 'Red', attribute: 'color.red' },
+                { name: 'Pan', attribute: 'pan' },
+                { name: 'Strobe', attribute: 'strobe' },
+                { name: 'Gobo', attribute: 'gobo', ranges: [
+                    { range: [0, 9], value: 'Open' },
+                    { range: [10, 19], value: 'Dots' },
+                    { range: [20, 29], value: 'Dots', shake: [0, 1] },
+                    { range: [30, 39], value: 'Stars' },
+                ] },
+                { name: 'Control', attribute: 'control', ranges: [{ range: [0, 9], value: 'reset' }] },
+            ] },
+        })
+        const spot = fixture(Spot, { id: 'spot', patch: '1.1' })
+        const { dimmer, color: c, pan, strobe, gobo, control } = spot
+        const show = () => console.log(
+            dimmer.output, c.output.red, c.output.emitters.uv, pan.output, strobe.output, gobo.output, control.output
+        )
+        show()
+        dimmer.set(2)
+        c.set(color('black').with({ uv: 0.5 }))
+        pan.set(-90)
+        strobe.set('closed')
+        gobo.set('Stars')
+        control.set('reset')
+        // Nothing has been sent yet.
+        show()
+        console.log(spot.has('dimmer'), spot.has('tilt'))
+        for (const wrong of [
+            () => gobo.set('Moon' as any), () => gobo.set(3), () => gobo.set(-1),
+            () => control.set('explode' as any), () => strobe.set('ajar' as any), () => c.set('beige' as any),
+        ]) try { wrong(); console.log('fine?') } catch (e) { console.log((e as Error).message) }
+        pan.set(({ time }) => { if (time > 0) show(); return 45 })
+    ";
+    let project = Project::new(&[("src/main.ts", code)]);
+    let (script, loaded) = project.start();
+    assert!(loaded.recv().unwrap().unwrap().animated);
+    let (tx, updates) = mpsc::channel();
+    let ticker = script.run(move |update| drop(tx.send(update)), |_| {});
+    ticker.tick(Duration::from_secs(1));
+    let update = updates.recv_timeout(Duration::from_secs(5)).unwrap();
+    let angle = Value::Attribute(AttributeValue::Angle(45.0));
+    assert!(matches!(update.values[..], [(_, value)] if value == angle));
+    let log = project.log.lock().unwrap();
+    let logged: Vec<_> = log.iter().map(|entry| &entry.message[..]).collect();
+    assert_eq!(
+        logged,
+        [
+            "0 1 undefined 0 open Open null",
+            "0 1 undefined 0 open Open null",
+            "true false",
+            "The gobo of fixture 'spot' must be 'Open' or 'Dots' or 'Stars', or a number from 0 to 2, not \"Moon\"",
+            "The gobo of fixture 'spot' must be 'Open' or 'Dots' or 'Stars', or a number from 0 to 2, not 3",
+            "The gobo of fixture 'spot' must be 'Open' or 'Dots' or 'Stars', or a number from 0 to 2, not -1",
+            "The control of fixture 'spot' must be 'reset', or null, not \"explode\"",
+            "The strobe of fixture 'spot' must be a number, 'open' or 'closed', not 'ajar'",
+            "A colour must be a name such as 'red' or a code such as '#ff8800', not \"beige\"",
+            "1 0 0.5 45 closed Stars reset",
+        ]
+    );
 }

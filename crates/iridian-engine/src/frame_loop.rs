@@ -52,6 +52,8 @@ pub struct Tick {
     pub number: u64,
     /// When this frame was due, since the loop started. Free of scheduling jitter.
     pub time: Duration,
+    /// When the next frame is due.
+    pub next: Duration,
 }
 
 /// Decides when each frame is due.
@@ -190,6 +192,7 @@ impl Shared {
             let tick = Tick {
                 number,
                 time: deadline - start,
+                next: deadline - start + rate.period(),
             };
             // A bug in one frame must not stop all output.
             if catch_unwind(AssertUnwindSafe(|| on_frame(tick))).is_err() {

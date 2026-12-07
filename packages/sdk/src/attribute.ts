@@ -1,0 +1,306 @@
+import { bridge, checkNumber, clamp } from './bridge'
+import { color, Color, emitterNames, type ColorInput } from './color'
+import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
+import type { AnyFixture } from './fixture'
+import { assign } from './frame'
+
+/** What a function that sets an attribute in every frame can use. */
+export interface FrameContext {
+  /** In seconds, since the project was opened. Saving does not reset it. */
+  readonly time: number
+  /** The fixture's place in the group that is being set, from 0. */
+  readonly index: number
+  /** How many places there are in the group. */
+  readonly count: number
+  /** The fixture that is being set. */
+  readonly fixture: AnyFixture
+}
+
+/** Something about a fixture that can be changed, such as its intensity. */
+export interface Attribute<In, Out = In> {
+  /**
+   * Sets the attribute to a value, or to what a function returns in every frame:
+   *
+   * ```ts
+   * wash.dimmer.set(0.5)
+   * wash.dimmer.set(({ time }) => Math.sin(time) / 2 + 0.5)
+   * ```
+   */
+  set(value: In | ((frame: FrameContext) => In)): void
+  /** The value that is being sent. */
+  readonly output: Out
+}
+
+export type StrobeValue = number | 'open' | 'closed'
+
+/** A gobo by its name or its number, from 0, and how fast it shakes, from 0 to 1. */
+export type GoboInput<Name extends string = string> =
+  Name | number | { readonly slot: Name | number; readonly shake: number }
+
+/**
+ * All attributes there are. A fixture has those that its mode has channels for.
+ *
+ * The type parameters are the names of gobos, prisms and control actions.
+ */
+export interface Attributes<
+  Gobo extends string = string,
+  Prism extends string = string,
+  Action extends string = string,
+> {
+  /** Intensity, from 0 to 1. */
+  readonly dimmer: Attribute<number>
+  /** A colour, such as `'red'`, `'#ff8800'`, `rgb(1, 0.5, 0)` or `kelvin(3200)`. */
+  readonly color: Attribute<ColorInput, Color>
+  /** Degrees from the middle. */
+  readonly pan: Attribute<number>
+  /** Degrees from the middle. */
+  readonly tilt: Attribute<number>
+  /** The angle of the beam, in degrees. */
+  readonly zoom: Attribute<number>
+  /** From 0 to 1. */
+  readonly focus: Attribute<number>
+  /** From 0 to 1. */
+  readonly iris: Attribute<number>
+  /** From 0 to 1. */
+  readonly frost: Attribute<number>
+  /** Flashes per second, `'open'` or `'closed'`. */
+  readonly strobe: Attribute<StrobeValue>
+  /** A gobo by its name or its number, from 0. */
+  readonly gobo: Attribute<GoboInput<Gobo>, Gobo>
+  /** A prism by its name or its number, from 0. */
+  readonly prism: Attribute<Prism | number, Prism>
+  /** Speed and direction, from -1 to 1. */
+  readonly prismRotation: Attribute<number>
+  /** How much fog is made, from 0 to 1. */
+  readonly fog: Attribute<number>
+  /** The speed of the fan, from 0 to 1. */
+  readonly fan: Attribute<number>
+  /** Does something, such as `'reset'`, when it changes to it. `null` is nothing. */
+  readonly control: Attribute<Action | null>
+}
+
+export type AttributeName = keyof Attributes
+
+/** The names that a channel's ranges have. */
+type NameOf<C, A extends AttributeName> = C extends {
+  readonly attribute: A
+  readonly ranges: readonly (infer Range)[]
+}
+  ? Range extends { readonly value: infer Name extends string }
+    ? Name
+    : never
+  : never
+
+type NamesOfChannels<C> =
+  | (C extends { readonly attribute: `color.${string}` }
+      ? 'color'
+      : C extends { readonly attribute: infer A extends AttributeName }
+        ? A
+        : never)
+  // Without a dimmer, these are used to make one.
+  | (C extends { readonly attribute: `color.${Exclude<EmitterName, 'uv'>}` } ? 'dimmer' : never)
+  | ('closed' extends NameOf<C, 'strobe'> ? 'dimmer' : never)
+
+/** The attributes of a fixture that has certain channels. */
+export type AttributesOf<C> = Pick<
+  Attributes<NameOf<C, 'gobo'>, NameOf<C, 'prism'>, NameOf<C, 'control'>>,
+  NamesOfChannels<C>
+>
+
+/** How the values of an attribute are sent to Iridian and back. */
+interface Codec<In, Out> {
+  /** Throws if the value is wrong. `what` describes the attribute. */
+  write(target: number, value: In, what: string): void
+  /** See `op_output` in crates/iridian-script/src/ops.rs. */
+  read(numbers: readonly number[]): Out
+  /** The value if nothing sets it. */
+  initial: Out
+}
+
+// Matches ops.rs.
+const OPEN = -1
+const CLOSED = -2
+
+function number(min: number, max: number, initial = 0): Codec<number, number> {
+  return {
+    write(target, value, what) {
+      checkNumber(value, what)
+      bridge().setValue(target, clamp(value, min, max))
+    },
+    read: ([value = initial]) => value,
+    initial,
+  }
+}
+
+const colorCodec: Codec<ColorInput, Color> = {
+  write(target, value) {
+    const { red, green, blue, emitters } = color(value)
+    bridge().setColor(target, red, green, blue)
+    for (const name in emitters) {
+      const level = emitters[name as EmitterName]
+      if (level !== undefined) {
+        bridge().setEmitter(target, emitterNames.indexOf(name as EmitterName), level)
+      }
+    }
+  },
+  read([red = 0, green = 0, blue = 0, ...levels]) {
+    const known = emitterNames.map((name, i) => [name, levels[i] ?? NaN] as const)
+    const set = known.filter(([, level]) => !Number.isNaN(level))
+    return new Color(red, green, blue, Object.fromEntries(set))
+  },
+  initial: new Color(1, 1, 1),
+}
+
+const strobe: Codec<StrobeValue, StrobeValue> = {
+  write(target, value, what) {
+    if (value === 'open') return bridge().setValue(target, OPEN)
+    if (value === 'closed') return bridge().setValue(target, CLOSED)
+    if (typeof value === 'string') {
+      throw new TypeError(`${what} must be a number, 'open' or 'closed', not '${value as string}'`)
+    }
+    checkNumber(value, what)
+    bridge().setValue(target, Math.max(value, 0))
+  },
+  read([value = OPEN]) {
+    return value === OPEN ? 'open' : value === CLOSED ? 'closed' : value
+  },
+  initial: 'open',
+}
+
+function slot(names: readonly string[]): Codec<GoboInput, string> {
+  return {
+    write(target, value, what) {
+      const isObject = typeof value === 'object' && value !== null
+      const slot = isObject ? value.slot : value
+      const index = typeof slot === 'string' ? names.indexOf(slot) : slot
+      if (!Number.isInteger(index) || index < 0 || index >= names.length) {
+        throw new Error(
+          `${what} must be ${oneOf(names)}, or a number from 0 to ${names.length - 1}, not ${bridge().inspect(slot)}`,
+        )
+      }
+      if (!isObject) return bridge().setValue(target, index)
+      checkNumber(value.shake, `The shake of ${what}`)
+      bridge().setValue(target, index, clamp(value.shake, 0, 1))
+    },
+    read: ([index = 0]) => names[index] ?? '',
+    initial: names[0] ?? '',
+  }
+}
+
+function action(names: readonly string[]): Codec<string | null, string | null> {
+  return {
+    write(target, value, what) {
+      const index = value === null ? -1 : names.indexOf(value)
+      if (index === -1 && value !== null) {
+        throw new Error(`${what} must be ${oneOf(names)}, or null, not ${bridge().inspect(value)}`)
+      }
+      bridge().setValue(target, index)
+    },
+    read: ([index = -1]) => names[index] ?? null,
+    initial: null,
+  }
+}
+
+function oneOf(names: readonly string[]): string {
+  return names.map((name) => `'${name}'`).join(' or ')
+}
+
+/** The names of what an attribute can be set to. Iridian knows them by their position. */
+function rangeNames(channels: readonly ChannelSpec[], attribute: AttributeName): string[] {
+  const ranges = channels.find((channel) => channel.attribute === attribute)?.ranges ?? []
+  const names = ranges.map((range) => range.value).filter((value) => typeof value === 'string')
+  return [...new Set(names)]
+}
+
+function codecFor(
+  attribute: AttributeName,
+  channels: readonly ChannelSpec[],
+  { physical }: FixtureDefinition,
+): Codec<never, unknown> {
+  switch (attribute) {
+    case 'color':
+      return colorCodec
+    case 'strobe':
+      return strobe
+    case 'gobo':
+      return slot(rangeNames(channels, 'gobo'))
+    case 'prism':
+      return slot(rangeNames(channels, 'prism'))
+    case 'control':
+      return action(rangeNames(channels, 'control'))
+    case 'pan':
+    case 'tilt':
+      return number(-Infinity, Infinity)
+    case 'zoom': {
+      const angle = physical?.beamAngle
+      return number(0, 360, typeof angle === 'object' ? angle[0] : angle)
+    }
+    case 'prismRotation':
+      return number(-1, 1)
+    default:
+      return number(0, 1)
+  }
+}
+
+/** The names of the attributes that a fixture with these channels has. */
+export function attributeNames(channels: readonly ChannelSpec[]): Set<AttributeName> {
+  const names = new Set<AttributeName>()
+  for (const { attribute, ranges } of channels) {
+    if (!attribute) continue
+    const [name, part] = attribute.split('.') as [AttributeName, EmitterName | undefined]
+    names.add(name)
+    const emits = part !== undefined && part !== 'uv' && emitterNames.includes(part)
+    const closes = name === 'strobe' && ranges?.some((range) => range.value === 'closed')
+    if (emits || closes) names.add('dimmer')
+  }
+  return names
+}
+
+/** An attribute of a fixture. */
+export class FixtureAttribute implements Attribute<unknown> {
+  readonly #fixture: AnyFixture
+  readonly #name: AttributeName
+  readonly #codec: Codec<never, unknown>
+  #target: number | undefined
+
+  constructor(fixture: AnyFixture, name: AttributeName, channels: readonly ChannelSpec[]) {
+    this.#fixture = fixture
+    this.#name = name
+    this.#codec = codecFor(name, channels, fixture.definition)
+  }
+
+  // Only when needed, as most attributes are never used.
+  #number(): number {
+    this.#target ??= bridge().target({
+      type: 'attribute',
+      fixture: this.#fixture.id,
+      attribute: this.#name,
+    })
+    return this.#target
+  }
+
+  set(value: unknown): void {
+    this.setIn(value, () => [0, 1])
+  }
+
+  /** Sets it as a member of a group. `place` tells its index and how many there are. */
+  setIn(value: unknown, place: () => readonly [index: number, count: number]): void {
+    const target = this.#number()
+    const fixture = this.#fixture
+    const what = `The ${this.#name} of fixture '${fixture.id}'`
+    assign<unknown, FrameContext>(
+      target,
+      value,
+      (value) => this.#codec.write(target, value as never, what),
+      (time) => {
+        const [index, count] = place()
+        return { time, index, count, fixture }
+      },
+    )
+  }
+
+  get output(): unknown {
+    const numbers = bridge().output(this.#number())
+    return numbers.length === 0 ? this.#codec.initial : this.#codec.read(numbers)
+  }
+}

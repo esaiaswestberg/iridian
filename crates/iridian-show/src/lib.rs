@@ -1,5 +1,6 @@
 //! Runs a project: ties together the engine, the script and the outputs.
 
+mod frames;
 mod log;
 pub mod offline;
 mod outputs;
