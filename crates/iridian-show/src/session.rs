@@ -310,7 +310,14 @@ impl Session {
             let message = format!("Changes to the project will not be noticed: {e}");
             shared.log.write(LogLevel::Error, message);
         });
-        let sync = Sync::start(shared.engine.commands(), shared.log.clone(), {
+        let network = {
+            let shared = Arc::downgrade(&shared);
+            move || match shared.upgrade() {
+                Some(shared) => shared.outputs.lock().unwrap().artnet(),
+                None => Err(io::ErrorKind::NotConnected.into()),
+            }
+        };
+        let sync = Sync::start(shared.engine.commands(), shared.log.clone(), network, {
             // Not all of it, as that has to end with the session.
             let shared = Arc::downgrade(&shared);
             move || {

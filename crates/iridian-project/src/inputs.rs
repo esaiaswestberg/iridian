@@ -1,6 +1,9 @@
 //! The inputs in a manifest.
 
-use std::{collections::BTreeMap, net::IpAddr};
+use std::{
+    collections::BTreeMap,
+    net::{IpAddr, Ipv4Addr},
+};
 
 use regex::Regex;
 use schemars::JsonSchema;
@@ -24,6 +27,23 @@ pub struct TimecodeConfig {
     /// The MIDI device that MTC is from: a name from `midi`, or that of the device itself. Any, if left
     /// out.
     pub mtc: Option<String>,
+    pub artnet: ArtNetTimecodeConfig,
+}
+
+/// How Art-Net timecode is received.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct ArtNetTimecodeConfig {
+    /// The IP address that it has to be from. Any, if left out.
+    #[schemars(with = "Option<String>")]
+    pub from: Option<Ipv4Addr>,
+    /// The UDP port, if it is not the standard 6454.
+    #[schemars(range(min = 1))]
+    pub port: Option<u16>,
+    /// The address of the network to listen on, such as `127.0.0.1` for this computer only. Only for
+    /// other ports than 6454.
+    #[schemars(with = "Option<String>")]
+    pub host: Option<Ipv4Addr>,
 }
 
 /// How OSC messages are received.
@@ -83,6 +103,9 @@ impl InputsConfig {
         }
         if self.osc.port == 0 || self.osc.feedback_port == Some(0) {
             return Err("inputs.osc: a port must be at least 1".into());
+        }
+        if self.timecode.artnet.port == Some(0) {
+            return Err("inputs.timecode.artnet: a port must be at least 1".into());
         }
         Ok(())
     }

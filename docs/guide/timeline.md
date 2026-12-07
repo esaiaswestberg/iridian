@@ -17,6 +17,19 @@ transport.play(); transport.pause(); transport.seek('00:01:00:00')
 
 With external timecode (MTC, LTC or Art-Net) the transport follows the incoming signal, and play, pause and seek do nothing. When timecode drops out, Iridian freewheels for `transport.freewheel` seconds (1 by default), then holds.
 
+Where timecode comes from:
+
+- `'mtc'`: any MIDI device, or [the one you choose](inputs.md#midi-timecode).
+- `'artnet-tc'`: whoever sends Art-Net timecode to this computer, at any of its frame rates. With several, Iridian follows the first, until that is silent for a second. To follow a certain one, say so in `iridian.json`:
+
+  ```json
+  "inputs": {
+    "timecode": { "artnet": { "from": "192.168.1.20" } }
+  }
+  ```
+
+  `port` listens on another port than 6454, and `host` only on the network with that address, such as `127.0.0.1` for this computer.
+
 The transport carries on when you save. `play()`, `pause()` and `seek()` **while the code loads** only count when the project has just been opened, and a source that was changed later stays until the code says a different one. The frame rate can only be set while the code loads.
 
 ## Audio tracks

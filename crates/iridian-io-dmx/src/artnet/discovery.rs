@@ -4,11 +4,14 @@ use std::{
     collections::BTreeMap,
     io,
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket},
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
-use super::{PortAddress, packet};
+use super::{ArtTimecode, PortAddress, packet};
 use crate::udp;
 
 /// Between polls, as the specification recommends.
@@ -42,6 +45,24 @@ struct State {
 pub struct ArtNet {
     socket: UdpSocket,
     state: Mutex<State>,
+    /// Those who want to know about timecode.
+    listeners: Mutex<Vec<(u64, OnTimecode)>>,
+}
+
+/// Receives who has sent timecode, when it came, and what it is.
+type OnTimecode = Box<dyn FnMut(Ipv4Addr, Instant, ArtTimecode) + Send>;
+
+/// Receives timecode, until dropped.
+pub struct TimecodeListener {
+    network: Arc<ArtNet>,
+    number: u64,
+}
+
+impl Drop for TimecodeListener {
+    fn drop(&mut self) {
+        let mut listeners = self.network.listeners.lock().unwrap();
+        listeners.retain(|(number, _)| *number != self.number);
+    }
 }
 
 impl ArtNet {
@@ -50,16 +71,41 @@ impl ArtNet {
     pub fn open(port: u16) -> io::Result<Arc<Self>> {
         // If another program insists on having the port for itself, only discovery is lost.
         let socket = udp::open(port).or_else(|_| udp::open(0))?;
+        Self::start(socket)
+    }
+
+    /// Opens an address only to receive from it.
+    pub fn open_at(address: SocketAddrV4) -> io::Result<Arc<Self>> {
+        Self::start(udp::open_at(address)?)
+    }
+
+    fn start(socket: UdpSocket) -> io::Result<Arc<Self>> {
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         let this = Arc::new(Self {
             socket,
             state: Mutex::default(),
+            listeners: Mutex::default(),
         });
         let weak = Arc::downgrade(&this);
         std::thread::Builder::new()
             .name("artnet discovery".into())
             .spawn(move || discover(&weak))?;
         Ok(this)
+    }
+
+    /// Calls a function with all timecode, on another thread. It must not wait.
+    pub fn listen(
+        self: &Arc<Self>,
+        on_timecode: impl FnMut(Ipv4Addr, Instant, ArtTimecode) + Send + 'static,
+    ) -> TimecodeListener {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, Relaxed);
+        let listener: (_, OnTimecode) = (number, Box::new(on_timecode));
+        self.listeners.lock().unwrap().push(listener);
+        TimecodeListener {
+            network: self.clone(),
+            number,
+        }
     }
 
     pub(super) fn socket(&self) -> &UdpSocket {
@@ -123,6 +169,13 @@ impl ArtNet {
             // Such as "connection refused" from a host that is not listening.
             Err(_) => return std::thread::sleep(Duration::from_millis(20)),
         };
+        if let Some(timecode) = packet::parse_timecode(&buffer[..length]) {
+            let now = Instant::now();
+            for (_, on_timecode) in self.listeners.lock().unwrap().iter_mut() {
+                on_timecode(*sender.ip(), now, timecode);
+            }
+            return;
+        }
         let Some(reply) = packet::parse_poll_reply(&buffer[..length]) else {
             return;
         };

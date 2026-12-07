@@ -26,6 +26,33 @@ pub fn dmx(address: PortAddress, sequence: u8, slots: &Slots) -> [u8; 18 + 512] 
     packet
 }
 
+/// What is in an ArtTimeCode packet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArtTimecode {
+    /// Tells apart what is from the same sender.
+    pub stream: u8,
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub frames: u8,
+    /// 24, 25, 29.97 (drop-frame) or 30 frames per second, from 0 to 3.
+    pub rate: u8,
+}
+
+pub fn parse_timecode(packet: &[u8]) -> Option<ArtTimecode> {
+    if packet.len() < 19 || &packet[..10] != b"Art-Net\0\x00\x97" || packet[18] > 3 {
+        return None;
+    }
+    Some(ArtTimecode {
+        stream: packet[13],
+        frames: packet[14],
+        seconds: packet[15],
+        minutes: packet[16],
+        hours: packet[17],
+        rate: packet[18],
+    })
+}
+
 /// What is used of an ArtPollReply.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PollReply {
