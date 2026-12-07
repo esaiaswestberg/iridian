@@ -11,11 +11,11 @@ const main = surface('Main', { grid: [12, 8] })      // 12 columns × 8 rows
 const fx   = surface('Effects', { grid: [8, 4], color: '#7a3cff' })
 ```
 
-Surfaces appear as tabs in the Surfaces panel, in declaration order.
+Surfaces appear as tabs in the Surfaces panel, in declaration order. Without a `grid`, a surface has 12 columns and 8 rows. `color` is that of the tab and its controls.
 
 ## Controls
 
-Every control takes a label and options with `at: [col, row]` (0-based) and an optional `size: [cols, rows]`. Overlapping controls are an error.
+Every control takes a label and options with `at: [col, row]` (0-based) and an optional `size: [cols, rows]`. Controls that overlap or do not fit on the grid are errors, and the last version that worked keeps running.
 
 ```ts
 const master = main.fader('Master', { at: [0, 0], size: [1, 4], default: 1 })

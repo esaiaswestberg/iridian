@@ -5,13 +5,14 @@ use std::{fmt, sync::Arc};
 use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition, MapperOptions};
 use serde::Deserialize;
 
-use crate::Location;
+use crate::{Location, Surfaces};
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Declarations {
     pub fixtures: Vec<FixtureDeclaration>,
     pub groups: Vec<GroupDeclaration>,
+    pub surfaces: Surfaces,
     /// The values written to the base layer, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.

@@ -1061,6 +1061,75 @@ select({ has: 'pan' }).mirrored().pan.set(1)",
 }
 
 #[test]
+fn surfaces_are_declared() {
+    let files = [(
+        "src/main.ts",
+        "import { surface } from '@iridian/sdk'
+const main = surface('Main', { grid: [4, 3], color: '#7a3cff' })
+  main.label('Washes', { at: [1, 2], size: [2, 1] })
+surface('Plain')",
+    )];
+    let loaded = Project::new(&files).load().unwrap();
+    let surfaces = loaded.declarations.surfaces;
+    let [main, plain] = &surfaces.surfaces[..] else {
+        panic!("{surfaces:?}")
+    };
+    assert_eq!((&main.name[..], main.grid), ("Main", [4, 3]));
+    assert_eq!(main.color.as_deref(), Some("#7a3cff"));
+    assert_eq!(main.declared_at.as_ref().unwrap().line, 2);
+    assert_eq!((&plain.name[..], plain.grid), ("Plain", [12, 8]));
+    let [label] = &surfaces.controls[..] else {
+        panic!("{surfaces:?}")
+    };
+    assert_eq!((label.at, label.size), ([1, 2], [2, 1]));
+    let location = label.declared_at.as_ref().unwrap();
+    assert_eq!((location.line, location.column), (3, 8));
+}
+
+#[test]
+fn nonsense_surfaces_are_errors() {
+    for (code, expected) in [
+        ("surface('')", "A surface's name must be a string, not \"\""),
+        (
+            "surface('A'); surface('A')",
+            "There is already a surface named 'A', at src/main.ts:1:41",
+        ),
+        (
+            "surface('A', { grid: [0, 1] })",
+            "The number of columns of surface 'A' must be a whole number from 1 to 64, not 0",
+        ),
+        (
+            "surface('A', { grid: 5 as any })",
+            "The grid of surface 'A' must be two numbers, such as [1, 2], not 5",
+        ),
+        (
+            "surface('A', { color: 'red' as any })",
+            "The colour of surface 'A' must be a code",
+        ),
+        (
+            "surface('A').label('x', { at: [1.5, 0] })",
+            "The column of 'x' on surface 'A' must be a whole number from 0 to 63, not 1.5",
+        ),
+        (
+            "surface('A').label('x', {} as any)",
+            "The place of 'x' on surface 'A' must be two numbers",
+        ),
+        (
+            "(surface('A') as any).label('x')",
+            "'x' on surface 'A' needs options that say where it is",
+        ),
+        (
+            "(surface('A') as any).label()",
+            "A control on surface 'A' needs a label, not undefined",
+        ),
+    ] {
+        let code = format!("import {{ surface }} from '@iridian/sdk'; {code}");
+        let error = error(&[("src/main.ts", &code)]);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn a_script_that_fills_typed_arrays_is_stopped() {
     for code in [
         "const all = []; for (;;) all.push(new Float64Array(1 << 20).fill(1))",
