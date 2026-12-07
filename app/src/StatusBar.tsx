@@ -50,6 +50,10 @@ function ScriptStatus({ script }: { script: NonNullable<CoreState['script']> }) 
     case 'stopped':
       return <span className="error">stopped, holding the last values</span>
     case 'running':
-      return <span className="status-value">loaded in {script.loadTime} ms</span>
+      return (
+        <span className="status-value">
+          {(script.frameTime / 10).toFixed(1)} ms/frame, loaded in {script.loadTime} ms
+        </span>
+      )
   }
 }

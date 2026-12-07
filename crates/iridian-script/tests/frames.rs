@@ -9,7 +9,8 @@ use std::{
 use iridian_core::show::Value;
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, LogEntry, Script, ScriptOptions, Ticker, TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, LogEntry, Script, ScriptOptions, Ticker,
+    TranspileCache,
 };
 
 /// A script that has loaded. Time only passes when it is told to.
@@ -39,8 +40,10 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             project: dir.path().into(),
             entry: "src/main.ts".into(),
             cache: TranspileCache::default(),
+            code: None,
             load_limit: LOAD_LIMIT,
             frame_limit: FRAME_LIMIT,
+            frame_budget: FRAME_BUDGET,
             time: Arc::new(|| Duration::ZERO),
             log: Arc::new({
                 let log = log.clone();
@@ -350,4 +353,55 @@ fn promises_can_wait_for_timers() {
     }
     assert_eq!(lit, 3);
     assert_eq!(show.logged(), ["done"]);
+}
+
+#[test]
+fn frames_that_take_too_long_are_warned_about() {
+    let mut show = Show::new(
+        "const second = fixture(Dimmer, { id: 'second', universe: 1, address: 2 })
+        const work = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) {} }
+        front.dimmer.set(() => { work(1); return 0 })
+        second.dimmer.set(() => { work(12); return 0 })",
+    );
+    show.next();
+    // Once may be for any reason.
+    show.next();
+    assert_eq!(show.logged(), [""; 0]);
+    for _ in 0..20 {
+        show.next();
+    }
+    let log = std::mem::take(&mut *show.log.lock().unwrap());
+    let [warning] = &log[..] else {
+        panic!("{log:?}")
+    };
+    assert!(
+        warning.message.starts_with("The code takes 1")
+            && warning
+                .message
+                .contains(" ms per frame, which is more than 5.0 ms. 1")
+            && warning
+                .message
+                .ends_with(" ms of that is for the function that sets the dimmer of 'second'"),
+        "{warning:?}"
+    );
+    assert_eq!(warning.location.as_ref().unwrap().line, 7);
+}
+
+#[test]
+fn typed_arrays_have_a_limit() {
+    let mut show = Show::new(
+        "try { new Float64Array(64 << 20) } catch (e) { console.log(`${e}`) }
+        front.dimmer.set(() => { new Float64Array(8 << 20).fill(1); return 1 })",
+    );
+    assert_eq!(
+        show.logged(),
+        ["RangeError: Array buffer allocation failed"]
+    );
+    // Those that are no longer used do not count.
+    for _ in 0..20 {
+        show.next();
+    }
+    let errors = show.logged();
+    let budget = |line: &String| line.starts_with("The code takes");
+    assert!(errors.iter().all(budget), "{errors:?}");
 }

@@ -19,8 +19,8 @@ use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
-    FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError, ScriptOptions, Ticker,
-    TranspileCache,
+    Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError,
+    ScriptOptions, Ticker, TranspileCache,
 };
 
 use serde_json::Value;
@@ -55,6 +55,27 @@ pub struct ScriptStatus {
     pub state: ScriptState,
     /// How long the last successful load took.
     pub load_time: Option<Duration>,
+    /// How long the code takes to compute a frame.
+    pub frame_time: Duration,
+}
+
+/// How to open a project.
+#[derive(Clone, Debug)]
+pub struct SessionOptions {
+    /// Whether to send anything, until told otherwise.
+    pub outputs_enabled: bool,
+    /// How long code must have run to be started again if it stops by itself. If it stops sooner, it
+    /// would only do so again.
+    pub restart_after: Duration,
+}
+
+impl Default for SessionOptions {
+    fn default() -> Self {
+        Self {
+            outputs_enabled: true,
+            restart_after: Duration::from_secs(10),
+        }
+    }
 }
 
 enum Message {
@@ -89,16 +110,27 @@ struct Shared {
     frames: Arc<Frames>,
 }
 
+/// How much of the average the last frame makes up.
+const SMOOTHING: f64 = 0.1;
+
 /// How the engine tells the running code about frames.
 #[derive(Default)]
 struct Frames {
     /// When the next frame is due, in nanoseconds.
     next: AtomicU64,
+    /// How long the code takes to compute one on average, in nanoseconds.
+    cost: AtomicU64,
     /// Nothing until there is code.
     ticker: ArcSwapOption<Ticker>,
 }
 
 impl Frames {
+    fn add_cost(&self, duration: Duration) {
+        let before = self.cost.load(SeqCst) as f64;
+        let cost = before + (duration.as_nanos() as f64 - before) * SMOOTHING;
+        self.cost.store(cost as u64, SeqCst);
+    }
+
     /// Called by the engine, so this does not wait.
     fn tick(&self, tick: Tick) {
         self.next.store(tick.next.as_nanos() as u64, SeqCst);
@@ -121,21 +153,20 @@ impl Session {
     /// Opens a project and starts loading its code, now and whenever it changes. The session opens even if that fails later, so
     /// that the code can be fixed.
     pub fn open(project: &Path, log: Arc<Log>) -> Result<Self, OpenError> {
-        Self::open_with(project, log, true)
+        Self::open_with(project, log, SessionOptions::default())
     }
 
-    /// As `open`, but sends nothing until told to if `outputs_enabled` is false.
     pub fn open_with(
         project: &Path,
         log: Arc<Log>,
-        outputs_enabled: bool,
+        options: SessionOptions,
     ) -> Result<Self, OpenError> {
         let project = project
             .canonicalize()
             .map_err(|e| OpenError::Folder(project.into(), e))?;
         let manifest = Manifest::load(&project)?;
         let outputs = Arc::new(Outputs::new());
-        outputs.set_enabled(outputs_enabled);
+        outputs.set_enabled(options.outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
         let frames = Arc::new(Frames::default());
@@ -162,7 +193,9 @@ impl Session {
             messages: messages.clone(),
             cache: TranspileCache::default(),
             generation: 0,
+            restart_after: options.restart_after,
             entry: None,
+            outdated: false,
             loading: None,
             running: None,
         };
@@ -209,7 +242,10 @@ impl Session {
     }
 
     pub fn script(&self) -> ScriptStatus {
-        self.shared.script.lock().unwrap().clone()
+        ScriptStatus {
+            frame_time: Duration::from_nanos(self.shared.frames.cost.load(SeqCst)),
+            ..self.shared.script.lock().unwrap().clone()
+        }
     }
 
     /// The show that is running.
@@ -288,12 +324,23 @@ fn frame_rate(manifest: &Manifest) -> FrameRate {
     FrameRate::new(manifest.frame_rate).unwrap_or_default()
 }
 
+fn problem(message: String) -> ScriptError {
+    ScriptError {
+        message,
+        location: None,
+        stack: vec![],
+    }
+}
+
 /// Decides which version of the code is running.
 struct Controller {
     shared: Arc<Shared>,
     messages: Sender<Message>,
     cache: TranspileCache,
     generation: u64,
+    restart_after: Duration,
+    /// Whether what runs is not the code on disk, as that could not be loaded.
+    outdated: bool,
     /// The entry point of the latest load. Nothing if the manifest was invalid.
     entry: Option<String>,
     loading: Option<Loading>,
@@ -304,13 +351,19 @@ struct Controller {
 struct Running {
     generation: u64,
     _script: Script,
+    code: Arc<Code>,
+    entry: String,
+    since: Instant,
     /// By itself.
     stopped: bool,
 }
 
 struct Loading {
     script: Script,
+    entry: String,
     started: Instant,
+    /// Whether this is the code that was running before, and not that on disk.
+    restart: bool,
 }
 
 impl Controller {
@@ -342,14 +395,43 @@ impl Controller {
         // If one is still loading, it is out of date.
         self.loading = None;
         self.generation += 1;
-        let generation = self.generation;
         let started = Instant::now();
-        let script = match self.start(generation) {
-            Ok(script) => script,
+        let (script, entry) = match self.start_from_disk() {
+            Ok(started) => started,
             Err(error) => return self.failed(&error),
         };
-        self.loading = Some(Loading { script, started });
+        self.loading = Some(Loading {
+            script,
+            entry,
+            started,
+            restart: false,
+        });
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
+    }
+
+    /// Starts the code that was running again, if it has stopped by itself. Returns whether it does.
+    fn restart(&mut self) -> bool {
+        let Some(running) = &self.running else {
+            return false;
+        };
+        let worked = running.since.elapsed() >= self.restart_after;
+        if !running.stopped || !worked || self.loading.is_some() {
+            return false;
+        }
+        let (entry, code) = (running.entry.clone(), running.code.clone());
+        self.generation += 1;
+        let Ok(script) = self.start(entry.clone(), Some(code)) else {
+            return false;
+        };
+        let message = "Starting the code that was running again";
+        self.shared.log.write(LogLevel::Warn, message);
+        self.loading = Some(Loading {
+            script,
+            entry,
+            started: Instant::now(),
+            restart: true,
+        });
+        true
     }
 
     /// Applies a change to the manifest, without running the code again unless that is needed.
@@ -367,23 +449,27 @@ impl Controller {
         outputs.apply(manifest, &shared.project, &shared.log);
     }
 
-    fn start(&mut self, generation: u64) -> Result<Script, ScriptError> {
+    fn start_from_disk(&mut self) -> Result<(Script, String), ScriptError> {
         self.entry = None;
-        let problem = |message: String| ScriptError {
-            message,
-            location: None,
-            stack: vec![],
-        };
         let project = self.shared.project.clone();
         let manifest = Manifest::load(&project).map_err(|e| problem(e.to_string()))?;
         self.apply(&manifest);
         self.entry = Some(manifest.entry.clone());
+        let script = self.start(manifest.entry.clone(), None)?;
+        Ok((script, manifest.entry))
+    }
+
+    /// Starts to load the project's files, or other code instead.
+    fn start(&self, entry: String, code: Option<Arc<Code>>) -> Result<Script, ScriptError> {
+        let generation = self.generation;
         let options = ScriptOptions {
-            project,
-            entry: manifest.entry,
+            project: self.shared.project.clone(),
+            entry,
             cache: self.cache.clone(),
+            code,
             load_limit: LOAD_LIMIT,
             frame_limit: FRAME_LIMIT,
+            frame_budget: FRAME_BUDGET,
             time: Arc::new({
                 let frames = self.shared.frames.clone();
                 move || Duration::from_nanos(frames.next.load(SeqCst))
@@ -404,8 +490,10 @@ impl Controller {
         let Some(loading) = self.loading.take() else {
             return;
         };
+        let restart = loading.restart;
         let loaded = match result {
             Ok(loaded) => loaded,
+            Err(error) if restart => return self.restart_failed(&error),
             Err(error) => return self.failed(&error),
         };
         let show = match ShowGraph::build(&loaded.declarations) {
@@ -425,14 +513,25 @@ impl Controller {
         self.running = Some(Running {
             generation: self.generation,
             _script: loading.script,
+            code: loaded.code,
+            entry: loading.entry,
+            since: Instant::now(),
             stopped: false,
         });
-        self.execute(&loaded.declarations.commands);
+        // What it did when it was first loaded may have been undone on purpose.
+        if !restart {
+            self.execute(&loaded.declarations.commands);
+        }
 
         let load_time = loading.started.elapsed();
+        self.outdated &= restart;
         *self.shared.script.lock().unwrap() = ScriptStatus {
-            state: ScriptState::Running,
+            state: match self.outdated {
+                true => ScriptState::Failed,
+                false => ScriptState::Running,
+            },
             load_time: Some(load_time),
+            frame_time: Duration::ZERO,
         };
         let mut message = format!("Loaded in {:.0} ms", load_time.as_secs_f64() * 1e3);
         if !diff.is_empty() {
@@ -448,6 +547,7 @@ impl Controller {
         // the session open.
         let generation = self.generation;
         let log = self.shared.log.clone();
+        let frames = self.shared.frames.clone();
         let messages = self.messages.clone();
         let stopped = messages.clone();
         let mut places = Places::new(show.graph.clone(), &loaded.targets);
@@ -455,6 +555,7 @@ impl Controller {
             move |update| {
                 let problem = |message| log.write(LogLevel::Error, message);
                 show.set_overlay(places.overlay(&update, problem));
+                frames.add_cost(update.duration);
                 if !update.commands.is_empty() {
                     let commands = update.commands;
                     let _ = messages.send(Message::Commands {
@@ -487,19 +588,29 @@ impl Controller {
         if let Some(running) = &mut self.running {
             running.stopped = true;
         }
+        let restarting = self.restart();
         let mut script = self.shared.script.lock().unwrap();
         // Otherwise there is newer code on disk, and how that is doing matters more.
+        if script.state == ScriptState::Running && !restarting {
+            script.state = ScriptState::Stopped;
+        }
+    }
+
+    fn restart_failed(&self, error: &ScriptError) {
+        self.shared.log.script_error(error);
+        let mut script = self.shared.script.lock().unwrap();
         if script.state == ScriptState::Running {
             script.state = ScriptState::Stopped;
         }
     }
 
-    fn failed(&self, error: &ScriptError) {
+    fn failed(&mut self, error: &ScriptError) {
         self.shared.log.script_error(error);
         self.keep_going();
     }
 
-    fn keep_going(&self) {
+    fn keep_going(&mut self) {
+        self.outdated = true;
         let running = match &self.running {
             Some(running) if running.stopped => "Everything keeps the value it has",
             Some(_) => "The last version that worked is still running",
@@ -507,5 +618,7 @@ impl Controller {
         };
         self.shared.log.write(LogLevel::Warn, running);
         self.shared.script.lock().unwrap().state = ScriptState::Failed;
+        // It may have stopped while this was loading.
+        self.restart();
     }
 }

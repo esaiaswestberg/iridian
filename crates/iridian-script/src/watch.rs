@@ -46,6 +46,14 @@ impl FunctionInfo {
         }
     }
 
+    /// For the middle of a sentence.
+    pub fn name(&self) -> String {
+        match &self.kind {
+            FunctionKind::Sets(what) => format!("the function that sets {what}"),
+            FunctionKind::Callback(what) => what.clone(),
+        }
+    }
+
     /// What to say if it throws something.
     pub fn failed(&self, message: &str) -> String {
         match &self.kind {
@@ -70,6 +78,16 @@ pub struct Watch {
     functions: Mutex<HashMap<u32, FunctionInfo>>,
     /// The number of the next callback.
     next_callback: AtomicU32,
+    /// How long everything in this frame has taken so far, in nanoseconds, by target or callback.
+    spent: Mutex<HashMap<i64, u64>>,
+}
+
+/// What a frame has cost.
+#[derive(Clone, Debug)]
+pub struct Cost {
+    pub total: Duration,
+    /// What took the longest, if it was a function. Functions at the same place count as one.
+    pub most: Option<(FunctionInfo, Duration)>,
 }
 
 /// How a frame went.
@@ -89,6 +107,7 @@ impl Watch {
             stopped: Mutex::default(),
             functions: Mutex::default(),
             next_callback: AtomicU32::new(FIRST_CALLBACK),
+            spent: Mutex::default(),
         }
     }
 
@@ -106,7 +125,31 @@ impl Watch {
 
     /// Nothing is running that could take too long.
     pub fn idle(&self) {
-        self.started.store(0, SeqCst);
+        let started = self.started.swap(0, SeqCst);
+        if started != 0 {
+            let time = self.now().saturating_sub(started);
+            let current = self.current.load(SeqCst);
+            *self.spent.lock().unwrap().entry(current).or_default() += time;
+        }
+    }
+
+    /// What has run since this was last called. The details are only worked out if it took longer
+    /// than it should.
+    pub fn take_cost(&self, budget: Duration) -> Cost {
+        let spent = std::mem::take(&mut *self.spent.lock().unwrap());
+        let total = Duration::from_nanos(spent.values().sum());
+        if total <= budget {
+            return Cost { total, most: None };
+        }
+        let mut by_place: HashMap<_, (Option<FunctionInfo>, u64)> = HashMap::new();
+        for (number, time) in spent {
+            let function = self.function(number);
+            let place = function.as_ref().map(|f| f.location.clone());
+            by_place.entry(place).or_insert((function, 0)).1 += time;
+        }
+        let most = by_place.into_values().max_by_key(|(_, time)| *time);
+        let most = most.and_then(|(f, time)| Some((f?, Duration::from_nanos(time))));
+        Cost { total, most }
     }
 
     /// The script is done with a frame. If it was stopped, it can carry on with the next.

@@ -14,7 +14,8 @@ use iridian_core::{
 use iridian_engine::{Clock, FakeClock, FrameRate, Pacer, Renderer, Tick};
 use iridian_project::Manifest;
 use iridian_script::{
-    FRAME_LIMIT, LOAD_LIMIT, LogEntry, LogLevel, Script, ScriptOptions, TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, LogEntry, LogLevel, Script, ScriptOptions,
+    TranspileCache,
 };
 
 use crate::frames::Places;
@@ -50,8 +51,10 @@ pub fn record(
         project: project.into(),
         entry: manifest.entry,
         cache: TranspileCache::default(),
+        code: None,
         load_limit: LOAD_LIMIT,
         frame_limit: FRAME_LIMIT,
+        frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
         log: log.clone(),
     };

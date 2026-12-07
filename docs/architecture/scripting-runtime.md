@@ -44,11 +44,11 @@ Computed signals are pulled: reading one checks whether what it was computed fro
 ## Isolation and the watchdog
 
 - The script thread is separate from the engine thread. The engine never blocks on it.
-- Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
+- Per-frame callbacks have a **time budget** (default 5 ms in total). If three of the last 64 frames took longer, there is a warning in the log, at most every ten seconds, that names the function that took the most. The first frame after a load is exempt, because V8 has not optimised the code yet. The status bar shows the average.
 - If loading takes more than **5 s**, the script is terminated and counts as failed to load.
 - If a single call exceeds a **hard limit** (250 ms), the watchdog calls `terminate_execution`. The function is not called again and what it sets keeps its value, while everything else carries on. This applies to handlers too ([ADR-0016](../adr/0016-per-frame-functions.md)).
-- If that does not stop it, the script counts as stopped. Everything keeps its value until the code changes, which starts a new isolate without waiting for the old one.
-- The V8 heap limit is configured, and near-OOM stops the script in the same way. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
+- If that does not stop it, the script counts as stopped. Everything keeps its value meanwhile, and a new isolate is started without waiting for the old one ([ADR-0017](../adr/0017-restarting-scripts.md)).
+- Near its **heap limit** (256 MB), the script is stopped in the same way. Typed arrays have a limit of their own, also 256 MB. Making a single one that is beyond it throws a `RangeError`. As there are still ways around both, the script is also stopped if the app grows by more than 1 GB while it runs.
 
 ## SDK ↔ engine protocol
 

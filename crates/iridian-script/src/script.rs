@@ -22,10 +22,10 @@ use iridian_core::show::{Command, Declarations, Target, Value};
 use tokio::sync::Notify;
 
 use crate::{
-    LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
+    Code, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
-    ops,
-    watch::{Ended, Watch},
+    memory, ops,
+    watch::{Cost, Ended, Watch},
 };
 
 /// How long loading may take. Anything that takes longer is stuck.
@@ -33,6 +33,14 @@ pub const LOAD_LIMIT: Duration = Duration::from_secs(5);
 /// How long a function that sets something in every frame may take. Anything that takes longer is
 /// stuck.
 pub const FRAME_LIMIT: Duration = Duration::from_millis(250);
+/// How long everything in a frame should take. Anything that takes longer is worth a warning.
+pub const FRAME_BUDGET: Duration = Duration::from_millis(5);
+/// There is a warning if this many of the last frames were over budget.
+const OVER_BUDGET: (u32, u32) = (3, 64);
+/// How often there is such a warning.
+const BUDGET_INTERVAL: Duration = Duration::from_secs(10);
+/// How often the app's memory is looked at.
+const MEMORY_INTERVAL: Duration = Duration::from_millis(250);
 /// How long a function may take to stop, once it has been told to.
 const STOP_LIMIT: Duration = Duration::from_secs(2);
 /// How often errors that are not from any one function are reported.
@@ -50,10 +58,14 @@ pub struct ScriptOptions {
     /// The module to run, relative to the project.
     pub entry: String,
     pub cache: TranspileCache,
+    /// What to load instead of the project's files.
+    pub code: Option<Arc<Code>>,
     /// Normally [`LOAD_LIMIT`].
     pub load_limit: Duration,
     /// Normally [`FRAME_LIMIT`].
     pub frame_limit: Duration,
+    /// Normally [`FRAME_BUDGET`].
+    pub frame_budget: Duration,
     /// The time for functions that are called while loading.
     pub time: Arc<dyn Fn() -> Duration + Send + Sync>,
     /// Receives what is written with `console`.
@@ -67,16 +79,20 @@ pub struct Loaded {
     /// Everything that the script has referred to. Updates refer to these by their position.
     pub targets: Vec<Target>,
     pub duration: Duration,
+    /// What was loaded.
+    pub code: Arc<Code>,
 }
 
 /// What a script has changed since it was loaded.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct FrameUpdate {
     /// What it has referred to for the first time. These come after those that are known already.
     pub new_targets: Vec<Target>,
     /// All values that have ever changed since, by the target's position.
     pub values: Vec<(usize, Value)>,
     pub commands: Vec<Command>,
+    /// How long it took to compute.
+    pub duration: Duration,
 }
 
 type OnFrame = Box<dyn FnMut(FrameUpdate) + Send>;
@@ -196,8 +212,14 @@ impl Script {
             .name("script watchdog".into())
             .spawn(move || {
                 let deadline = Instant::now() + limit;
+                let mut memory = MemoryGuard::new();
                 let waiting = || shared.on_loaded.lock().unwrap().is_some();
                 while waiting() && !shared.stopped.load(SeqCst) && !thread.is_finished() {
+                    if memory.is_over() {
+                        shared.report(Err(ScriptError::new(MEMORY_PROBLEM, None)));
+                        shared.terminate();
+                        return;
+                    }
                     if Instant::now() >= deadline {
                         // Reported before the script has stopped, which can take a while.
                         let seconds = limit.as_secs_f64();
@@ -213,7 +235,7 @@ impl Script {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 let running = || !shared.stopped.load(SeqCst) && !thread.is_finished();
-                watch_frames(&shared, frame_limit, running, &*log);
+                watch_frames(&shared, frame_limit, running, &mut memory, &*log);
             })?;
         Ok(script)
     }
@@ -232,17 +254,92 @@ impl Script {
     }
 }
 
+const HOLDS: &str = "Everything that functions set keeps its value until the code changes";
+const MEMORY_PROBLEM: &str = "The script used far too much memory";
+
+/// Notices when the app uses a lot more memory than before. Whatever it is that does so, this is
+/// the best there is to do about it.
+struct MemoryGuard {
+    before: Option<u64>,
+    checked: Instant,
+}
+
+impl MemoryGuard {
+    fn new() -> Self {
+        Self {
+            before: memory::app_memory(),
+            checked: Instant::now(),
+        }
+    }
+
+    fn is_over(&mut self) -> bool {
+        if self.checked.elapsed() < MEMORY_INTERVAL {
+            return false;
+        }
+        self.checked = Instant::now();
+        let (Some(before), Some(now)) = (self.before, memory::app_memory()) else {
+            return false;
+        };
+        // It may have shrunk since, such as when an earlier script ended.
+        self.before = Some(before.min(now));
+        now.saturating_sub(before) > memory::GROWTH_LIMIT
+    }
+}
+
+/// Warns about frames that take too long to compute.
+struct Budget {
+    limit: Duration,
+    /// Whether each of the last frames was over it, as bits.
+    recent: u64,
+    warned: Option<Instant>,
+}
+
+impl Budget {
+    fn check(&mut self, cost: Cost) -> Option<LogEntry> {
+        self.recent = self.recent << 1 | u64::from(cost.total > self.limit);
+        let (most, among) = OVER_BUDGET;
+        let over = (self.recent << (64 - among)).count_ones();
+        let quiet = self.warned.is_some_and(|at| at.elapsed() < BUDGET_INTERVAL);
+        if over < most || quiet || cost.total <= self.limit {
+            return None;
+        }
+        self.warned = Some(Instant::now());
+        let ms = |time: Duration| format!("{:.1} ms", time.as_secs_f64() * 1e3);
+        let mut message = format!(
+            "The code takes {} per frame, which is more than {}",
+            ms(cost.total),
+            ms(self.limit)
+        );
+        let mut location = None;
+        if let Some((function, time)) = cost.most {
+            message += &format!(". {} of that is for {}", ms(time), function.name());
+            location = function.location;
+        }
+        Some(LogEntry {
+            level: LogLevel::Warn,
+            message,
+            location,
+        })
+    }
+}
+
 /// Stops functions that take too long, until the script ends.
 fn watch_frames(
     shared: &Shared,
     limit: Duration,
     running: impl Fn() -> bool,
+    memory: &mut MemoryGuard,
     log: &(dyn Fn(LogEntry) + Send + Sync),
 ) {
     while running() {
         std::thread::sleep((limit / 10).min(Duration::from_millis(25)));
         let isolate = shared.isolate.lock().unwrap().clone();
         let Some(isolate) = isolate else { return };
+        if memory.is_over() {
+            let message = format!("{MEMORY_PROBLEM}. {HOLDS}");
+            shared.report_stopped(ScriptError::new(message, None));
+            return shared.terminate();
+        }
         // Told from here, because it may never stop.
         if let Some(target) = shared.watch.check(limit, &isolate)
             && let Some(function) = shared.watch.function(target)
@@ -255,7 +352,7 @@ fn watch_frames(
         }
         if shared.watch.running_for(limit + STOP_LIMIT).is_some() {
             return shared.report_stopped(ScriptError::new(
-                "A function cannot be stopped. Everything that functions set keeps its value until the code changes",
+                format!("A function cannot be stopped. {HOLDS}"),
                 None,
             ));
         }
@@ -295,10 +392,11 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
                 return shared.report(Err(ScriptError::new(message, None)));
             }
         };
-        let loader = Loader::new(&project, options.cache);
+        let replay = options.code.is_some();
+        let loader = Loader::new(&project, options.cache, options.code);
         let mut runtime = create(shared, &project, loader.clone(), options.log.clone());
         let result = tokio::select! {
-            result = load(shared, &mut runtime, &project, &options.entry, &loader, &*options.time) => result,
+            result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.time) => result,
             // After being terminated, V8 may never say so.
             () = shared.stop.notified() => Err(ScriptError::new("The script was stopped", None)),
         };
@@ -311,6 +409,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         let state = runtime.op_state();
         // Nothing counts until the first tick.
         shared.watch.idle();
+        shared.watch.take_cost(Duration::MAX);
         let targets = ops::targets(&state.borrow());
         let known = targets.len();
         let declarations = ops::take_declarations(&mut state.borrow_mut());
@@ -318,9 +417,11 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
             declarations,
             targets,
             duration: started.elapsed(),
+            code: Arc::new(loader.code()),
         }));
         if !failed {
-            run_frames(shared, &mut runtime, &project, known, &*options.log).await;
+            let budget = options.frame_budget;
+            run_frames(shared, &mut runtime, &project, known, budget, &*options.log).await;
         }
     });
 }
@@ -331,6 +432,7 @@ async fn run_frames(
     runtime: &mut JsRuntime,
     project: &Path,
     mut known: usize,
+    budget: Duration,
     log: &(dyn Fn(LogEntry) + Send + Sync),
 ) {
     let state = runtime.op_state();
@@ -351,6 +453,12 @@ async fn run_frames(
         });
     };
     let mut stopped_target = -1;
+    let mut first = true;
+    let mut budget = Budget {
+        limit: budget,
+        recent: 0,
+        warned: None,
+    };
     loop {
         tokio::select! {
             biased;
@@ -374,7 +482,7 @@ async fn run_frames(
         if shared.out_of_memory.load(SeqCst) {
             let limit = HEAP_LIMIT >> 20;
             return shared.report_stopped(ScriptError::new(
-                format!("The script used more than {limit} MB of memory. Everything that functions set keeps its value until the code changes"),
+                format!("The script used more than {limit} MB of memory. {HOLDS}"),
                 None,
             ));
         }
@@ -394,12 +502,22 @@ async fn run_frames(
             Ended::Stopped(target) if target >= 0 => stopped_target = target,
             Ended::Stopped(_) => {
                 return shared.report_stopped(ScriptError::new(
-                    "Code that runs after a promise took too long. Everything that functions set keeps its value until the code changes",
+                    format!("Code that runs after a promise took too long. {HOLDS}"),
                     None,
                 ));
             }
         }
-        let update = ops::take_update(&mut state.borrow_mut(), &mut known);
+        let cost = shared.watch.take_cost(budget.limit);
+        let duration = cost.total;
+        // V8 has not optimised anything in the first one. It has been told already if one was stopped.
+        if !first
+            && stopped_target < 0
+            && let Some(warning) = budget.check(cost)
+        {
+            log(warning);
+        }
+        first = false;
+        let update = ops::take_update(&mut state.borrow_mut(), &mut known, duration);
         // Not held while calling, as the owner takes it out when it is dropped.
         let callback = shared.on_frame.lock().unwrap().take();
         if let Some(mut callback) = callback {
@@ -450,7 +568,11 @@ fn create(
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
         extensions: vec![ops::iridian::init()],
-        create_params: Some(v8::CreateParams::default().heap_limits(0, HEAP_LIMIT)),
+        create_params: Some(
+            v8::CreateParams::default()
+                .heap_limits(0, HEAP_LIMIT)
+                .array_buffer_allocator(memory::limited_allocator(memory::BUFFER_LIMIT)),
+        ),
         ..Default::default()
     });
     ops::set_up(
@@ -480,11 +602,12 @@ async fn load(
     runtime: &mut JsRuntime,
     project: &Path,
     entry: &str,
+    replay: bool,
     loader: &Loader,
     time: &(dyn Fn() -> Duration + Send + Sync),
 ) -> Result<(), ScriptError> {
     let entry_path = project.join(entry);
-    if !entry_path.is_file() {
+    if !replay && !entry_path.is_file() {
         let message = format!("Cannot find {entry}, which iridian.json names as the entry");
         return Err(ScriptError::new(message, None));
     }

@@ -2482,6 +2482,7 @@ dependencies = [
  "deno_error",
  "iridian-core",
  "iridian-fixtures",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

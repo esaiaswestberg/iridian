@@ -16,6 +16,8 @@ export interface CoreState {
     state: 'loading' | 'running' | 'failed' | 'stopped'
     /** How long the last successful load took, in milliseconds. */
     loadTime: number | null
+    /** How long the code takes to compute a frame, in tenths of a millisecond. */
+    frameTime: number
   } | null
   outputs: {
     list: Output[]

@@ -13,8 +13,8 @@ use iridian_core::{
 };
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_LIMIT, LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError, ScriptOptions,
-    TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError,
+    ScriptOptions, TranspileCache,
 };
 
 struct Project {
@@ -79,8 +79,10 @@ fn start(
         project: project.into(),
         entry: "src/main.ts".into(),
         cache: TranspileCache::default(),
+        code: None,
         load_limit,
         frame_limit: FRAME_LIMIT,
+        frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
         log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
     };
@@ -1055,5 +1057,15 @@ select({ has: 'pan' }).mirrored().pan.set(1)",
             "the dimmer of 'r' = 0.2",
             "the dimmer of 's' = 0.1",
         ]
+    );
+}
+
+#[test]
+fn a_script_that_fills_typed_arrays_is_stopped() {
+    let code = "const all = []; for (;;) all.push(new Float64Array(1 << 20).fill(1))";
+    let error = error(&[("src/main.ts", code)]);
+    assert!(
+        error.contains("used more than 256 MB") || error.contains("RangeError"),
+        "{error}"
     );
 }
