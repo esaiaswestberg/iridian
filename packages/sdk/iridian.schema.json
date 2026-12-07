@@ -474,6 +474,9 @@
             "$ref": "#/$defs/MidiDeviceConfig"
           },
           "description": "MIDI devices, by the names that the code knows them by."
+        },
+        "osc": {
+          "$ref": "#/$defs/OscConfig"
         }
       },
       "description": "What a show is controlled with."
@@ -497,6 +500,34 @@
         }
       ],
       "description": "How a MIDI device is recognised."
+    },
+    "OscConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port to listen on.",
+          "default": 9000
+        },
+        "host": {
+          "type": ["string", "null"],
+          "description": "The address of the network to listen on, such as `127.0.0.1` for this computer only. Any, if\nleft out.",
+          "default": null
+        },
+        "feedbackPort": {
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port that others listen on for what controls are set to. If left out, that is sent to the\nport that they send from.",
+          "default": null
+        }
+      },
+      "description": "How OSC messages are received."
     }
   }
 }
