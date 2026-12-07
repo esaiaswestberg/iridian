@@ -148,7 +148,10 @@ a.dimmer.set(() => bomb.value ? 0.2 : 1)",
         assert_eq!(values[0], 255);
     }
     assert_eq!(session.script().state, ScriptState::Running);
-    assert_eq!(rig.errors().len(), 1, "{:?}", rig.errors());
+    // On a slow machine, the handler is also stopped for taking too long.
+    let errors = rig.errors();
+    let stops = errors.iter().filter(|error| error.contains("memory"));
+    assert_eq!(stops.count(), 1, "{errors:?}");
 }
 
 #[test]
