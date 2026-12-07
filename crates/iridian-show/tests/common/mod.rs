@@ -21,6 +21,15 @@ use iridian_show::{Log, Session, SessionOptions, TypeChecker};
 /// Longer than any hiccup of a busy machine, and shorter than a function may take.
 const LONGEST_GAP: Duration = Duration::from_millis(200);
 
+/// In seconds.
+pub const STEP: f64 = 0.25;
+
+/// Sets the first value to something else in every step, for ten minutes.
+pub const STEPS: &str =
+    "const on = sdk.effect('On', { target: a, attributes: { dimmer: 1 }, layer: 'base' })
+for (let i = 0; i < 4 * 600; i++) sdk.at(i / 4, () => i % 2 ? on.start() : on.stop())
+";
+
 pub struct Rig {
     pub dir: tempfile::TempDir,
     socket: UdpSocket,
@@ -130,6 +139,44 @@ const [a, b, c] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, univers
         packets
     }
 
+    /// Forgets packets that have already come.
+    pub fn drain(&self) {
+        self.socket.set_nonblocking(true).unwrap();
+        while self.socket.recv(&mut [0; 1500]).is_ok() {}
+        self.socket.set_nonblocking(false).unwrap();
+    }
+
+    /// Checks that the first value changes whenever a position is a multiple of `STEP`, if the code is
+    /// `STEPS` and follows something. `position` is where that is at some time. It may take a frame of
+    /// timecode.
+    #[track_caller]
+    pub fn check_steps(&self, time: Duration, frame: f64, position: impl Fn(Instant) -> f64) {
+        self.drain();
+        let start = Instant::now();
+        let mut before = self.next()[0];
+        let mut late = Vec::new();
+        while start.elapsed() < time {
+            let value = self.next()[0];
+            if value != before {
+                let position = position(Instant::now());
+                late.push(position - (position / STEP).round() * STEP);
+            }
+            before = value;
+        }
+        let expected = (time.as_secs_f64() / STEP) as usize;
+        assert!(late.len() + 1 >= expected, "only {} changes", late.len());
+        // Those that are late only because this test does not get to run are rare.
+        let off = late.iter().filter(|late| !(-0.005..frame).contains(*late));
+        assert!(off.count() * 10 <= late.len(), "{frame}: {late:?}");
+        late.sort_by(f64::total_cmp);
+        eprintln!(
+            "late by {:.1} to {:.1} ms, {:.1} ms usually",
+            late[0] * 1000.0,
+            late[late.len() - 1] * 1000.0,
+            late[late.len() / 2] * 1000.0
+        );
+    }
+
     pub fn messages(&self, level: LogLevel) -> Vec<String> {
         let records = self.log.since(0).into_iter();
         let records = records.filter(|r| r.level == level);
@@ -177,9 +224,7 @@ const [a, b, c] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, univers
             std::thread::sleep(Duration::from_millis(5));
         }
         // So that what is received next is up to date.
-        self.socket.set_nonblocking(true).unwrap();
-        while self.socket.recv(&mut [0; 1500]).is_ok() {}
-        self.socket.set_nonblocking(false).unwrap();
+        self.drain();
     }
 }
 

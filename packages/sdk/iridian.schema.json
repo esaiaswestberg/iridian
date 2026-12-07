@@ -477,6 +477,9 @@
         },
         "osc": {
           "$ref": "#/$defs/OscConfig"
+        },
+        "timecode": {
+          "$ref": "#/$defs/TimecodeConfig"
         }
       },
       "description": "What a show is controlled with."
@@ -528,6 +531,18 @@
         }
       },
       "description": "How OSC messages are received."
+    },
+    "TimecodeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mtc": {
+          "type": ["string", "null"],
+          "description": "The MIDI device that MTC is from: a name from `midi`, or that of the device itself. Any, if left\nout.",
+          "default": null
+        }
+      },
+      "description": "Where timecode comes from."
     }
   }
 }
