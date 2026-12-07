@@ -176,6 +176,10 @@ button:focus-visible {
   color: #7d869a;
 }
 
+.warning {
+  color: #e0b84c;
+}
+
 .error {
   color: #ff7b72;
 }

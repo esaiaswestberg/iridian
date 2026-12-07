@@ -19,6 +19,11 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
       </span>
       <button type="button" onClick={() => showPanel(api, 'log')}>
         Script <ScriptStatus script={script} />
+        {script.typeErrors > 0 && (
+          <span className="warning">
+            , {script.typeErrors} type {script.typeErrors === 1 ? 'error' : 'errors'}
+          </span>
+        )}
       </button>
       <button type="button" className="leds" onClick={() => showPanel(api, 'outputs')}>
         Outputs

@@ -78,6 +78,11 @@ impl Log {
         self.add(LogSource::Iridian, LogLevel::Error, message, location);
     }
 
+    pub fn warning(&self, problem: Problem) {
+        let Problem { message, location } = problem;
+        self.add(LogSource::Iridian, LogLevel::Warn, message, location);
+    }
+
     pub fn script(&self, entry: LogEntry) {
         self.add(
             LogSource::Script,

@@ -5,3 +5,4 @@ dist/
 .DS_Store
 **/src-tauri/gen/
 spikes/typecheck/project/
+/app/src-tauri/resources/*/

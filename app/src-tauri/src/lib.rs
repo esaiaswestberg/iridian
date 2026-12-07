@@ -17,6 +17,7 @@ mod surfaces;
 
 use std::path::PathBuf;
 
+use iridian_show::TypeChecker;
 use recent::Recent;
 use state::State;
 use tauri::{Manager, RunEvent};
@@ -46,7 +47,8 @@ pub fn run() {
         .on_menu_event(menu::on_event)
         .setup(|app| {
             let recent = Recent::load(app.path().app_config_dir()?.join("recent.json"));
-            app.manage(State::new(recent));
+            let type_checker = TypeChecker::find(&app.path().resource_dir()?);
+            app.manage(State::new(recent, type_checker));
             let app = app.handle();
             menu::update(app);
             state::start_updates(app.clone());

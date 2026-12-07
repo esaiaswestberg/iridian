@@ -29,7 +29,9 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 
 ## Type-checking
 
-The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescript-native-sidecar.md)). It runs as a language server in a separate process, giving the Monaco editor diagnostics and completion. Show Lock's Apply gate runs a fresh check of the whole project, which takes about 40 ms. Both use the same SDK typings.
+The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescript-native-sidecar.md)). Whenever code is loaded, it checks the whole project in a separate process with a low priority, which takes about 40 ms. New errors are warnings in the log, and their number is in the status bar. Code with type errors runs all the same, unless Show Lock is on.
+
+When a project is opened, Iridian writes the typings of the SDK to `.iridian/types/`, and settings that refer to them to `.iridian/tsconfig.json`. If the project has no `tsconfig.json`, it gets one that extends those, so that other editors find the typings, too. Nothing has to be installed.
 
 ## A frame
 

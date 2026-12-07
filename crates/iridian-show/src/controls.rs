@@ -115,22 +115,17 @@ impl Controls {
         saved
     }
 
-    /// How often controls have been moved so far.
-    pub fn moves(&self) -> u64 {
-        self.0.lock().unwrap().moves
-    }
-
     /// The code has been replaced.
     ///
-    /// `values` are those that it has started with, by the position of the control, and `moves` is
-    /// how often controls had been moved by the time that it started to load. `restart` is whether
+    /// `values` are those that it has started with, by the position of the control, and `changes`
+    /// is how often values had changed by the time that it started to load. `restart` is whether
     /// the code before has stopped by itself.
     pub fn commit(
         &self,
         generation: u64,
         surfaces: Arc<Surfaces>,
         values: Vec<Option<ControlValue>>,
-        moves: u64,
+        changes: u64,
         inbox: Inbox,
         restart: bool,
     ) {
@@ -146,7 +141,7 @@ impl Controls {
             let Some(value) = value else { continue };
             match state.values.get(&key) {
                 // The code does not know that yet.
-                Some(kept) if kept.moved > moves => {
+                Some(kept) if kept.changed > changes => {
                     if let Some(value) = control.kind.accept(&kept.value) {
                         let seq = kept.moved;
                         let input = ControlInput::Set { value };

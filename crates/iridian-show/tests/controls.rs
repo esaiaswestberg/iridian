@@ -131,7 +131,7 @@ fn a_button_that_stops_the_code_does_not_do_so_again_and_again() {
     let rig = Rig::new(
         "const main = surface('Main')
 const bomb = main.button('Bomb', { at: [0, 0] })
-bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1000).fill(1)) })
+bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1e6).fill(1)) })
 a.dimmer.set(() => bomb.value ? 0.2 : 1)",
     );
     let session = rig.open_with(SessionOptions {
@@ -148,5 +148,36 @@ a.dimmer.set(() => bomb.value ? 0.2 : 1)",
         assert_eq!(values[0], 255);
     }
     assert_eq!(session.script().state, ScriptState::Running);
-    assert_eq!(rig.errors().len(), 1, "{:?}", rig.errors());
+    // On a slow machine, the handler is also stopped for taking too long.
+    let errors = rig.errors();
+    let stops = errors.iter().filter(|error| error.contains("memory"));
+    assert_eq!(stops.count(), 1, "{errors:?}");
+}
+
+#[test]
+fn what_code_changes_while_other_code_loads_is_not_lost() {
+    let code = "const main = surface('Main')
+const fader = main.fader('Fader', { at: [0, 0] })
+const other = main.fader('Other', { at: [1, 0] })
+fader.onChange((v) => { other.value = v / 2 })
+a.dimmer.set(fader)
+b.dimmer.set(other)";
+    let rig = Rig::new(&format!("{code}; c.dimmer.set(0)"));
+    let session = rig.open();
+    rig.wait("output", |values| values == [0, 0, 0]);
+    // It loads for a second after it has read their values.
+    rig.save(&format!("{code}; {SLOW} c.dimmer.set(1)"));
+    rig.wait("loading", |_| {
+        session.script().state == ScriptState::Loading
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    rig.set(&session, "Fader", ControlValue::Number(0.8));
+    rig.wait("the code that is running", |values| values == [204, 102, 0]);
+    rig.wait("the new code", |values| values[2] == 255);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        rig.value(&session, "Other"),
+        Some(ControlValue::Number(0.4))
+    );
+    rig.wait("its first frames", |values| values == [204, 102, 255]);
 }

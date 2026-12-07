@@ -69,6 +69,7 @@ fn replace(state: &State, project: &Path) -> Result<(), OpenError> {
         state.log.clone(),
         SessionOptions {
             outputs_enabled: state.outputs_enabled.load(Relaxed),
+            type_checker: state.type_checker.clone(),
             ..Default::default()
         },
     )?;

@@ -18,6 +18,8 @@ export interface CoreState {
     loadTime: number | null
     /** How long the code takes to compute a frame, in tenths of a millisecond. */
     frameTime: number
+    /** How many type errors the code has. */
+    typeErrors: number
   } | null
   outputs: {
     list: Output[]
