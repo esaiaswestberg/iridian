@@ -111,7 +111,9 @@ wash1.raw('Macro').set(40)       // by channel name from the definition
 ## Multi-cell fixtures
 
 ```ts
-const bar = fixture(LedBar16, { id: 'bar', patch: '2.1', mode: '48ch' })
+import { ledBar } from '@iridian/fixtures-generic'
+
+const bar = fixture(ledBar(16), { id: 'bar', patch: '2.1', mode: 'rgb' })
 bar.cells             // one per pixel, each with its own color and dimmer
 bar.cells[0].color.set('red')
 bar.color.set('blue')   // all of them
