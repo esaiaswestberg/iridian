@@ -1,0 +1,4 @@
+[env]
+# Keeps Ableton Link from ending the app. See the file.
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_darwin = { value = "crates/iridian-io-input/link/toolchain.cmake", relative = true }
+CMAKE_TOOLCHAIN_FILE_x86_64_apple_darwin = { value = "crates/iridian-io-input/link/toolchain.cmake", relative = true }
