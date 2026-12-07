@@ -7,25 +7,26 @@ const TICKS_PER_BEAT: f64 = 24.0;
 /// How many ticks the tempo follows from.
 const MOST_TICKS: usize = 48;
 const FEWEST_TICKS: usize = 7;
-/// How far a tick can be from where it is expected, in ticks. If two in a row are further, the tempo has
-/// changed.
+/// How far a tick can be from where it is expected, in ticks. Others do not count, as whatever sends them
+/// can be held up, unless there are so many in a row that the tempo has changed.
 const TOLERANCE: f64 = 0.25;
+const MOST_OFF: usize = FEWEST_TICKS;
 /// Ticks that are further apart have nothing to do with each other, in seconds.
 const LONGEST_GAP: f64 = 0.5;
 
 /// Finds the tempo in ticks that are not exactly on time. All times are in seconds.
 #[derive(Debug, Default)]
 pub struct MidiClock {
-    /// When the last ticks were.
+    /// When the last ticks were, or should have been.
     ticks: VecDeque<f64>,
+    /// When those were that are too early or too late, up to now.
+    off: Vec<f64>,
     /// How many ticks there have been since the start, once that is known.
     count: Option<f64>,
     /// Where it has stopped, and goes on from.
     stopped: f64,
     /// What the next tick is.
     next: Option<f64>,
-    /// How many ticks in a row are too early, if negative, or too late.
-    off: i32,
 }
 
 /// What is known after a tick.
@@ -60,21 +61,22 @@ impl MidiClock {
         let gap = self.ticks.back().map(|last| time - last);
         if gap.is_some_and(|gap| !(0.0..LONGEST_GAP).contains(&gap)) {
             self.ticks.clear();
+            self.off.clear();
         }
-        if let Some((last, length)) = self.fit() {
-            let late = (time - last) / length - 1.0;
-            self.off = match (late.abs() > TOLERANCE, late > 0.0) {
-                (false, _) => 0,
-                (true, true) => self.off.max(0) + 1,
-                (true, false) => self.off.min(0) - 1,
-            };
-            if self.off.abs() >= 2 {
-                self.off = 0;
-                // Those since it has changed.
-                self.ticks.drain(..self.ticks.len().saturating_sub(2));
+        match self.fit() {
+            Some((last, length)) if ((time - last) / length - 1.0).abs() > TOLERANCE => {
+                self.off.push(time);
+                if self.off.len() < MOST_OFF {
+                    self.ticks.push_back(last + length);
+                } else {
+                    self.ticks = std::mem::take(&mut self.off).into();
+                }
+            }
+            _ => {
+                self.off.clear();
+                self.ticks.push_back(time);
             }
         }
-        self.ticks.push_back(time);
         if self.ticks.len() > MOST_TICKS {
             self.ticks.pop_front();
         }
@@ -130,6 +132,24 @@ mod tests {
             if i > 48 {
                 assert!((found.bpm - 128.0).abs() < 1.0, "{found:?}");
                 assert!((found.time - exact).abs() < 0.001, "{found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ticks_can_be_held_up() {
+        let mut clock = MidiClock::default();
+        for i in 0..300 {
+            // For a while, all come at once.
+            let late = match i % 100 {
+                60..65 => 65,
+                _ => i % 100,
+            };
+            let time = (i / 100 * 100 + late) as f64 * LENGTH;
+            let found = clock.receive(time, &[0xF8]);
+            if i > 20 {
+                let found = found.unwrap();
+                assert!((found.bpm - 128.0).abs() < 1.0, "{i}: {found:?}");
             }
         }
     }

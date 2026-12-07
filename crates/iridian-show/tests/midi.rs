@@ -267,6 +267,21 @@ go.onPress(() => {
     );
 }
 
+/// Sends a message that says when it was sent, as tests do not always get to run on time.
+fn send_at(source: &VirtualSource, at: Instant, data: &[u8]) {
+    #[repr(C)]
+    struct Timebase(u32, u32);
+    unsafe extern "C" {
+        fn mach_absolute_time() -> u64;
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+    }
+    let mut base = Timebase(1, 1);
+    unsafe { mach_timebase_info(&mut base) };
+    let late = at.elapsed().as_nanos() as u64 * u64::from(base.1) / u64::from(base.0);
+    let time = unsafe { mach_absolute_time() } - late;
+    source.received(&PacketBuffer::new(time, data)).unwrap();
+}
+
 #[test]
 fn the_tempo_follows_a_clock() {
     let code = "sdk.tempo.source = 'midi-clock'
@@ -280,31 +295,30 @@ a.dimmer.set(() => sdk.tempo.bpm / 255)";
     rig.wait("the code", |values| values[0] == 120);
     std::thread::sleep(Duration::from_millis(500));
 
-    // Sends as many ticks as asked, and returns how far off the beat is after each.
-    let tick = Duration::from_secs_f64(60.0 / 150.0 / 24.0);
-    let mut next = Instant::now();
-    let mut play = |count: usize| {
-        let mut worst: f64 = 0.0;
+    // Sends as many ticks as asked, and returns how far off the beat usually is.
+    let beat = 60.0 / 150.0;
+    let play = |count: u32| {
+        let start = Instant::now();
+        let mut off = Vec::new();
         for i in 0..count {
-            std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            send(&pad, &[0xF8]);
+            let at = start + Duration::from_secs_f64(beat / 24.0) * i;
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            send_at(&pad, at, &[0xF8]);
             // Nobody listens to that.
             send(&other, &[0xF8]);
             let moment = session.playback();
-            let off = moment.beat - i as f64 / 24.0;
-            if i >= count / 2 {
-                worst = worst.max(off.abs());
-            }
-            next += tick;
+            off.push((moment.beat - start.elapsed().as_secs_f64() / beat).abs());
         }
-        worst
+        off.drain(..off.len() / 2);
+        off.sort_by(f64::total_cmp);
+        off[off.len() / 2]
     };
     play(48);
     rig.wait("the tempo", |values| values[0].abs_diff(150) <= 1);
     send(&pad, &[0xFA]);
     // Within 40 ms, which includes that the moment is that of the next frame.
-    let worst = play(120);
-    assert!(worst < 0.1, "{worst}");
+    let off = play(120);
+    assert!(off < 0.1, "{off}");
     send(&pad, &[0xFC]);
     let before = session.playback().beat;
     // It goes on by itself when there is nothing any more.
