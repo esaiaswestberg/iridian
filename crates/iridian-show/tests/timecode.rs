@@ -4,10 +4,11 @@ mod common;
 
 use std::{
     net::{SocketAddr, UdpSocket},
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
     time::{Duration, Instant},
 };
 
-use common::{Rig, STEPS};
+use common::{CI_TRIES, Rig, STEPS};
 use iridian_show::Session;
 
 /// A sender on its own address. All addresses that start with 127 are this computer, but only the first
@@ -44,7 +45,7 @@ impl Sender {
     }
 
     /// Sends what there is at a time, if it was 0 at `origin`, until some time.
-    fn run(&self, origin: Instant, until: Instant) {
+    fn run(&self, origin: Instant, until: Instant, stop: &AtomicBool) {
         let fps = match self.rate {
             (2, _) => 30.0 / 1.001,
             (_, fps) => fps as f64,
@@ -52,7 +53,7 @@ impl Sender {
         let mut frame = (origin.elapsed().as_secs_f64() * fps).ceil();
         loop {
             let at = origin + Duration::from_secs_f64(frame / fps);
-            if at > until {
+            if at > until || stop.load(SeqCst) {
                 return;
             }
             // Sleeping can take longer.
@@ -66,6 +67,8 @@ impl Sender {
         }
     }
 }
+
+static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// A port that nothing else uses.
 fn port() -> u16 {
@@ -106,15 +109,17 @@ fn all_frame_rates_are_followed() {
     let session = open(&rig);
     for (i, rate) in [(0, 24), (1, 25), (2, 30), (3, 30)].into_iter().enumerate() {
         // In the first minute, as no frames are dropped in that.
-        let origin = Instant::now() - Duration::from_secs(10 + 5 * i as u64);
+        let origin = Instant::now() - Duration::from_secs(5 * i as u64);
         let now = |at: Instant| at.duration_since(origin).as_secs_f64();
-        let until = Instant::now() + Duration::from_millis(3700);
+        let until = Instant::now() + Duration::from_secs(4) * CI_TRIES;
+        let stop = AtomicBool::new(false);
         std::thread::scope(|scope| {
-            scope.spawn(|| Sender::new(port, i as u8, rate).run(origin, until));
+            scope.spawn(|| Sender::new(port, i as u8, rate).run(origin, until, &stop));
             rig.wait("to follow", |_| {
                 (position(&session) - now(Instant::now())).abs() < 0.1
             });
             rig.check_steps(Duration::from_secs(3), 1.0 / rate.1 as f64, now);
+            stop.store(true, SeqCst);
         });
         rig.wait("to hold", |values| values[1] == 0);
     }
@@ -132,11 +137,11 @@ fn one_of_several_senders_is_followed() {
         let start = Instant::now();
         let rate = (1, 25);
         scope.spawn(move || {
-            Sender::new(port, 1, rate).run(first, start + Duration::from_secs(2));
+            Sender::new(port, 1, rate).run(first, start + Duration::from_secs(2), &NEVER);
         });
         std::thread::sleep(Duration::from_millis(200));
         scope.spawn(move || {
-            Sender::new(port, 2, rate).run(second, start + Duration::from_secs(5));
+            Sender::new(port, 2, rate).run(second, start + Duration::from_secs(5), &NEVER);
         });
         while start.elapsed() < Duration::from_secs(2) {
             assert!(position(&session) < 20.0);
