@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { exit } from 'node:process'
 import ts from 'typescript'
 
-const guides = ['controls', 'fixtures', 'groups', 'inputs', 'show-lock']
+const guides = ['controls', 'cues', 'effects', 'fixtures', 'groups', 'inputs', 'show-lock']
 
 const root = dirname(import.meta.dirname)
 // A project that has all the packages.

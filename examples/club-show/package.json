@@ -1,0 +1,12 @@
+{
+  "name": "club-show",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@iridian/fixtures-generic": "workspace:*",
+    "@iridian/sdk": "workspace:*"
+  }
+}

@@ -2,6 +2,21 @@
 
 A cue stack is the classic console model: an ordered list of looks that you step through with GO, with crossfades between them. In Iridian cue stacks are written in code and run on a layer like everything else.
 
+<!--
+```ts
+import { effect, fixture, group, onChange, sine, surface } from '@iridian/sdk'
+import { MovingSpot, MovingWash } from '@iridian/fixtures-generic'
+
+const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
+const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.101', mode: '10ch' })])
+const wave = effect('Wave', { target: washes, attributes: { dimmer: sine() } })
+const main = surface('Main')
+const goButton = main.button('Go', { at: [0, 0], mode: 'trigger' })
+const backButton = main.button('Back', { at: [1, 0], mode: 'trigger' })
+const master = main.fader('Master', { at: [2, 0] })
+```
+-->
+
 ```ts
 import { cueStack, cue } from '@iridian/sdk'
 
@@ -11,7 +26,7 @@ export const song1 = cueStack('Song 1', {
   cues: [
     cue('Intro', { fade: 2 }, () => {
       washes.dimmer.set(0.4)
-      washes.color.set('deep-blue')
+      washes.color.set('blue')
     }),
     cue('Verse', { fade: 1 }, () => {
       washes.dimmer.set(0.8)
