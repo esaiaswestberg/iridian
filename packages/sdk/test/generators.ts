@@ -1,6 +1,7 @@
 import {
   color,
   gen,
+  group,
   kelvin,
   noise,
   ramp,
@@ -60,3 +61,19 @@ saw({ duty: 0.5 })
 head.dimmer.set(gen(() => 'red'))
 // @ts-expect-error: not a list
 steps('red')
+
+const pars = group('pars', [par])
+pars.color.set(steps(['red', 'blue']).fan(pars.leftToRight(), 2).every(2).blocks(4))
+head.dimmer.set(sine().fan().offset(0.25).scale(0.5, 1).reverse())
+head.dimmer.set(
+  sine({ beats: 2 })
+    .fan(signal(0.5))
+    .offset(() => 0.5),
+)
+head.dimmer.set(gen(() => 1).scale(signal(0), 1))
+// @ts-expect-error: not an order
+sine().fan('left')
+// @ts-expect-error: only numbers can be scaled
+steps(['red', 'blue']).scale(0, 1)
+// @ts-expect-error: not a level
+head.dimmer.set(steps(['red', 'blue']).fan())

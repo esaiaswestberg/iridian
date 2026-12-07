@@ -1,6 +1,7 @@
 import type { AttributeName, Codec, GroupPlace, Receiver } from './attribute'
 import {
   bridge,
+  checkInteger,
   checkNumber,
   type GeneratorSpec,
   type NumberSpec,
@@ -8,8 +9,10 @@ import {
   type PhaseSpec,
   type WaveName,
 } from './bridge'
-import { now } from './callback'
-import { assign, assignLater, Source } from './frame'
+import { frameTime, now } from './callback'
+import type { AnyFixture } from './fixture'
+import { assign, assignLater, functionOf, Source } from './frame'
+import type { FixtureSet } from './group'
 import { newParameter, type NumberInput, Parameter } from './parameter'
 import { Readable, type Signal } from './signal'
 
@@ -22,6 +25,29 @@ declare const valueType: unique symbol
 export interface Generator<T> {
   /** Only for types. */
   readonly [valueType]: T
+  /**
+   * Has each fixture a bit behind the one before, so that it moves across them:
+   *
+   * ```ts
+   * washes.dimmer.set(sine({ beats: 2 }).fan(washes.leftToRight()))
+   * ```
+   *
+   * @param order The fixtures or cells in the order that it moves in. Otherwise, it is that of what is
+   *   being set.
+   * @param amount How many cycles there are across all of them. Defaults to 1.
+   */
+  fan(order: FixtureSet<AnyFixture>, amount?: NumberInput): Generator<T>
+  fan(amount?: NumberInput): Generator<T>
+  /** Is ahead by a number of cycles, such as 0.25. */
+  offset(cycles: NumberInput): Generator<T>
+  /** Runs backwards. */
+  reverse(): Generator<T>
+  /** Maps numbers from 0 to 1 to others. */
+  scale(this: Generator<number>, low: NumberInput, high: NumberInput): Generator<number>
+  /** Only sets every so many fixtures, starting with the first. The others are left as they are. */
+  every(count: number): Generator<T>
+  /** Treats so many fixtures in a row as one. */
+  blocks(size: number): Generator<T>
 }
 
 /** How fast a generator is. One cycle per beat, unless something else is said. */
@@ -53,6 +79,8 @@ interface Destination {
   /** Identifies what sets it. */
   owner: string
   place: GroupPlace
+  /** The id of the fixture or cell, and of the fixture that it is part of. */
+  ids: readonly [string, string]
 }
 
 /** What a generator does, before operators change it. */
@@ -66,40 +94,141 @@ interface Leaf {
   readonly options: GeneratorOptions
 }
 
+/** What operators do to a generator. */
+interface Changes {
+  readonly phase: readonly Phase[]
+  readonly scale: readonly (readonly [NumberInput, NumberInput])[]
+  /** What its places are in, instead of in what is being set. */
+  readonly order?: Order
+  readonly places: readonly { type: 'every' | 'blocks'; count: number }[]
+}
+
+type Phase =
+  { type: 'fan'; amount: NumberInput } | { type: 'offset'; by: NumberInput } | { type: 'reverse' }
+
+/** Where fixtures are in some order. */
+interface Order {
+  placeOf(id: string): GroupPlace | undefined
+}
+
 export class OwnGenerator<T> implements Generator<T> {
   declare readonly [valueType]: T
   readonly #leaf: Leaf
-  readonly #phase: readonly PhaseSpec[] = []
-  readonly #scale: readonly (readonly [NumberSpec, NumberSpec])[] = []
+  readonly #changes: Changes
   /** The first target, by what sets it. */
   readonly #keys = new Map<string, string>()
 
-  constructor(leaf: Leaf) {
+  constructor(leaf: Leaf, changes: Changes = { phase: [], scale: [], places: [] }) {
     this.#leaf = leaf
+    this.#changes = changes
+  }
+
+  #with(changes: Partial<Changes>): OwnGenerator<T> {
+    return new OwnGenerator(this.#leaf, { ...this.#changes, ...changes })
+  }
+
+  #shifted(phase: Phase): OwnGenerator<T> {
+    return this.#with({ phase: [...this.#changes.phase, phase] })
+  }
+
+  fan(first?: FixtureSet<AnyFixture> | NumberInput, second?: NumberInput): OwnGenerator<T> {
+    const isOrder = typeof first === 'object' && 'placeOf' in first
+    const amount = (isOrder ? second : (first as NumberInput | undefined)) ?? 1
+    checkInput(amount, 'fan()')
+    const result = this.#shifted({ type: 'fan', amount })
+    return isOrder ? result.#with({ order: first as unknown as Order }) : result
+  }
+
+  offset(cycles: NumberInput): OwnGenerator<T> {
+    checkInput(cycles, 'offset()')
+    return this.#shifted({ type: 'offset', by: cycles })
+  }
+
+  reverse(): OwnGenerator<T> {
+    return this.#shifted({ type: 'reverse' })
+  }
+
+  scale(low: NumberInput, high: NumberInput): OwnGenerator<number> {
+    checkInput(low, 'scale()')
+    checkInput(high, 'scale()')
+    const scale = [...this.#changes.scale, [low, high] as const]
+    return new OwnGenerator<number>(this.#leaf, { ...this.#changes, scale })
+  }
+
+  every(count: number): OwnGenerator<T> {
+    checkInteger(count, 'The number for every()', 1, 1e6)
+    return this.#with({ places: [...this.#changes.places, { type: 'every', count }] })
+  }
+
+  blocks(size: number): OwnGenerator<T> {
+    checkInteger(size, 'The size for blocks()', 1, 1e6)
+    return this.#with({ places: [...this.#changes.places, { type: 'blocks', count: size }] })
+  }
+
+  /** Where a target is for this. Nothing if it is left out. */
+  #place({ place, ids, what }: Destination): GroupPlace | undefined {
+    const { order, places } = this.#changes
+    const found = order ? (order.placeOf(ids[0]) ?? order.placeOf(ids[1])) : place
+    if (!found) {
+      throw new Error(`${what} is not among those that ${this.#leaf.name} is fanned across`)
+    }
+    let { index, count } = found
+    for (const change of places) {
+      if (change.type === 'every' && index % change.count !== 0) return undefined
+      index = Math.floor(index / change.count)
+      count = Math.ceil(count / change.count)
+    }
+    return { index, count }
   }
 
   /** Sets something to this. */
   assign(to: Destination): void {
+    const { target } = to
     const { shape } = this.#leaf
     if (shape.type === 'custom') {
-      const { target, codec, what, place } = to
-      assign<unknown, GeneratorContext>(
-        target,
-        shape.source,
-        (value) => codec.write(bridge(), target, value as never, what),
-        (time) => ({ time, beat: now().beat, index: place.index, count: place.count }),
-      )
+      this.#assignCustom(shape.source, to)
       return
     }
     const json = JSON.stringify(this.#compile(shape, to))
     let number = known.get(json)
     if (number === undefined) known.set(json, (number = bridge().generator(json)))
     const generator = number
-    assignLater(to.target, () => {
-      const { index, count } = to.place
-      bridge().setGenerator(to.target, generator, index, count)
-      return true
+    assignLater(target, () => {
+      const place = this.#place(to)
+      if (place) bridge().setGenerator(target, generator, place.index, place.count)
+      return place !== undefined
     })
+  }
+
+  #assignCustom(source: Source<unknown, GeneratorContext>, to: Destination): void {
+    const { target, codec, what } = to
+    const { phase, scale } = this.#changes
+    const otherwise = functionOf(target)
+    const compute = ({ time }: { time: number }) => {
+      const place = this.#place(to)
+      if (!place) return LEFT_OUT
+      let { beat } = now()
+      for (const change of [...phase].reverse()) {
+        if (change.type === 'fan') beat -= (place.index / place.count) * read(change.amount)
+        else if (change.type === 'offset') beat += read(change.by)
+        else beat = -beat
+      }
+      let value = source.compute?.({ time, beat, ...place })
+      for (const [low, high] of scale) {
+        checkNumber(value, what)
+        value = read(low) + (read(high) - read(low)) * value
+      }
+      return value
+    }
+    assign<unknown, { time: number }>(
+      target,
+      new Source<unknown, { time: number }>(compute, source.health),
+      (value) => {
+        if (value !== LEFT_OUT) codec.write(bridge(), target, value as never, what)
+        else otherwise?.(frameTime())
+      },
+      (time) => ({ time }),
+    )
   }
 
   #compile(
@@ -134,8 +263,15 @@ export class OwnGenerator<T> implements Generator<T> {
               : { type: 'beats', beats: number(beats, 'beats') },
         divide: shape.type === 'steps' ? shape.steps.length : 1,
       },
-      phase: this.#phase,
-      scale: this.#scale,
+      phase: this.#changes.phase.map((change): PhaseSpec => {
+        if (change.type === 'fan') return { ...change, amount: number(change.amount, 'fan()') }
+        if (change.type === 'offset') return { ...change, by: number(change.by, 'offset()') }
+        return change
+      }),
+      scale: this.#changes.scale.map(([low, high]) => [
+        number(low, 'scale()'),
+        number(high, 'scale()'),
+      ]),
       key: '',
     }
     const { rate } = spec.clock
@@ -145,6 +281,21 @@ export class OwnGenerator<T> implements Generator<T> {
     this.#keys.set(owner, shared)
     return { ...spec, key: shared }
   }
+}
+
+/** What a custom generator is for targets that it leaves out. */
+const LEFT_OUT = Symbol('left out')
+
+function checkInput(input: NumberInput, what: string): void {
+  if (typeof input !== 'function' && !(input instanceof Readable)) {
+    checkNumber(input, `The number for ${what}`)
+  }
+}
+
+/** The value of a number, signal or function. */
+function read(input: NumberInput): number {
+  if (typeof input === 'function') return input()
+  return typeof input === 'number' ? input : input.value
 }
 
 /** The numbers of those that Iridian knows. */

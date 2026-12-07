@@ -85,6 +85,12 @@ export function unassign(target: number, fade: number): void {
   bridge().release(target, frameTime(), fade)
 }
 
+/** The function that sets a target, if any. It receives the time. */
+export function functionOf(target: number): ((time: number) => void) | undefined {
+  const entry = functions.get(target)
+  return entry && ((time) => entry.run(time))
+}
+
 /** Has no function set a target any more. It keeps its value. */
 export function hold(target: number): void {
   functions.delete(target)

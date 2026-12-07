@@ -49,7 +49,7 @@ sine({ bpm: 120 })
   .fan(washes.leftToRight())     // phase-offset across the group's order
   .offset(0.25)                  // shift phase by 1/4 cycle
   .scale(0.5, 1)                 // remap output range
-  .reverse()
+  .reverse()                     // run backwards
   .every(2)                      // apply to every 2nd fixture, others hold
   .blocks(4)                     // fixtures in blocks of 4 share a phase
 ```
@@ -59,6 +59,10 @@ Using a generator directly as an attribute source:
 ```ts
 washes.dimmer.set(sine({ bpm: 120 }).fan(washes.leftToRight()))
 ```
+
+`fan()` without an order uses that of whatever is being set. It spreads one cycle across all of it, and `fan(2)` or `fan(order, 2)` spreads two. The order can be one of cells: `bars.dimmer.set(sine().fan(bars.cells()))`. Later fixtures are behind earlier ones, so a wave moves from the first to the last.
+
+Operators apply in the order that you write them. `sine().fan().reverse()` moves the other way, from the last fixture to the first. `ramp().reverse().fan()` still moves from the first to the last, but each fixture fades down instead of up.
 
 ## Effects (with a lifecycle)
 

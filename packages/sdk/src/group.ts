@@ -143,6 +143,9 @@ export class Selection {
   /** Whether fixtures that are added later may become part of it. */
   readonly live: boolean
   #places: ReadonlyMap<AnyFixture, Placed> = new Map()
+  /** The same, by the ids of the fixtures. */
+  #placesById:
+    { places: ReadonlyMap<AnyFixture, Placed>; byId: ReadonlyMap<string, Placed> } | undefined
   /** How many fixtures there were when that was found. */
   #known = -1
 
@@ -219,6 +222,16 @@ export class Selection {
         count: Math.ceil(places.length / 2),
       })),
     )
+  }
+
+  /** Where a fixture or cell is in this. */
+  placeOf(id: string): GroupPlace | undefined {
+    const places = this.#resolve()
+    if (this.#placesById?.places !== places) {
+      const byId = new Map([...places.values()].map((placed) => [placed.fixture.id, placed]))
+      this.#placesById = { places, byId }
+    }
+    return this.#placesById.byId.get(id)
   }
 
   /** @internal */
