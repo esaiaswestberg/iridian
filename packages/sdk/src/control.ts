@@ -140,6 +140,24 @@ export class NumberControl extends ValueControl<number> {
     this.step = step
   }
 
+  /** Moves it as if by hand, to a place in its range from 0 to 1. Must have a range. */
+  move(level: number): void {
+    const [min, max] = this.range ?? [0, 1]
+    const value = min + (max - min) * level
+    const step = this.step
+    // Without what is left over from calculating with fractions.
+    const stepped = step
+      ? Number((min + Math.round((value - min) / step) * step).toPrecision(12))
+      : value
+    this.put(clamp(stepped, min, max))
+  }
+
+  /** Its place in its range, from 0 to 1. */
+  level(): number {
+    const [min, max] = this.range ?? [0, 1]
+    return clamp((this.latest() - min) / (max - min), 0, 1)
+  }
+
   protected override accept(value: number): number {
     checkNumber(value, `The value of ${this.what}`)
     const [min, max] = this.range ?? [-Number.MAX_VALUE, Number.MAX_VALUE]

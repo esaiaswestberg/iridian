@@ -980,6 +980,9 @@ impl Controller {
         for command in commands {
             match command {
                 Command::Blackout { on } => self.shared.engine.set_blackout(*on),
+                Command::Midi { device, data } => {
+                    self.shared.inputs.send(*device, data.clone());
+                }
             }
         }
     }

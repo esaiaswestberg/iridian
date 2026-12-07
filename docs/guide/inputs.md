@@ -29,9 +29,22 @@ apc.note(1, 53).onPress(v => ...)
 apc.pitchBend(1)
 apc.cc(1, 48).bind(master)      // two-way when feedback is enabled
 apc.note(1, 53).bind(strobe, { feedback: { on: 5, off: 0 } })   // LED colours via velocity
-apc.send.note(1, 53, 127)       // raw output
+apc.send.note(1, 53, 127)       // raw output, also .cc, .pitchBend, .programChange and .message
 apc.onMessage(msg => ...)       // anything
 ```
+
+### Bindings
+
+`bind` has a device move a fader or an encoder over all of its range, or press a button. A control can be bound to several inputs, and can still be moved on the surface. It returns a function that ends the binding.
+
+With `feedback`, the device also shows where the control is:
+
+- For a fader or an encoder, that is for motors and rings of lights. While you move it by hand, its motor is left alone.
+- For a button, that is for its light. `feedback: true` sends 127 while the button is on, and 0 while it is off. Many pads have colours instead, so give them as `{ on, off }`.
+
+A device that is connected later is told everything then. Without `feedback`, and unless you use `send`, nothing is ever sent.
+
+### Good to know
 
 Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127. Clock ticks are left out.
 

@@ -26,7 +26,11 @@ export type Target =
   | { type: 'fixtureChannel'; fixture: string; channel: number }
   | { type: 'universeChannel'; universe: number; channel: number }
 
-export type Command = { type: 'blackout'; on: boolean }
+/** Matches `Command` in crates/iridian-core/src/show.rs. */
+export type Command =
+  | { type: 'blackout'; on: boolean }
+  /** Sends a message to a MIDI device, by its number. */
+  | { type: 'midi'; device: number; data: readonly number[] }
 
 /** Matches `ControlDeclaration` in crates/iridian-core/src/control.rs. */
 export interface ControlDeclaration {

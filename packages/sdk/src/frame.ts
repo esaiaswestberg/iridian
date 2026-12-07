@@ -92,6 +92,14 @@ export function onFrame(hook: (time: number) => void): void {
   hooks.push(hook)
 }
 
+/** What happens at the end of every frame, when all values are final. */
+const endHooks: (() => void)[] = []
+
+/** Calls a function at the end of every frame. It must not call the project's code. */
+export function onFrameEnd(hook: () => void): void {
+  endHooks.push(hook)
+}
+
 /**
  * Computes a frame. Iridian calls this in every frame, and once when all code has run.
  *
@@ -137,6 +145,7 @@ function runFrame(time: number, stopped: number, loading: boolean): void {
   iridian.begin(-1)
   thaw()
   if (loading) for (const listener of loadedListeners) listener()
+  else for (const hook of endHooks) hook()
   interrupted = false
 }
 
