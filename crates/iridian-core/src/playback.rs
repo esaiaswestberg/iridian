@@ -9,7 +9,7 @@ use std::{
 use iridian_fixtures::{Attribute, AttributeValue};
 use serde::Deserialize;
 
-use crate::transport::{ClockSource, TimeInput, TransportStatus};
+use crate::transport::{ClockSource, TempoSource, TimeInput, TransportStatus};
 
 /// The tempo until something sets it, in beats per minute.
 pub const DEFAULT_BPM: f64 = 120.0;
@@ -91,6 +91,9 @@ pub enum PlaybackCommand {
         #[serde(default)]
         initial: bool,
     },
+    TempoSource {
+        source: TempoSource,
+    },
     TransportSource {
         source: ClockSource,
     },
@@ -128,6 +131,7 @@ pub struct Moment {
     pub beat: f64,
     /// In beats per minute.
     pub bpm: f64,
+    pub tempo_source: TempoSource,
     /// The last tempo that code has set in a parameter. Others may have been set since.
     pub declared_bpm: Option<f32>,
     /// The last command that the engine has followed.
@@ -190,6 +194,7 @@ impl Default for Moment {
             time: Duration::ZERO,
             beat: 0.0,
             bpm: DEFAULT_BPM,
+            tempo_source: TempoSource::default(),
             declared_bpm: None,
             applied: Applied::default(),
             playback: Arc::default(),

@@ -98,12 +98,23 @@ export type PlaybackCommand =
   | { type: 'goTo'; stack: string; cue: string; initial: boolean }
   | { type: 'releaseStack'; stack: string; fade: number }
   | { type: 'transportPlay' | 'transportPause'; initial: boolean }
-  | { type: 'transportSeek'; to: number | string; initial: boolean }
+  | { type: 'tempoSource'; source: TempoSource }
+  | { type: 'transportSeek'; to: TimeSpec; initial: boolean }
   | { type: 'transportSource'; source: ClockSource }
   | { type: 'transportFreewheel'; seconds: number }
 
 /** Matches `ClockSource` in crates/iridian-core/src/transport.rs. */
 export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
+
+/** Matches `TempoSource` in crates/iridian-core/src/transport.rs. */
+export type TempoSource = 'manual' | 'timeline'
+
+/** Matches `TimeInput` in crates/iridian-core/src/transport.rs. */
+export type TimeSpec =
+  | number
+  | string
+  | { readonly bar: number; readonly beat?: number | undefined }
+  | { readonly marker: string }
 
 /** Matches `TransportConfig` in crates/iridian-core/src/transport.rs. */
 export interface TransportConfig {
@@ -111,6 +122,8 @@ export interface TransportConfig {
   frameRate: '24' | '25' | '29.97df' | '30'
   /** In seconds. */
   freewheel: number
+  tempoSource: TempoSource
+  beatsPerBar: number
 }
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
@@ -118,6 +131,7 @@ export interface Moment {
   readonly time: number
   readonly beat: number
   readonly bpm: number
+  readonly tempoSource: TempoSource
   /** The last tempo that was in its parameter. */
   readonly declaredBpm: number | null
   /** The last playback command that Iridian has followed. */
@@ -175,8 +189,8 @@ export interface EffectDeclaration {
 /** Matches `EventDeclaration` in crates/iridian-core/src/timeline.rs. */
 export interface EventDeclaration {
   name: string
-  time: number | string
-  end: number | string | null
+  time: TimeSpec
+  end: TimeSpec | null
   chase: boolean
 }
 
@@ -307,6 +321,8 @@ export interface Bridge {
   /** Returns a number that stands for the event. */
   declareEvent(event: EventDeclaration): number
   setEvent(event: number, actions: EventActions): void
+  declareMarker(name: string, time: TimeSpec): void
+  declareTempoMap(map: readonly { at: TimeSpec; bpm: number }[]): void
   declareTransport(transport: TransportConfig): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number

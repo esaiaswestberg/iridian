@@ -11,7 +11,7 @@ use crate::{
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
     timeline::EventDeclaration,
-    transport::TransportConfig,
+    transport::{MarkerDeclaration, TempoDeclaration, TransportConfig},
 };
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
@@ -28,6 +28,8 @@ pub struct Declarations {
     pub effects: Vec<EffectDeclaration>,
     pub cue_stacks: Vec<CueStackDeclaration>,
     pub transport: TransportConfig,
+    pub markers: Vec<MarkerDeclaration>,
+    pub tempo_map: Vec<TempoDeclaration>,
     pub events: Vec<EventDeclaration>,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,

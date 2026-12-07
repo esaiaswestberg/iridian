@@ -134,6 +134,8 @@ Iridian keeps the beat, not your code, so it carries on across reloads and does 
 
 `b.phase` is how much of the beat is over by the time of the frame that the handler runs for. `tempo.beatsPerBar` is 4 unless you set it.
 
+With `tempo.source = 'timeline'`, the tempo is that of the [tempo map](timeline.md#markers-and-tempo-maps).
+
 Ableton Link, MIDI clock and audio as sources of the tempo are planned:
 
 ```ts not-yet

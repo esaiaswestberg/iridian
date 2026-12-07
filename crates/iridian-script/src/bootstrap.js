@@ -129,6 +129,8 @@
     addCue: (stack, timing, releases, actions) => ops.op_add_cue(stack, timing, releases, actions),
     declareEvent: (event) => ops.op_declare_event(event, ...caller()),
     setEvent: (event, actions) => ops.op_set_event(event, actions),
+    declareMarker: (name, time) => ops.op_declare_marker(name, time, ...caller()),
+    declareTempoMap: (map) => ops.op_declare_tempo_map(map, ...caller()),
     declareTransport: (transport) => ops.op_declare_transport(transport),
     declareSurface: (name, columns, rows, color) =>
       ops.op_declare_surface(name, columns, rows, color, ...caller()),

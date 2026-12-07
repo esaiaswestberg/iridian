@@ -272,6 +272,15 @@ fn mistakes_are_reported_where_they_are() {
             "sdk.between(1, 2, () => a.dimmer.release())",
             "cannot release",
         ),
+        ("sdk.at({ bar: 2 }, () => {})", "Bars need a tempo map"),
+        (
+            "sdk.at(sdk.transport.markers.end, () => {})",
+            "no marker 'end'",
+        ),
+        (
+            "sdk.transport.tempoMap([{ at: 2, bpm: 60 }, { at: 1, bpm: 60 }])",
+            "have to be in order",
+        ),
         ("sdk.at(1, () => { throw new Error('Oops') })", "Oops"),
     ] {
         let rig = Rig::new(code);
@@ -281,4 +290,33 @@ fn mistakes_are_reported_where_they_are() {
         assert!(errors[0].contains(expected), "{errors:?}");
         assert!(errors[0].contains("main.ts:3"), "{errors:?}");
     }
+}
+
+#[test]
+fn bars_and_markers_are_points_in_time() {
+    let code = "
+const { at, transport, tempo } = sdk
+tempo.source = 'timeline'
+tempo.beatsPerBar = 3
+at(transport.markers.late, () => b.dimmer.set(1))
+at({ bar: 2, beat: 2 }, () => a.dimmer.set(() => tempo.bpm / 255))
+transport.tempoMap([{ at: transport.markers.start, bpm: 120 }, { at: { bar: 3 }, bpm: 60 }])
+transport.marker('late', { bar: 3, beat: 1.5 })
+transport.marker('start', 0.5)
+c.dimmer.set(() => tempo.beat / 255)
+transport.play()";
+    let frames = frames(code, 4.5);
+    // The code is called in the frame after that.
+    assert_eq!(after(&frames, 2.45)[0], 0);
+    assert_eq!(after(&frames, 2.55)[0], 120);
+    assert_eq!(after(&frames, 3.9)[0], 60);
+    assert_eq!(after(&frames, 3.95)[1], 0);
+    assert_eq!(after(&frames, 4.05)[1], 255);
+    assert_eq!(after(&frames, 1.6)[2], 2);
+    assert_eq!(after(&frames, 4.4)[2], 7);
+    // Wherever it goes.
+    let seek = code.replace("transport.play()", "transport.seek({ bar: 3, beat: 3 })");
+    let playing = format!("{seek}\ntransport.play()");
+    let frames = self::frames(&playing, 0.2);
+    assert_eq!(after(&frames, 0.1)[2], 8);
 }

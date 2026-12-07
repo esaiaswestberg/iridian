@@ -23,7 +23,7 @@ use crate::{
         FixtureDeclaration, FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
     },
     timeline::{EventDeclaration, Timeline, TimelineEvent},
-    transport::TransportConfig,
+    transport::{Marker, MarkerDeclaration, TempoDeclaration, TimeMap, TransportConfig},
 };
 
 /// Something wrong with what a script declared.
@@ -157,6 +157,8 @@ pub struct ShowGraph {
     pub effects: Vec<Effect>,
     pub cue_stacks: Vec<CueStack>,
     pub transport: TransportConfig,
+    /// What points in time refer to.
+    pub time: TimeMap,
     pub timeline: Timeline,
     /// What the engine was told while the code loaded.
     pub initial: Vec<PlaybackCommand>,
@@ -204,7 +206,8 @@ impl ShowGraph {
         let layers = check_layers(&declarations.layers, &mut problems);
         let effects = check_effects(&declarations.effects, &layers, &mut problems);
         let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
-        let timeline = check_events(declarations, &effects, &mut problems);
+        let time = check_time(declarations, &mut problems);
+        let timeline = check_events(declarations, &time, &effects, &mut problems);
         let initial = declarations.commands.iter();
         let initial = initial.filter_map(|command| match command {
             Command::Playback { command, .. } => Some(command.clone()),
@@ -218,6 +221,7 @@ impl ShowGraph {
             effects,
             cue_stacks,
             transport: declarations.transport.clone(),
+            time,
             timeline,
             initial: initial.collect(),
             writes: Vec::new(),
@@ -516,19 +520,67 @@ fn check_stacks(
     stacks
 }
 
+fn check_time(declarations: &Declarations, problems: &mut Vec<Problem>) -> TimeMap {
+    let mut map = TimeMap {
+        rate: declarations.transport.frame_rate,
+        ..TimeMap::default()
+    };
+    map.tempo.beats_per_bar = declarations.transport.beats_per_bar;
+    let marker = |declaration: &MarkerDeclaration, map: &TimeMap| {
+        declaration.time.resolve(map).map(|time| Marker {
+            name: declaration.name.clone(),
+            time,
+            declared_at: declaration.declared_at.clone(),
+        })
+    };
+    // Tempos can be at markers, and markers can be in bars.
+    let known = declarations.markers.iter();
+    let known = known.filter_map(|declaration| marker(declaration, &map).ok());
+    map.markers = known.collect();
+    for TempoDeclaration {
+        at,
+        bpm,
+        declared_at,
+    } in &declarations.tempo_map
+    {
+        let last = map.tempo.changes.last().map(|change| change.time);
+        let problem = match at.resolve(&map) {
+            Ok(time) if last.is_some_and(|last| time <= last) => {
+                "The tempos of a tempo map have to be in order".into()
+            }
+            Ok(time) => {
+                map.tempo.push(time, *bpm);
+                continue;
+            }
+            Err(message) => message,
+        };
+        problems.push(Problem {
+            message: problem,
+            location: declared_at.clone(),
+        });
+    }
+    map.markers.clear();
+    for declaration in &declarations.markers {
+        match marker(declaration, &map) {
+            Ok(marker) => map.markers.push(marker),
+            Err(message) => problems.push(Problem {
+                message,
+                location: declaration.declared_at.clone(),
+            }),
+        }
+    }
+    map
+}
+
 fn check_events(
     declarations: &Declarations,
+    map: &TimeMap,
     effects: &[Effect],
     problems: &mut Vec<Problem>,
 ) -> Timeline {
     let check = |event: &EventDeclaration| -> Result<TimelineEvent, String> {
-        let rate = declarations.transport.frame_rate;
-        let time = event.time.resolve(rate)?;
-        let end = event
-            .end
-            .as_ref()
-            .map(|end| end.resolve(rate))
-            .transpose()?;
+        let time = event.time.resolve(map)?;
+        let end = event.end.as_ref().map(|end| end.resolve(map)).transpose()?;
         if end.is_some_and(|end| end <= time) {
             return Err("between() has to end after it starts".into());
         }
