@@ -149,7 +149,9 @@ a.dimmer.set(() => bomb.value ? 0.2 : 1)",
     }
     assert_eq!(session.script().state, ScriptState::Running);
     let errors = rig.errors();
-    let stops = errors.iter().filter(|error| error.contains("after a promise"));
+    let stops = errors
+        .iter()
+        .filter(|error| error.contains("after a promise"));
     assert_eq!(stops.count(), 1, "{errors:?}");
 }
 
