@@ -3,6 +3,9 @@
   'use strict'
   const { ops } = globalThis.Deno.core
 
+  // Calls can go through a lot of the SDK.
+  Error.stackTraceLimit = 30
+
   /** The place in the project that called Iridian, as [url, line, column]. */
   const caller = () => locate(new Error().stack)
   const locate = (stack) => {
@@ -133,6 +136,9 @@
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
     setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),
     setEmitter: (target, emitter, level) => ops.op_set_emitter(target, emitter, level),
+    generator: (json) => ops.op_generator(json),
+    setGenerator: (target, generator, index, count) =>
+      ops.op_set_generator(target, generator, index, count),
     release: (target, at, fade) => ops.op_release(target, at, fade),
     output: (target) => ops.op_output(target),
     onFrame: (callback) => ops.op_on_frame(callback),

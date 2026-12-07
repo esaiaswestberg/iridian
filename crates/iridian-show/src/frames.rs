@@ -43,7 +43,7 @@ impl Places {
                 Ok(place) => overlay.push(OverlayValue {
                     number: *target,
                     place: *place,
-                    setting: *setting,
+                    setting: setting.clone(),
                 }),
                 Err(error) => {
                     if let Some(error) = error.take() {

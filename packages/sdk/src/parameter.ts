@@ -12,6 +12,9 @@ export const TEMPO = 1
 /** The number of the next one. */
 let next = TEMPO + 1
 
+/** The number for a new one. */
+export const newParameter = () => next++
+
 /** A number that Iridian uses in every frame, such as the level of a layer. */
 export class Parameter {
   readonly number: number

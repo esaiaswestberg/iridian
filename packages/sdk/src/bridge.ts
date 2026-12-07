@@ -23,12 +23,46 @@ export interface FixturePatch {
 
 export type Target =
   | { type: 'attribute'; owner: Owner; fixture: string; cell?: number; attribute: string }
-  | { type: 'parameter'; number: number; what: string }
+  | { type: 'parameter'; number: number; what: string; attribute?: string }
   | { type: 'fixtureChannel'; fixture: string; channel: number }
   | { type: 'universeChannel'; universe: number; channel: number }
 
 /** What sets an attribute. Matches `Owner` in crates/iridian-core/src/show.rs. */
 export type Owner = { type: 'layer'; name: string }
+
+/** Matches `GeneratorSpec` in crates/iridian-script/src/generators.rs. */
+export interface GeneratorSpec {
+  attribute: string
+  shape:
+    | { type: 'wave'; wave: WaveName; duty: NumberSpec; from: OperandSpec; to: OperandSpec }
+    | { type: 'steps'; steps: readonly OperandSpec[] }
+  clock: {
+    rate:
+      | { type: 'beats'; beats: NumberSpec }
+      | { type: 'tempo'; bpm: NumberSpec; beats: NumberSpec }
+      | { type: 'hertz'; hertz: NumberSpec }
+    /** How often that is in a cycle. */
+    divide: number
+  }
+  phase: readonly PhaseSpec[]
+  scale: readonly (readonly [NumberSpec, NumberSpec])[]
+  /** Identifies it, if its speed can change. */
+  key: string
+}
+
+export type WaveName = 'sine' | 'square' | 'saw' | 'ramp' | 'triangle' | 'random' | 'noise'
+
+export type PhaseSpec =
+  { type: 'fan'; amount: NumberSpec } | { type: 'offset'; by: NumberSpec } | { type: 'reverse' }
+
+/** A number, or the number of a parameter. */
+export type NumberSpec = number | { parameter: number }
+
+/** The value of an attribute, or the number of a parameter that has one. */
+export type OperandSpec =
+  | { parameter: number }
+  | { a: number; b?: number }
+  | { color: readonly [number, number, number]; emitters: (readonly [number, number])[] }
 
 /** Matches `LayerDeclaration` in crates/iridian-core/src/layer.rs. */
 export interface LayerDeclaration {
@@ -185,6 +219,10 @@ export interface Bridge {
   setColor(target: number, red: number, green: number, blue: number): void
   /** Adds the level of an emitter to a colour that has just been set. */
   setEmitter(target: number, emitter: number, level: number): void
+  /** Returns a number that stands for a `GeneratorSpec`. */
+  generator(json: string): number
+  /** Sets a target to a generator, with its place among all that are. */
+  setGenerator(target: number, generator: number, index: number, count: number): void
   /** Says that nothing sets a target any more, from a time on. Both times are in seconds. */
   release(target: number, at: number, fade: number): void
   /** The value that a target was last sent with, as numbers. Empty if it has none. */

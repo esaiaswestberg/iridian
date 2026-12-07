@@ -78,7 +78,7 @@ impl Fixture {
 }
 
 /// A value that code has set while it was loading.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlacedWrite {
     /// The number of the target among all of the script's.
     pub number: usize,
@@ -150,7 +150,7 @@ impl ShowGraph {
                     Ok(place) => show.writes.push(PlacedWrite {
                         number: write.number,
                         place,
-                        value: write.value,
+                        value: write.value.clone(),
                     }),
                     Err(message) => problems.push(Problem {
                         message,
@@ -620,7 +620,7 @@ mod tests {
         };
         let level = Value::Attribute(AttributeValue::Scalar(0.5));
         declarations.values = vec![
-            write(attribute("a", "dimmer"), level),
+            write(attribute("a", "dimmer"), level.clone()),
             write(raw(2), Value::Channel(100)),
             write(channel(512), Value::Channel(255)),
             write(channel(1), Value::Channel(0)),
@@ -647,7 +647,7 @@ mod tests {
         );
 
         declarations.values = vec![
-            write(attribute("a", "pan"), level),
+            write(attribute("a", "pan"), level.clone()),
             write(attribute("x", "dimmer"), level),
             write(raw(3), Value::Channel(0)),
             write(channel(513), Value::Channel(0)),

@@ -57,6 +57,28 @@ export function assign<T, C>(
   }
 }
 
+/**
+ * Sets a target once, when all fixtures are known.
+ *
+ * @param set Returns false if it does not set it after all.
+ */
+export function assignLater(target: number, set: () => boolean): void {
+  if (!isLoading()) {
+    if (set()) functions.delete(target)
+    return
+  }
+  const before = functions.get(target)
+  const run = (time: number) => {
+    if (set() || !before) functions.delete(target)
+    else {
+      functions.set(target, before)
+      before.run(time)
+    }
+  }
+  functions.set(target, { health: before?.health ?? healthy(), run })
+  bridge().setFunction(target)
+}
+
 /** Has nothing set a target any more. Its value fades out, in seconds. */
 export function unassign(target: number, fade: number): void {
   functions.delete(target)

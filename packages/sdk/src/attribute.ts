@@ -1,9 +1,10 @@
-import { bridge, checkNumber, clamp, type Owner } from './bridge'
+import { type Bridge, bridge, checkNumber, clamp, type Owner } from './bridge'
 import { now } from './callback'
 import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
 import { assign, once, Source, unassign } from './frame'
+import { type Generator, OwnGenerator } from './generator'
 import type { Layer } from './layer'
 import type { Signal } from './signal'
 
@@ -33,20 +34,24 @@ export interface ReleaseOptions extends SetOptions {
   fade?: number
 }
 
+/** What an attribute can be set to. */
+export type AttributeInput<In> = In | Signal<In> | ((frame: FrameContext) => In) | Generator<In>
+
 /** Something about a fixture that can be changed, such as its intensity. */
 export interface Attribute<In, Out = In> {
   /**
-   * Sets the attribute to a value, to that of a signal, or to what a function returns in every
-   * frame:
+   * Sets the attribute to a value, to that of a signal, to a generator, or to what a function
+   * returns in every frame:
    *
    * ```ts
    * wash.dimmer.set(0.5)
    * wash.dimmer.set(({ time }) => Math.sin(time) / 2 + 0.5)
    * wash.dimmer.set(master)
+   * wash.dimmer.set(sine({ beats: 2 }))
    * wash.dimmer.set(1, { layer: 'fx' })
    * ```
    */
-  set(value: In | Signal<In> | ((frame: FrameContext) => In), options?: SetOptions): void
+  set(value: AttributeInput<In>, options?: SetOptions): void
   /** Takes back what was set in a layer, so that what is below shows. */
   release(options?: ReleaseOptions): void
   /** The value that is being sent. */
@@ -147,10 +152,15 @@ export type AttributesOf<C> = Pick<
   NamesOfChannels<C>
 >
 
+/** What receives the values of attributes. */
+export type Receiver = Pick<Bridge, 'setValue' | 'setColor' | 'setEmitter'>
+
 /** How the values of an attribute are sent to Iridian and back. */
-interface Codec<In, Out> {
+export interface Codec<In, Out> {
+  /** The same for all that do the same. */
+  key: string
   /** Throws if the value is wrong. `what` describes the attribute. */
-  write(target: number, value: In, what: string): void
+  write(to: Receiver, target: number, value: In, what: string): void
   /** See `op_output` in crates/iridian-script/src/ops.rs. */
   read(numbers: readonly number[]): Out
   /** The value if nothing sets it. */
@@ -163,9 +173,10 @@ const CLOSED = -2
 
 function number(min: number, max: number, initial = 0): Codec<number, number> {
   return {
-    write(target, value, what) {
+    key: `${min} ${max}`,
+    write(to, target, value, what) {
       checkNumber(value, what)
-      bridge().setValue(target, clamp(value, min, max))
+      to.setValue(target, clamp(value, min, max))
     },
     read: ([value = initial]) => value,
     initial,
@@ -182,8 +193,8 @@ function angle(range: number): Codec<number, number> {
   let warned = false
   return {
     ...codec,
-    write(target, value, what) {
-      codec.write(target, value, what)
+    write(to, target, value, what) {
+      codec.write(to, target, value, what)
       if (Math.abs(value) > range / 2 && !warned) {
         // It may happen in every frame.
         warned = true
@@ -196,13 +207,14 @@ function angle(range: number): Codec<number, number> {
 }
 
 const colorCodec: Codec<ColorInput, Color> = {
-  write(target, value) {
+  key: '',
+  write(to, target, value) {
     const { red, green, blue, emitters } = color(value)
-    bridge().setColor(target, red, green, blue)
+    to.setColor(target, red, green, blue)
     for (const name in emitters) {
       const level = emitters[name as EmitterName]
       if (level !== undefined) {
-        bridge().setEmitter(target, emitterNames.indexOf(name as EmitterName), level)
+        to.setEmitter(target, emitterNames.indexOf(name as EmitterName), level)
       }
     }
   },
@@ -215,14 +227,15 @@ const colorCodec: Codec<ColorInput, Color> = {
 }
 
 const strobe: Codec<StrobeValue, StrobeValue> = {
-  write(target, value, what) {
-    if (value === 'open') return bridge().setValue(target, OPEN)
-    if (value === 'closed') return bridge().setValue(target, CLOSED)
+  key: '',
+  write(to, target, value, what) {
+    if (value === 'open') return to.setValue(target, OPEN)
+    if (value === 'closed') return to.setValue(target, CLOSED)
     if (typeof value === 'string') {
       throw new TypeError(`${what} must be a number, 'open' or 'closed', not '${value as string}'`)
     }
     checkNumber(value, what)
-    bridge().setValue(target, Math.max(value, 0))
+    to.setValue(target, Math.max(value, 0))
   },
   read([value = OPEN]) {
     return value === OPEN ? 'open' : value === CLOSED ? 'closed' : value
@@ -232,7 +245,8 @@ const strobe: Codec<StrobeValue, StrobeValue> = {
 
 function slot(names: readonly string[]): Codec<GoboInput, string> {
   return {
-    write(target, value, what) {
+    key: names.join('\n'),
+    write(to, target, value, what) {
       const isObject = typeof value === 'object' && value !== null
       const slot = isObject ? value.slot : value
       const index = typeof slot === 'string' ? names.indexOf(slot) : slot
@@ -241,9 +255,9 @@ function slot(names: readonly string[]): Codec<GoboInput, string> {
           `${what} must be ${oneOf(names)}, or a number from 0 to ${names.length - 1}, not ${bridge().inspect(slot)}`,
         )
       }
-      if (!isObject) return bridge().setValue(target, index)
+      if (!isObject) return to.setValue(target, index)
       checkNumber(value.shake, `The shake of ${what}`)
-      bridge().setValue(target, index, clamp(value.shake, 0, 1))
+      to.setValue(target, index, clamp(value.shake, 0, 1))
     },
     read: ([index = 0]) => names[index] ?? '',
     initial: names[0] ?? '',
@@ -252,12 +266,13 @@ function slot(names: readonly string[]): Codec<GoboInput, string> {
 
 function action(names: readonly string[]): Codec<string | null, string | null> {
   return {
-    write(target, value, what) {
+    key: names.join('\n'),
+    write(to, target, value, what) {
       const index = value === null ? -1 : names.indexOf(value)
       if (index === -1 && value !== null) {
         throw new Error(`${what} must be ${oneOf(names)}, or null, not ${bridge().inspect(value)}`)
       }
-      bridge().setValue(target, index)
+      to.setValue(target, index)
     },
     read: ([index = -1]) => names[index] ?? null,
     initial: null,
@@ -405,10 +420,24 @@ export class OwnAttribute implements SettableAttribute {
     let targets = layerTargets.get(owner.name)
     if (!targets) layerTargets.set(owner.name, (targets = new Set()))
     targets.add(target)
+    const generator = source.value
+    if (generator instanceof OwnGenerator) {
+      const { fixture, cell, attribute } = this.#address
+      generator.assign({
+        target,
+        attribute,
+        codec: this.#codec,
+        what,
+        key: `${ownerKey(owner)} ${fixture} ${cell ?? ''} ${attribute}`,
+        owner: ownerKey(owner),
+        place,
+      })
+      return
+    }
     assign<unknown, FrameContext>(
       target,
       source,
-      (value) => this.#codec.write(target, value as never, what),
+      (value) => this.#codec.write(bridge(), target, value as never, what),
       // The place may change, if fixtures are added to the group later.
       (time) => ({ time, beat: now().beat, index: place.index, count: place.count, fixture }),
     )

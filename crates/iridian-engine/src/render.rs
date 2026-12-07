@@ -4,6 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots,
+    generator::{Clocks, Now, Scope},
     layer::{self, Merge},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
@@ -23,6 +24,9 @@ pub struct OverlayValue {
     pub setting: Setting,
 }
 
+/// How often what is no longer used is forgotten, in frames.
+const FORGET_INTERVAL: u64 = 1000;
+
 /// Computes frames. Remembers which universes have been in use.
 #[derive(Default)]
 pub struct Renderer {
@@ -32,6 +36,9 @@ pub struct Renderer {
     /// The last tempo that was in its parameter.
     declared_bpm: Option<f32>,
     applied: Applied,
+    clocks: Clocks,
+    /// How many frames there have been.
+    frames: u64,
     /// What each fixture was last told to do, and when, by its id.
     actions: HashMap<String, (String, Duration)>,
     // The rest is for a single frame. It is kept to avoid allocating it for every one.
@@ -41,7 +48,7 @@ pub struct Renderer {
     merges: Vec<[Merge; Attribute::ALL.len()]>,
     /// Whether the overlay has a value for a target, by its number.
     replaced: Vec<bool>,
-    parameters: Vec<Option<f32>>,
+    parameters: Vec<Option<AttributeValue>>,
 }
 
 impl Renderer {
@@ -83,8 +90,15 @@ impl Renderer {
         self.universes.clear();
         self.prepare(show, overlay);
         self.follow_tempo(tick);
+        self.frames += 1;
+        let time = tick.time.as_secs_f64();
+        let now = Now {
+            frame: self.frames,
+            time,
+            beat: self.tempo.beat(time),
+        };
         for index in 0..show.layers.len() {
-            self.merge_layer(show, overlay, index, tick);
+            self.merge_layer(show, overlay, index, now);
         }
         let master = self.parameter(GRAND_MASTER).unwrap_or(1.0).clamp(0.0, 1.0);
         for fixture in &show.fixtures {
@@ -102,20 +116,24 @@ impl Renderer {
         for write in &show.writes {
             if !self.is_replaced(write.number)
                 && let (Place::Channel(universe, index), Value::Channel(value)) =
-                    (write.place, write.value)
+                    (write.place, &write.value)
             {
-                self.universes.slots_mut(universe, tick)[index] = value;
+                self.universes.slots_mut(universe, tick)[index] = *value;
             }
         }
         for OverlayValue { place, setting, .. } in overlay {
-            if let (Place::Channel(universe, index), Value::Channel(value)) = (place, setting.value)
+            if let (Place::Channel(universe, index), Value::Channel(value)) =
+                (place, &setting.value)
             {
-                self.universes.slots_mut(*universe, tick)[*index] = value;
+                self.universes.slots_mut(*universe, tick)[*index] = *value;
             }
         }
         if self.blackout {
             // After the rest, so that new universes are sent too.
             self.universes.clear();
+        }
+        if self.frames.is_multiple_of(FORGET_INTERVAL) {
+            self.clocks.retain(self.frames.saturating_sub(1));
         }
         self.universes.publish(tick)
     }
@@ -135,18 +153,18 @@ impl Renderer {
             }
             self.replaced[value.number] = true;
         }
-        let written = show.writes.iter().map(|write| (write.place, write.value));
+        let written = show.writes.iter().map(|write| (write.place, &write.value));
         let live = overlay
             .iter()
-            .map(|value| (value.place, value.setting.value));
+            .map(|value| (value.place, &value.setting.value));
         for (place, value) in written.chain(live) {
             if let Place::Parameter(number) = place
-                && let Value::Attribute(AttributeValue::Scalar(value)) = value
+                && let Value::Attribute(value) = value
             {
                 if self.parameters.len() <= number {
                     self.parameters.resize(number + 1, None);
                 }
-                self.parameters[number] = Some(value);
+                self.parameters[number] = Some(*value);
             }
         }
     }
@@ -167,17 +185,14 @@ impl Renderer {
     }
 
     fn parameter(&self, number: usize) -> Option<f32> {
-        self.parameters.get(number).copied().flatten()
+        match self.parameters.get(number).copied().flatten() {
+            Some(AttributeValue::Scalar(value)) => Some(value),
+            _ => None,
+        }
     }
 
     /// Puts what code has written to a layer on top of those below.
-    fn merge_layer(
-        &mut self,
-        show: &ShowGraph,
-        overlay: &[OverlayValue],
-        index: usize,
-        tick: Tick,
-    ) {
+    fn merge_layer(&mut self, show: &ShowGraph, overlay: &[OverlayValue], index: usize, now: Now) {
         let level = show.layers[index].level;
         let level = level.and_then(|number| self.parameter(number));
         let level = level.unwrap_or(1.0);
@@ -186,30 +201,53 @@ impl Renderer {
         }
         for write in &show.writes {
             if !self.is_replaced(write.number) {
-                self.merge(show, index, write.place, write.value, level);
+                self.merge(show, index, write.place, &write.value, level, now);
             }
         }
-        let time = tick.time.as_secs_f64();
         for OverlayValue { place, setting, .. } in overlay {
-            let weight = setting.weight(time) * level;
-            self.merge(show, index, *place, setting.value, weight);
+            let weight = setting.weight(now.time) * level;
+            self.merge(show, index, *place, &setting.value, weight, now);
+        }
+    }
+
+    /// The value that a generator has now, or the value itself.
+    fn evaluate(&mut self, value: &Value, now: Now) -> Option<AttributeValue> {
+        match value {
+            Value::Attribute(value) => Some(*value),
+            Value::Generated(generated) => generated.value(&mut Scope {
+                now,
+                parameters: &self.parameters,
+                clocks: &mut self.clocks,
+            }),
+            Value::Channel(_) => None,
         }
     }
 
     /// Puts a value on top of those below, if it is for a layer.
-    fn merge(&mut self, show: &ShowGraph, index: usize, place: Place, value: Value, weight: f32) {
-        let (
-            Place::Attribute {
-                layer,
-                part,
-                attribute,
-            },
-            Value::Attribute(value),
-        ) = (place, value)
+    fn merge(
+        &mut self,
+        show: &ShowGraph,
+        index: usize,
+        place: Place,
+        value: &Value,
+        weight: f32,
+        now: Now,
+    ) {
+        let Place::Attribute {
+            layer,
+            part,
+            attribute,
+        } = place
         else {
             return;
         };
-        if layer != index || part >= self.attributes.len() || value.kind() != attribute.kind() {
+        if layer != index || part >= self.attributes.len() {
+            return;
+        }
+        let Some(value) = self.evaluate(value, now) else {
+            return;
+        };
+        if value.kind() != attribute.kind() {
             return;
         }
         let blend = show.layers[layer].blend(attribute);
@@ -306,7 +344,7 @@ mod tests {
                 .map(|(number, (target, value))| Write {
                     number,
                     target: target.clone(),
-                    value: *value,
+                    value: value.clone(),
                     written_at: None,
                 })
                 .collect(),
@@ -335,7 +373,12 @@ mod tests {
 
     fn parameter(number: usize, value: f32) -> (Target, Value) {
         let what = String::new();
-        (Target::Parameter { number, what }, scalar(value))
+        let target = Target::Parameter {
+            number,
+            what,
+            attribute: None,
+        };
+        (target, scalar(value))
     }
 
     /// Replaces a value, given the number of its target.

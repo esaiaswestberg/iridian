@@ -2,6 +2,7 @@
 
 pub mod control;
 mod frame;
+pub mod generator;
 pub mod graph;
 pub mod layer;
 mod location;

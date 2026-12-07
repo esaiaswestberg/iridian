@@ -2,6 +2,7 @@
 
 mod builtin;
 mod error;
+mod generators;
 mod input;
 mod loader;
 mod log;
