@@ -24,7 +24,7 @@ use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
-    Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, Script, ScriptError,
+    Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, MidiState, Script, ScriptError,
     ScriptOptions, Ticker, TranspileCache,
 };
 
@@ -35,6 +35,7 @@ use crate::{
     checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
+    inputs::{Inputs, KnownInputs},
     lock::{self, FileChange, Files, LockStatus},
     outputs::OutputManager,
     saver::Saver,
@@ -144,6 +145,7 @@ struct Shared {
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
     controls: Arc<Controls>,
+    inputs: Inputs,
     lock: Mutex<Lock>,
     /// Whether the values of controls are kept between launches.
     persist_state: Arc<AtomicBool>,
@@ -228,6 +230,7 @@ impl Session {
             name: manifest.name,
             engine,
             outputs: Mutex::new(manager),
+            inputs: Inputs::new(log.clone()),
             log,
             script: Mutex::default(),
             frames,
@@ -457,8 +460,12 @@ fn problem(message: String) -> ScriptError {
     }
 }
 
-/// The values that controls start with.
-type KeptControls = HashMap<ControlKey, ControlValue>;
+/// What new code starts with.
+struct KnownState {
+    /// The values of controls.
+    controls: HashMap<ControlKey, ControlValue>,
+    midi: HashMap<String, MidiState>,
+}
 
 /// Decides which version of the code is running.
 struct Controller {
@@ -506,6 +513,8 @@ struct Loading {
     started: Instant,
     /// How often the values of controls had changed by then.
     changes: u64,
+    /// How much had happened to inputs by then.
+    inputs: u64,
     /// Whether this is the code that was running before, and not that on disk.
     restart: bool,
     /// The changes that this is meant to apply, if Show Lock is on.
@@ -556,8 +565,8 @@ impl Controller {
         self.generation += 1;
         (self.check_types)();
         let started = Instant::now();
-        let (kept, changes) = self.shared.controls.snapshot();
-        let (script, entry) = match self.start_from_disk(kept) {
+        let (known, changes, inputs) = self.known();
+        let (script, entry) = match self.start_from_disk(known) {
             Ok(started) => started,
             Err(error) => return self.failed(&error),
         };
@@ -566,6 +575,7 @@ impl Controller {
             entry,
             started,
             changes,
+            inputs,
             restart: false,
             apply: None,
         });
@@ -583,8 +593,8 @@ impl Controller {
         }
         let (entry, code) = (running.entry.clone(), running.code.clone());
         self.generation += 1;
-        let (kept, changes) = self.shared.controls.snapshot();
-        let Ok(script) = self.start(entry.clone(), Some(code), kept) else {
+        let (known, changes, inputs) = self.known();
+        let Ok(script) = self.start(entry.clone(), Some(code), known) else {
             return false;
         };
         let message = "Starting the code that was running again";
@@ -594,6 +604,7 @@ impl Controller {
             entry,
             started: Instant::now(),
             changes,
+            inputs,
             restart: true,
             apply: None,
         });
@@ -612,17 +623,28 @@ impl Controller {
         let shared = &self.shared;
         shared.engine.set_rate(frame_rate(manifest));
         shared.persist_state.store(manifest.persist_state, SeqCst);
+        shared.inputs.apply(&manifest.inputs);
         let mut outputs = shared.outputs.lock().unwrap();
         outputs.apply(manifest, &shared.project, &shared.log);
     }
 
-    fn start_from_disk(&mut self, kept: KeptControls) -> Result<(Script, String), ScriptError> {
+    /// What is known now, and how much had happened to controls and to inputs.
+    fn known(&self) -> (KnownState, u64, u64) {
+        let (controls, changes) = self.shared.controls.snapshot();
+        let KnownInputs {
+            midi,
+            changes: inputs,
+        } = self.shared.inputs.snapshot();
+        (KnownState { controls, midi }, changes, inputs)
+    }
+
+    fn start_from_disk(&mut self, known: KnownState) -> Result<(Script, String), ScriptError> {
         self.entry = None;
         let project = self.shared.project.clone();
         let manifest = Manifest::load(&project).map_err(|e| problem(e.to_string()))?;
         self.apply(&manifest);
         self.entry = Some(manifest.entry.clone());
-        let script = self.start(manifest.entry.clone(), None, kept)?;
+        let script = self.start(manifest.entry.clone(), None, known)?;
         Ok((script, manifest.entry))
     }
 
@@ -631,7 +653,7 @@ impl Controller {
         &self,
         entry: String,
         code: Option<Arc<Code>>,
-        kept: KeptControls,
+        known: KnownState,
     ) -> Result<Script, ScriptError> {
         let generation = self.generation;
         let options = ScriptOptions {
@@ -646,7 +668,10 @@ impl Controller {
                 let frames = self.shared.frames.clone();
                 move || Duration::from_nanos(frames.next.load(SeqCst))
             }),
-            kept: Arc::new(move |key, control| start_value(control, kept.get(key).cloned())),
+            kept: Arc::new(move |key, control| {
+                start_value(control, known.controls.get(key).cloned())
+            }),
+            midi: Arc::new(move |name| known.midi.get(name).cloned().unwrap_or_default()),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)
@@ -718,6 +743,11 @@ impl Controller {
             loading.changes,
             loading.script.inbox(),
             loading.restart,
+        );
+        self.shared.inputs.commit(
+            loaded.declarations.midi.clone(),
+            loading.script.inbox(),
+            loading.inputs,
         );
         self.shared.frames.ticker.store(Some(Arc::new(ticker)));
         self.running = Some(Running {
@@ -880,11 +910,11 @@ impl Controller {
             Err(error) => return self.not_applied(vec![problem(error.to_string())]),
         };
         let started = Instant::now();
-        let (kept, changes) = self.shared.controls.snapshot();
+        let (known, changes, inputs) = self.known();
         self.loading = None;
         self.generation += 1;
         let entry = manifest.entry.clone();
-        let script = match self.start(entry.clone(), None, kept) {
+        let script = match self.start(entry.clone(), None, known) {
             Ok(script) => script,
             Err(error) => return self.not_applied(vec![problem(error.message)]),
         };
@@ -893,6 +923,7 @@ impl Controller {
             entry,
             started,
             changes,
+            inputs,
             restart: false,
             apply: Some(Staged { files, manifest }),
         });

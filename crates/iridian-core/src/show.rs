@@ -13,10 +13,20 @@ pub struct Declarations {
     pub fixtures: Vec<FixtureDeclaration>,
     pub groups: Vec<GroupDeclaration>,
     pub surfaces: Surfaces,
+    /// The MIDI devices that are used, each once.
+    pub midi: Vec<MidiDeclaration>,
     /// The values written to the base layer, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
     pub commands: Vec<Command>,
+}
+
+/// A call to `midi()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MidiDeclaration {
+    /// The name of the device, or what it is called in the manifest.
+    pub name: String,
+    pub declared_at: Option<Location>,
 }
 
 /// A call to `fixture()`.

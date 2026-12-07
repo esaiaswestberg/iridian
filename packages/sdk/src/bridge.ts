@@ -84,7 +84,17 @@ export interface LightColor {
 export type ControlValue = number | boolean | string | Point | LightColor
 
 /** Matches `Input` in crates/iridian-script/src/input.rs. */
-export type Input = { type: 'control'; control: number; input: ControlInput }
+export type Input =
+  | { type: 'control'; control: number; input: ControlInput }
+  | {
+      type: 'midi'
+      /** Its number. */
+      device: number
+      data: readonly number[]
+      /** Whether this is only about the state that it is in, and not something new. */
+      again: boolean
+    }
+  | { type: 'midiConnected'; device: number; connected: boolean }
 
 export type ControlInput =
   { type: 'set'; value: ControlValue } | { type: 'press'; pressed: boolean }
@@ -103,6 +113,12 @@ export interface Bridge {
   /** The value that a control has at first. */
   controlValue(control: number): ControlValue | undefined
   setControl(control: number, value: ControlValue): void
+  /** Returns a number that stands for the device, and what is known of it. */
+  declareMidi(name: string): {
+    number: number
+    connected: boolean
+    messages: readonly (readonly number[])[]
+  }
   /** What has happened since the last time. */
   takeInputs(): Input[]
   /** Returns a number that stands for the target. */

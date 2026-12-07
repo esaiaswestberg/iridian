@@ -12,8 +12,8 @@ use iridian_core::{
 };
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, Input, LOAD_LIMIT, LogEntry, Script, ScriptOptions,
-    Ticker, TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, Input, LOAD_LIMIT, LogEntry, MidiState, Script,
+    ScriptOptions, Ticker, TranspileCache,
 };
 
 /// A script that has loaded. Time only passes when it is told to.
@@ -50,6 +50,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             frame_budget: FRAME_BUDGET,
             time: Arc::new(|| Duration::ZERO),
             kept: Arc::new(|_, _| None),
+            midi: Arc::new(|_| MidiState::default()),
             log: Arc::new({
                 let log = log.clone();
                 move |entry| log.lock().unwrap().push(entry)
@@ -669,4 +670,96 @@ fn areas_colours_and_options_have_values() {
             (2, ControlValue::Text("c".into())),
         ]
     );
+}
+
+#[test]
+fn midi_devices_are_signals_and_events() {
+    let mut show = Show::new(
+        "const { midi } = sdk
+const pad = midi('Pad')
+console.log(pad === midi('Pad'), pad.cc(1, 2) === pad.cc(1, 2), pad.cc(1, 2).value, pad.pitchBend(3).value)
+const other = midi('Other')
+pad.note(2, 60).onPress((v) => console.log('press', v))
+pad.note(2, 60).onRelease(() => console.log('release'))
+pad.onMessage(({ data, ...message }) => console.log(message))
+other.cc(1, 2).onChange((v) => console.log('other', v))
+pad.connected.onChange((v) => console.log('connected', v))
+front.dimmer.set(pad.cc(1, 2))",
+    );
+    assert_eq!(show.logged(), ["true true 0 0.5"]);
+    let send = |show: &Show, device, data: &[u8], again| {
+        let data = data.to_vec();
+        show.script.inbox().push(Input::Midi {
+            device,
+            data,
+            again,
+        });
+    };
+    let connect = |show: &Show, connected| {
+        show.script.inbox().push(Input::MidiConnected {
+            device: 0,
+            connected,
+        });
+    };
+
+    send(&show, 0, &[0xB0, 2, 127], false);
+    send(&show, 1, &[0xB0, 2, 0], false);
+    let update = show.next();
+    assert_eq!(dimmer(&update), 1.0);
+    assert_eq!(
+        show.logged(),
+        ["{ type: \"cc\", channel: 1, controller: 2, value: 127 }"]
+    );
+    send(&show, 1, &[0xB0, 2, 127], true);
+    show.next();
+    assert_eq!(show.logged(), ["other 1"]);
+
+    // However short a tap is, it is noticed in two frames.
+    send(&show, 0, &[0x91, 60, 127], false);
+    send(&show, 0, &[0x91, 60, 0], false);
+    show.next();
+    let pressed = [
+        "press 1",
+        "{ type: \"noteOn\", channel: 2, note: 60, velocity: 127 }",
+    ];
+    assert_eq!(show.logged(), pressed);
+    show.next();
+    let released = [
+        "release",
+        "{ type: \"noteOff\", channel: 2, note: 60, velocity: 0 }",
+    ];
+    assert_eq!(show.logged(), released);
+
+    // What has happened before the code was loaded is no event.
+    send(&show, 0, &[0x91, 60, 127], true);
+    show.next();
+    assert!(show.logged().is_empty());
+    // What is held when it is unplugged is let go of.
+    connect(&show, true);
+    show.next();
+    assert_eq!(show.logged(), ["connected true"]);
+    connect(&show, false);
+    show.next();
+    assert_eq!(show.logged(), ["release", "connected false"]);
+
+    for message in [
+        &[0xE0, 0, 64][..],
+        &[0xC0, 5],
+        &[0xD0, 6],
+        &[0xA0, 7, 8],
+        &[0xF0, 1, 0xF7],
+        &[0xFA],
+    ] {
+        send(&show, 0, message, false);
+    }
+    show.next();
+    let others = [
+        "{ type: \"pitchBend\", channel: 1, value: 8192 }",
+        "{ type: \"programChange\", channel: 1, program: 5 }",
+        "{ type: \"aftertouch\", channel: 1, value: 6 }",
+        "{ type: \"noteAftertouch\", channel: 1, note: 7, value: 8 }",
+        "{ type: \"sysex\" }",
+        "{ type: \"other\" }",
+    ];
+    assert_eq!(show.logged(), others);
 }

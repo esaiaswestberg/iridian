@@ -13,8 +13,8 @@ use iridian_core::{
 };
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogEntry, LogLevel, Script, ScriptError,
-    ScriptOptions, TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogEntry, LogLevel, MidiState, Script,
+    ScriptError, ScriptOptions, TranspileCache,
 };
 
 struct Project {
@@ -85,6 +85,7 @@ fn start(
         frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
         kept: Arc::new(|_, _| None),
+        midi: Arc::new(|_| MidiState::default()),
         log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
     };
     let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();

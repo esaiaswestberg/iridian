@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 notify = "9.0.0"
+regex = "1.13.2"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

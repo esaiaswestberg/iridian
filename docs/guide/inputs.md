@@ -14,6 +14,8 @@ Hardware names differ between machines, so `iridian.json` maps stable aliases to
 }
 ```
 
+A MIDI device is recognised by its exact name, or with `match` by a [regular expression](https://docs.rs/regex/latest/regex/#syntax) that is found in its name. `midi('Some device')` also works without an alias, if that is the name of the device. If a device is not there, the Log panel says which ones are.
+
 ## MIDI
 
 ```ts
@@ -31,7 +33,9 @@ apc.send.note(1, 53, 127)       // raw output
 apc.onMessage(msg => ...)       // anything
 ```
 
-Iridian supports hot-plugging. A device that is disconnected and reconnected resumes its bindings.
+Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127. Clock ticks are left out.
+
+Iridian supports hot-plugging. A device that is disconnected and reconnected resumes its bindings. Keys that are held when it is disconnected are let go of. Everything else stays where it was, also when the code changes: a light that is set to a knob does not move when you save. `apc.connected` is a signal, too.
 
 **MIDI clock** in is a tempo source (`tempo.source = 'midi-clock'`, with `tempo.midiClockDevice = 'APC40'`). **MTC** is a transport source (see [Timeline](timeline.md)).
 
