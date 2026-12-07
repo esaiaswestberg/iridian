@@ -138,6 +138,7 @@ const fields: Record<string, Field[]> = {
     ...networkFields,
   ],
   'enttec-pro': usbFields,
+  dmxking: usbFields,
 }
 
 const fieldsFor = (type: string) => [...commonFields, ...(fields[type] ?? usbFields)]

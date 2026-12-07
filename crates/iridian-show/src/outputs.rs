@@ -190,8 +190,11 @@ impl OutputManager {
                 let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
                 self.outputs.start(&name, c.enabled, driver)
             }
-            OutputConfig::EnttecPro(c) => {
-                let kind = UsbKind::EnttecPro;
+            OutputConfig::EnttecPro(c) | OutputConfig::Dmxking(c) => {
+                let kind = match config {
+                    OutputConfig::Dmxking(_) => UsbKind::Dmxking,
+                    _ => UsbKind::EnttecPro,
+                };
                 let universes = config.universes().into_iter().map(universe);
                 let universes = universes.collect::<Result<Vec<_>, _>>()?;
                 let max = kind.max_universes();
