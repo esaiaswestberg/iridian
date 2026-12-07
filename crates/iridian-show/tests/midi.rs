@@ -3,8 +3,15 @@
 
 mod common;
 
+use std::{
+    sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
+};
+
 use common::Rig;
-use coremidi::{Client, PacketBuffer, VirtualSource};
+use coremidi::{Client, PacketBuffer, VirtualDestination, VirtualSource};
+use iridian_core::control::ControlValue;
+use iridian_io_input::midi::Parser;
 use iridian_script::LogLevel;
 use iridian_show::ScriptState;
 
@@ -101,4 +108,120 @@ fn the_manifest_says_which_device_is_meant() {
         send(&second, &[0xB0, 48, 0]);
         values[0] == 0
     });
+}
+
+/// A device that can be told things.
+fn receiver(client: &Client, name: &str) -> (VirtualDestination, Receiver<Vec<u8>>) {
+    let (tx, rx) = mpsc::channel();
+    let mut parser = Parser::default();
+    let destination = client.virtual_destination(&unique(name), move |packets| {
+        for packet in packets.iter() {
+            parser.parse(packet.data(), |message| drop(tx.send(message.to_vec())));
+        }
+    });
+    (destination.unwrap(), rx)
+}
+
+#[track_caller]
+fn expect(sent: &Receiver<Vec<u8>>, expected: &[u8]) {
+    let start = Instant::now();
+    let mut others = Vec::new();
+    while start.elapsed() < Duration::from_secs(10) {
+        match sent.recv_timeout(Duration::from_millis(100)) {
+            Ok(message) if message == expected => return,
+            Ok(message) => others.push(message),
+            Err(_) => {}
+        }
+    }
+    panic!("{expected:?} was not sent, but {others:?}");
+}
+
+fn nothing(sent: &Receiver<Vec<u8>>) {
+    let message = sent.recv_timeout(Duration::from_millis(500));
+    assert!(message.is_err(), "{message:?}");
+}
+
+const BOUND: &str = "const pad = sdk.midi('Pad')
+const main = surface('Main')
+const speed = main.fader('Speed', { at: [0, 0], range: [60, 180], step: 1 })
+const flash = main.button('Flash', { at: [1, 0] })
+pad.cc(1, 48).bind(speed, { feedback: true })
+pad.note(1, 53).bind(flash, { feedback: { on: 5, off: 1 } })
+a.dimmer.set(() => (speed.value - 60) / 120)
+b.dimmer.set(() => flash.value ? 1 : 0)";
+
+#[test]
+fn a_device_operates_controls_and_shows_where_they_are() {
+    let rig = Rig::with_manifest(BOUND, &aliases(&format!("{:?}", unique("pad"))));
+    let session = rig.open();
+    rig.wait("the warning", |_| !rig.messages(LogLevel::Warn).is_empty());
+    let client = Client::new("Iridian test").unwrap();
+    let (_lights, sent) = receiver(&client, "pad");
+    // It is told everything when it comes.
+    expect(&sent, &[0xB0, 48, 0]);
+    expect(&sent, &[0x90, 53, 1]);
+    let pad = client.virtual_source(&unique("pad")).unwrap();
+    // That takes a moment.
+    rig.wait("the device", |values| {
+        send(&pad, &[0xB0, 48, 127]);
+        values[0] == 255
+    });
+    rig.wait_for(&session, "Speed", ControlValue::Number(180.0));
+    std::thread::sleep(Duration::from_millis(500));
+    while sent.try_recv().is_ok() {}
+
+    // It is not told what it has said itself.
+    send(&pad, &[0xB0, 48, 64]);
+    rig.wait_for(&session, "Speed", ControlValue::Number(120.0));
+    nothing(&sent);
+    rig.set(&session, "Speed", ControlValue::Number(90.0));
+    expect(&sent, &[0xB0, 48, 32]);
+
+    send(&pad, &[0x90, 53, 100]);
+    expect(&sent, &[0x90, 53, 5]);
+    rig.wait("the flash", |values| values[1] == 255);
+    // Even if the code changes while it is held.
+    rig.save(&format!("{BOUND}\nc.dimmer.set(1)"));
+    rig.wait("the new code", |values| {
+        assert_eq!(values[1], 255);
+        values[2] == 255
+    });
+    send(&pad, &[0x80, 53, 0]);
+    rig.wait("the release", |values| values[1] == 0);
+    expect(&sent, &[0x90, 53, 1]);
+    rig.press(&session, "Flash", true);
+    expect(&sent, &[0x90, 53, 5]);
+    rig.press(&session, "Flash", false);
+    expect(&sent, &[0x90, 53, 1]);
+    assert!(rig.errors().is_empty(), "{:?}", rig.errors());
+}
+
+#[test]
+fn messages_can_be_sent() {
+    let client = Client::new("Iridian test").unwrap();
+    let (_lights, sent) = receiver(&client, "pad");
+    let code = "const { send } = sdk.midi('Pad')
+const go = surface('Main').button('Go', { at: [0, 0], mode: 'trigger' })
+send.note(1, 53, 127)
+go.onPress(() => {
+  send.cc(16, 1, 2); send.pitchBend(2, 8192); send.programChange(3, 4); send.message([0xf0, 1, 2, 0xf7])
+  send.cc(1, 1, 128)
+})";
+    let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
+    let session = rig.open();
+    expect(&sent, &[0x90, 53, 127]);
+    rig.wait("the code", |_| {
+        session.script().state == ScriptState::Running
+    });
+    rig.press(&session, "Go", true);
+    expect(&sent, &[0xBF, 1, 2]);
+    expect(&sent, &[0xE1, 0, 64]);
+    expect(&sent, &[0xC2, 4]);
+    expect(&sent, &[0xF0, 1, 2, 0xF7]);
+    rig.wait("the error", |_| !rig.errors().is_empty());
+    let errors = rig.errors();
+    assert!(
+        errors[0].contains("A value must be a whole number from 0 to 127, not 128"),
+        "{errors:?}"
+    );
 }

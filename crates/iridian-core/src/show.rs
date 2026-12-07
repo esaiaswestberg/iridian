@@ -124,9 +124,11 @@ pub enum Value {
 }
 
 /// Something a script tells Iridian to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
     /// Sends zeros on all outputs, or stops doing so.
     Blackout { on: bool },
+    /// Sends a message to a MIDI device, by its position in [`Declarations::midi`].
+    Midi { device: usize, data: Vec<u8> },
 }

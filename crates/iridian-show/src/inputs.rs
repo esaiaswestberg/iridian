@@ -111,6 +111,16 @@ impl Inputs {
         self.connect();
     }
 
+    /// Sends a message to a device that the code uses, by its position.
+    pub fn send(&self, device: usize, data: Vec<u8>) {
+        let state = self.state.lock().unwrap();
+        let device = state.devices.get(device).map(|d| d.name.clone());
+        drop(state);
+        if let (Some(device), Some(midi)) = (device, &*self.midi.lock().unwrap()) {
+            midi.send(&device, data);
+        }
+    }
+
     /// Connects to the devices that the code uses.
     fn connect(&self) {
         let state = self.state.lock().unwrap();

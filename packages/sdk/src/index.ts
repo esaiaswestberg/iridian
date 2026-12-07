@@ -55,7 +55,15 @@ export {
   type WhiteStrategy,
 } from './fixture'
 export { group, type FixtureSet, type Group, type GroupAttribute } from './group'
-export { midi, type MidiDevice, type MidiMessage, type MidiNote, type MidiValue } from './midi'
+export {
+  midi,
+  type MidiDevice,
+  type MidiFeedback,
+  type MidiMessage,
+  type MidiNote,
+  type MidiSend,
+  type MidiValue,
+} from './midi'
 export { output, type OutputControl } from './output'
 export { select, type Query } from './select'
 export { computed, onChange, signal, type Signal, type WritableSignal } from './signal'

@@ -129,6 +129,8 @@ fn execute(renderer: &mut Renderer, commands: &[Command]) {
     for command in commands {
         match command {
             Command::Blackout { on } => renderer.set_blackout(*on),
+            // There is nobody to receive it.
+            Command::Midi { .. } => {}
         }
     }
 }
