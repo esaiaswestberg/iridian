@@ -140,3 +140,124 @@ fn a_damaged_file_does_no_harm() {
     drop(session);
     assert!(saved(&rig).is_some());
 }
+
+/// Saves code and waits for it to run. The third value tells.
+fn reload(rig: &Rig, marker: u8, code: &str) -> [u8; 2] {
+    rig.save(&format!("{code}\nc.dimmer.set({marker} / 255)"));
+    rig.wait("new code", |values| values[2] == marker);
+    let [a, b, _] = rig.next();
+    [a, b]
+}
+
+#[test]
+fn controls_keep_their_values_when_the_code_changes() {
+    let rig = Rig::new(
+        "const main = surface('Main')
+a.dimmer.set(main.fader('One', { at: [0, 0] }))
+b.dimmer.set(main.fader('Two', { at: [1, 0], id: 'second' }))
+c.dimmer.set(1)",
+    );
+    let session = rig.open();
+    rig.wait("the defaults", |values| values == [0, 0, 255]);
+    rig.set(&session, "One", number(0.2));
+    rig.set(&session, "second", number(0.4));
+    rig.wait("new values", |values| values == [51, 102, 255]);
+
+    // Elsewhere, in another order, with other variables and other controls in between.
+    let values = reload(
+        &rig,
+        1,
+        "const page = surface('Other'), main = surface('Main')
+page.fader('One', { at: [0, 0], default: 1 })
+const x = main.fader('Two', { at: [5, 5], size: [2, 2], id: 'second', range: [0, 2] })
+main.fader('New', { at: [0, 0] })
+const y = main.fader('One', { at: [3, 0] })
+a.dimmer.set(y); b.dimmer.set(x)",
+    );
+    assert_eq!(values, [51, 102]);
+
+    // With another label, one is another control. The other has an id.
+    let values = reload(
+        &rig,
+        2,
+        "const main = surface('Main')
+a.dimmer.set(main.fader('Uno', { at: [0, 0], default: 1 }))
+b.dimmer.set(main.fader('Due', { at: [1, 0], id: 'second' }))",
+    );
+    assert_eq!(values, [255, 102]);
+
+    // Removed.
+    let values = reload(&rig, 3, "surface('Main'); a.dimmer.set(0); b.dimmer.set(0)");
+    assert_eq!(values, [0, 0]);
+    assert_eq!(rig.value(&session, "One"), None);
+
+    // Brought back, but one of them on another surface.
+    let values = reload(
+        &rig,
+        4,
+        "const main = surface('Main'), other = surface('Other')
+a.dimmer.set(main.fader('One', { at: [0, 0] }))
+b.dimmer.set(other.fader('Two', { at: [1, 0], id: 'second', default: 1 }))",
+    );
+    assert_eq!(values, [51, 255]);
+
+    // Broken code changes nothing, and neither does fixing it.
+    rig.set(&session, "One", number(0.6));
+    rig.save("surface('Main').fader('One', { at: [0, 0], default: 1 }); throw new Error()");
+    rig.wait("an error", |_| !rig.errors().is_empty());
+    let values = reload(
+        &rig,
+        5,
+        "a.dimmer.set(surface('Main').fader('One', { at: [0, 0] })); b.dimmer.set(0)",
+    );
+    assert_eq!(values, [153, 0]);
+}
+
+#[test]
+fn defaults_apply_to_controls_that_nobody_has_moved() {
+    let rig = Rig::new(
+        "const main = surface('Main')
+a.dimmer.set(main.fader('Moved', { at: [0, 0], default: 0.2 }))
+b.dimmer.set(main.fader('Still', { at: [1, 0], default: 0.2 }))
+c.dimmer.set(1)",
+    );
+    let session = rig.open();
+    rig.wait("the defaults", |values| values == [51, 51, 255]);
+    // Even if that makes no difference.
+    rig.set(&session, "Moved", number(0.2));
+    let values = reload(
+        &rig,
+        1,
+        "const main = surface('Main')
+a.dimmer.set(main.fader('Moved', { at: [0, 0], default: 0.4 }))
+b.dimmer.set(main.fader('Still', { at: [1, 0], default: 0.4 }))",
+    );
+    assert_eq!(values, [51, 102]);
+    let values = reload(
+        &rig,
+        2,
+        "const main = surface('Main')
+a.dimmer.set(main.fader('Moved', { at: [0, 0], default: 0.6, persist: false }))
+b.dimmer.set(0)",
+    );
+    assert_eq!(values, [153, 0]);
+}
+
+#[test]
+fn a_code_change_does_not_make_values_flicker() {
+    let code = "const main = surface('Main')
+a.dimmer.set(main.fader('One', { at: [0, 0] }))
+b.dimmer.set(1)";
+    let rig = Rig::new(&format!("{code}\nc.dimmer.set(1)"));
+    let session = rig.open();
+    rig.wait("output", |values| values == [0, 255, 255]);
+    rig.set(&session, "One", number(0.2));
+    rig.wait("the new value", |values| values == [51, 255, 255]);
+    for marker in 1..=5u8 {
+        rig.save(&format!("{code}\nc.dimmer.set({marker} / 255)"));
+        rig.wait("new code", |values| {
+            assert_eq!(values[..2], [51, 255]);
+            values[2] == marker
+        });
+    }
+}
