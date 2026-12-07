@@ -72,9 +72,49 @@ export interface LogRecord {
 /** Older records are forgotten. */
 const LOG_CAPACITY = 2000
 
-type CoreEvent = { type: 'state'; data: CoreState } | { type: 'log'; data: LogRecord[] }
+/** The fixtures and groups of the show. Matches `RigView` in src-tauri/src/fixtures.rs. */
+export interface Rig {
+  /** In the order of the code. */
+  fixtures: Fixture[]
+  groups: Group[]
+}
+
+export interface Fixture {
+  id: string
+  name: string
+  kind: string
+  mode: string
+  universe: number
+  address: number
+  /** The last channel. */
+  end: number
+  position: [number, number, number]
+  tags: string[]
+  location: Location | null
+}
+
+export interface Group {
+  name: string
+  members: { name: string; /** The id of the fixture. */ fixture: string }[]
+  location: Location | null
+}
+
+/** What a fixture has been told to do. */
+export interface FixtureValues {
+  /** As in CSS. Those of its cells, if they differ. */
+  colors: string[]
+  /** The least and the most of its cells, from 0 to 1. */
+  dimmer: [number, number] | null
+  others: [attribute: string, text: string][]
+}
+
+type CoreEvent =
+  | { type: 'state'; data: CoreState }
+  | { type: 'rig'; data: Rig }
+  | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
+let rig: Rig = { fixtures: [], groups: [] }
 let log: LogRecord[] = []
 const listeners = new Set<() => void>()
 
@@ -92,6 +132,7 @@ export async function connect() {
   await new Promise<void>((resolve, reject) => {
     const channel = new Channel<CoreEvent>((event) => {
       if (event.type === 'state') state = event.data
+      else if (event.type === 'rig') rig = event.data
       else log = [...log, ...event.data].slice(-LOG_CAPACITY)
       notify()
       resolve()
@@ -106,6 +147,16 @@ export function useCore<T>(select: (state: CoreState) => T): T {
     if (!state) throw new Error('Not connected to the core')
     return select(state)
   })
+}
+
+/** The fixtures and groups of the show. */
+export function useRig() {
+  return useSyncExternalStore(subscribe, () => rig)
+}
+
+/** The values of all fixtures, in the order of the code. */
+export function fixtureValues() {
+  return invoke<FixtureValues[]>('fixture_values')
 }
 
 /** What has been logged, oldest first. */

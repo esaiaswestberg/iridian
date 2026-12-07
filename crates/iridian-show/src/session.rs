@@ -15,6 +15,7 @@ use std::{
 use arc_swap::ArcSwapOption;
 use iridian_core::{Frame, ShowGraph, show::Command};
 use iridian_engine::{Engine, FrameRate, LoopStats, Tick};
+use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, Watcher};
 use iridian_script::{
@@ -214,6 +215,12 @@ impl Session {
     /// The show that is running.
     pub fn show(&self) -> Arc<ShowGraph> {
         self.shared.engine.show().graph.clone()
+    }
+
+    /// The show that is running, with the values of each part of each fixture as they are now.
+    pub fn values(&self) -> (Arc<ShowGraph>, Vec<AttributeValues>) {
+        let show = self.shared.engine.show();
+        (show.graph.clone(), show.attributes())
     }
 
     /// The latest frame.

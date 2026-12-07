@@ -32,6 +32,25 @@ impl FixtureDefinition {
     }
 }
 
+impl ChannelSpec {
+    /// The names of its ranges, without repeats. Values refer to them by their position.
+    pub fn names(&self) -> Vec<&str> {
+        range_names(&self.ranges)
+    }
+}
+
+pub(crate) fn range_names(ranges: &[ChannelRange]) -> Vec<&str> {
+    let mut names = Vec::new();
+    for range in ranges {
+        if let Some(RangeValue::Name(name)) = &range.value
+            && !names.contains(&name.as_str())
+        {
+            names.push(name.as_str());
+        }
+    }
+    names
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Shape {

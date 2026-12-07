@@ -34,13 +34,7 @@ impl Renderer {
     pub fn render(&mut self, show: &ShowGraph, overlay: &[(Place, Value)], tick: Tick) -> Frame {
         self.universes.clear();
         self.attributes.clone_from(&show.base.attributes);
-        for (place, value) in overlay {
-            if let (Place::Attribute(part, attribute), Value::Attribute(value)) = (place, value)
-                && let Some(attributes) = self.attributes.get_mut(*part)
-            {
-                attributes.set(*attribute, *value);
-            }
-        }
+        overlay_attributes(&mut self.attributes, overlay);
         for fixture in &show.fixtures {
             let values = &mut self.attributes[fixture.first_part..][..fixture.parts.len()];
             trigger(&mut self.actions, fixture, &mut values[0], tick);
@@ -67,6 +61,17 @@ impl Renderer {
             self.universes.clear();
         }
         self.universes.publish(tick)
+    }
+}
+
+/// Replaces the values of some attributes.
+pub(crate) fn overlay_attributes(attributes: &mut [AttributeValues], overlay: &[(Place, Value)]) {
+    for (place, value) in overlay {
+        if let (Place::Attribute(part, attribute), Value::Attribute(value)) = (place, value)
+            && let Some(attributes) = attributes.get_mut(*part)
+        {
+            attributes.set(*attribute, *value);
+        }
     }
 }
 

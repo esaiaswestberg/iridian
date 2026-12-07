@@ -9,12 +9,14 @@ use std::{
     time::Duration,
 };
 
+use iridian_core::ShowGraph;
 use iridian_show::{Log, LogRecord, Session};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
 use crate::{
     dmx::Watching,
+    fixtures::RigView,
     menu,
     outputs::OutputsView,
     project::Open,
@@ -43,6 +45,8 @@ pub struct State {
 struct Ui {
     channel: Channel<Event>,
     last: Option<Snapshot>,
+    /// What the rig was made from.
+    show: Option<Arc<ShowGraph>>,
     /// The number of the last log record.
     logged: u64,
 }
@@ -74,6 +78,7 @@ pub struct ProjectInfo {
 pub enum Event {
     /// Boxed, as it is much larger than the others.
     State(Box<Snapshot>),
+    Rig(RigView),
     Log(Vec<LogRecord>),
 }
 
@@ -135,6 +140,16 @@ impl State {
             let _ = ui.channel.send(Event::State(Box::new(snapshot.clone())));
             ui.last = Some(snapshot);
         }
+        let show = {
+            let open = self.open.lock().unwrap();
+            open.as_ref().map(|open| open.session.show())
+        };
+        // A new version of the show is another object, as this one is kept.
+        if show.as_ref().map(Arc::as_ptr) != ui.show.as_ref().map(Arc::as_ptr) {
+            let rig = show.as_deref().map(RigView::from).unwrap_or_default();
+            let _ = ui.channel.send(Event::Rig(rig));
+            ui.show = show;
+        }
         let records = self.log.since(ui.logged);
         if let Some(last) = records.last() {
             ui.logged = last.number;
@@ -169,6 +184,7 @@ pub fn connect(state: tauri::State<State>, channel: Channel<Event>) {
     *state.ui.lock().unwrap() = Some(Ui {
         channel,
         last: None,
+        show: None,
         logged: 0,
     });
 }

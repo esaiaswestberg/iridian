@@ -15,6 +15,7 @@
   - Timeline
   - Programmer
   - Playback (effects and cue stacks)
+  - Fixtures and groups
   - DMX monitor
   - Outputs and devices, RDM
   - Log and errors
@@ -25,6 +26,10 @@
 One project is open at a time. Opening another closes the first, so that the two never send at the same time, but only once the new project's manifest has been read without errors. The last ten are remembered, in `recent.json` next to `layout.json`. A path given on the command line is opened at launch.
 
 While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
+
+## Fixtures
+
+Lists the fixtures with their patch, mode, position, tags and the values they have right now, next to the groups. It can be sorted, filtered by text, and limited to a group. Clicking a fixture opens its code, and so does `</>` next to a group.
 
 ## Log
 
