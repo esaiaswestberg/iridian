@@ -3,5 +3,5 @@
 busy = { max-threads = 2 }
 
 [[profile.default.overrides]]
-filter = "package(iridian-show) and binary(functions)"
+filter = "package(iridian-show)"
 test-group = "busy"

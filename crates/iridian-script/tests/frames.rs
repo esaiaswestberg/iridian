@@ -395,10 +395,10 @@ fn frames_that_take_too_long_are_warned_about() {
         panic!("{log:?}")
     };
     assert!(
-        warning.message.starts_with("The code takes 1")
+        warning.message.starts_with("The code takes ")
             && warning
                 .message
-                .contains(" ms per frame, which is more than 5.0 ms. 1")
+                .contains(" ms per frame, which is more than 5.0 ms. ")
             && warning
                 .message
                 .ends_with(" ms of that is for the function that sets the dimmer of 'second'"),

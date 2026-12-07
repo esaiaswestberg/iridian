@@ -131,7 +131,7 @@ fn a_button_that_stops_the_code_does_not_do_so_again_and_again() {
     let rig = Rig::new(
         "const main = surface('Main')
 const bomb = main.button('Bomb', { at: [0, 0] })
-bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1000).fill(1)) })
+bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1e6).fill(1)) })
 a.dimmer.set(() => bomb.value ? 0.2 : 1)",
     );
     let session = rig.open_with(SessionOptions {
