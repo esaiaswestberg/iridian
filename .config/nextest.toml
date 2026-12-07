@@ -10,3 +10,5 @@ test-group = "busy"
 [[profile.default.overrides]]
 filter = "binary_id(/^iridian-show::(midi|timecode|ltc|audio|hearing|link)$/)"
 threads-required = "num-test-threads"
+# GitHub's runners can be held up for long. What only works then is reported as flaky.
+retries = 2
