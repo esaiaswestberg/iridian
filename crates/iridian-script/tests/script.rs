@@ -814,3 +814,107 @@ try { first.raw(3) } catch (e) { console.log((e as Error).message) }
         ]
     );
 }
+
+/// Loads a script with three dimmers, and returns what it logs.
+fn with_rig(code: &str) -> std::result::Result<(Loaded, Vec<String>), String> {
+    let code = format!(
+        "import {{ fixture, group, defineFixture }} from '@iridian/sdk'; import {{ Dimmer, RgbPar, ledBar }} from '@iridian/fixtures-generic'
+const [a, b, c] = ['a', 'b', 'c'].map((id, i) => fixture(Dimmer, {{ id, universe: 1, address: i + 1 }}))
+const par = fixture(RgbPar, {{ id: 'par', patch: '1.11', mode: '3ch' }})
+const ids = (group: any) => console.log([...group].map((f) => f.id).join(' '))
+{code}"
+    );
+    let project = Project::new(&[("src/main.ts", &code)]);
+    let loaded = project.load().map_err(|e| e.to_string())?;
+    let logged = project.logged();
+    Ok((loaded, logged))
+}
+
+/// What has been set, as `target = value`.
+fn values(loaded: &Loaded) -> Vec<String> {
+    let values = loaded.declarations.values.iter().map(|write| {
+        let value = match write.value {
+            Value::Attribute(AttributeValue::Scalar(x) | AttributeValue::Angle(x)) => x,
+            Value::Channel(x) => x.into(),
+            _ => f32::NAN,
+        };
+        format!("{} = {value:.1}", write.target)
+    });
+    let mut values: Vec<_> = values.collect();
+    values.sort();
+    values
+}
+
+#[test]
+fn groups_are_flat_and_in_order() {
+    let (loaded, logged) = with_rig(
+        "const first = group('first', [c, a])
+const all = group('all', [b, first, par, a])
+ids(first)
+ids(all)
+console.log(all.fixtures.length, all.fixtures[0] === b)
+all.dimmer.set(({ index, count, fixture }) => fixture === par ? 1 : index / count)
+b.dimmer.set(0.9)",
+    )
+    .unwrap();
+    let logged: Vec<_> = logged
+        .iter()
+        .map(|l| l.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(logged, ["c a", "b c a par", "4 true"]);
+    assert_eq!(
+        values(&loaded),
+        [
+            "the dimmer of 'a' = 0.5",
+            "the dimmer of 'b' = 0.9",
+            "the dimmer of 'c' = 0.2",
+            "the dimmer of 'par' = 1.0",
+        ]
+    );
+    let groups: Vec<_> = loaded
+        .declarations
+        .groups
+        .iter()
+        .map(|g| {
+            format!(
+                "{} at {:?}: {}",
+                g.name,
+                g.declared_at.as_ref().map(|l| l.line),
+                g.members.join(" ")
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        ["first at Some(5): c a", "all at Some(6): b c a par"]
+    );
+}
+
+#[test]
+fn groups_that_make_no_sense_are_rejected() {
+    for (code, expected) in [
+        (
+            "group('x', [a])\ngroup('x', [b])",
+            "src/main.ts:6:1: Error: There is already a group named 'x', at src/main.ts:5:1",
+        ),
+        (
+            "group('x', [a, par]).color.set('red')",
+            "src/main.ts:5:28: Error: Group 'x' has no color, because fixture 'a' has none",
+        ),
+        (
+            "group('x', [a, undefined])",
+            "src/main.ts:5:1: TypeError: The members of group 'x' must be fixtures or groups, not undefined",
+        ),
+        (
+            "group('', [])",
+            "src/main.ts:5:1: TypeError: A group's name must be a string, not \"\"",
+        ),
+        (
+            "group('x', a)",
+            "src/main.ts:5:1: TypeError: The members of group 'x' must be a list, not {",
+        ),
+    ] {
+        let error = with_rig(code).unwrap_err();
+        assert!(error.starts_with(expected), "{error}");
+    }
+}

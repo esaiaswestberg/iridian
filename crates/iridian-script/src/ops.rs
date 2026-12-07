@@ -10,7 +10,10 @@ use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
     Location,
-    show::{Command, Declarations, FixtureDeclaration, FixturePatch, Target, Value, Write},
+    show::{
+        Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value,
+        Write,
+    },
 };
 use iridian_fixtures::{
     AttributeKind, AttributeValue, Color, EmitterKind, FixtureDefinition, Slot, Strobe,
@@ -34,6 +37,7 @@ struct Context {
     animated: bool,
     definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
+    groups: Vec<GroupDeclaration>,
     commands: Vec<Command>,
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
@@ -66,6 +70,7 @@ pub fn set_up(
         animated: false,
         definitions: Vec::new(),
         fixtures: Vec::new(),
+        groups: Vec::new(),
         commands: Vec::new(),
         targets: HashMap::new(),
         values: Vec::new(),
@@ -128,6 +133,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
     Declarations {
         values: values.collect(),
         fixtures: std::mem::take(&mut context.fixtures),
+        groups: std::mem::take(&mut context.groups),
         commands: std::mem::take(&mut context.commands),
     }
 }
@@ -191,6 +197,44 @@ fn op_declare_fixture(
         declared_at: locate(&context.project, url, line.into(), column.into()),
     });
     Ok(())
+}
+
+/// Returns a number for a group, to add fixtures to it with.
+#[op2(fast)]
+#[smi]
+fn op_declare_group(
+    state: &mut OpState,
+    #[string] name: String,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    let error = |message| Err(JsErrorBox::generic(message));
+    if context.loaded {
+        return error(format!(
+            "Group '{name}' comes too late. Make groups while the code loads"
+        ));
+    }
+    if let Some(other) = context.groups.iter().find(|group| group.name == name) {
+        let at = other.declared_at.as_ref();
+        let at = at.map_or(String::new(), |location| format!(", at {location}"));
+        return error(format!("There is already a group named '{name}'{at}"));
+    }
+    context.groups.push(GroupDeclaration {
+        name,
+        members: Vec::new(),
+        declared_at: locate(&context.project, url, line.into(), column.into()),
+    });
+    Ok(context.groups.len() as u32 - 1)
+}
+
+#[op2(fast)]
+fn op_add_to_group(state: &mut OpState, #[smi] group: u32, #[string] fixture: String) {
+    let groups = &mut state.borrow_mut::<Context>().groups;
+    if let Some(group) = groups.get_mut(group as usize) {
+        group.members.push(fixture);
+    }
 }
 
 /// Returns a number for a target, to set its value with. Looking targets up once makes setting them
@@ -380,6 +424,8 @@ deno_core::extension!(
         op_log,
         op_define_fixture,
         op_declare_fixture,
+        op_declare_group,
+        op_add_to_group,
         op_target,
         op_set_value,
         op_set_color,

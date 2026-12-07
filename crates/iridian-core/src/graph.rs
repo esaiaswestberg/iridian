@@ -12,7 +12,9 @@ use iridian_fixtures::{
 
 use crate::{
     Location, UNIVERSE_SIZE, UniverseId,
-    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Value, part_name},
+    show::{
+        Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value, part_name,
+    },
 };
 
 /// Something wrong with what a script declared.
@@ -83,6 +85,7 @@ pub struct BaseLayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShowGraph {
     pub fixtures: Vec<Fixture>,
+    pub groups: Vec<GroupDeclaration>,
     pub base: BaseLayer,
 }
 
@@ -117,6 +120,7 @@ impl ShowGraph {
                 attributes: vec![AttributeValues::default(); parts],
                 ..Default::default()
             },
+            groups: declarations.groups.clone(),
             fixtures,
         };
         // Otherwise there would be follow-on errors about fixtures that could not be created.

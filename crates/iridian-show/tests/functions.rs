@@ -107,7 +107,7 @@ impl Rig {
 /// `moving` is set by a function that works.
 fn full(code: &str) -> String {
     format!(
-        "import {{ fixture, universe }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+        "import {{ fixture, group, universe }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
 const [moving, bad, marker] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, universe: 1, address: n }}))
 moving.dimmer.set(({{ time }}) => time % 1)
 let n = 0
@@ -366,4 +366,26 @@ fn a_function_that_cannot_be_stopped_does_not_delay_the_output() {
         false,
         "cannot be stopped",
     );
+}
+
+#[test]
+fn a_function_for_a_group_is_stopped_and_reported_once() {
+    for (bad, expected) in [
+        ("for (;;) {}", "took more than 250 ms"),
+        ("throw 1", "1. This is in"),
+    ] {
+        let rig = Rig::new(&format!(
+            "group('both', [bad, marker]).dimmer.set(() => {{ if (++n > 80) {{ {bad} }} return 0.5 }})"
+        ));
+        let _session = rig.open();
+        rig.wait("output", |values| values[1..] == [128, 128]);
+        let packets = rig.watch(Duration::from_secs(4));
+        assert!(packets.iter().all(|values| values[1..] == [128, 128]));
+        assert_ne!(packets[packets.len() - 1][0], packets[packets.len() - 3][0]);
+        let errors = rig.errors();
+        assert!(
+            errors.len() == 1 && errors[0].contains(expected),
+            "{errors:?}"
+        );
+    }
 }

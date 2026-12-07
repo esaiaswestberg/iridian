@@ -32,6 +32,9 @@ export interface Bridge {
   /** Throws if it is not valid. Returns a number that stands for the definition. */
   defineFixture(json: string): number
   declareFixture(id: string, definition: number, patch: FixturePatch): void
+  /** Returns a number that stands for the group. */
+  declareGroup(name: string): number
+  addToGroup(group: number, fixture: string): void
   /** Returns a number that stands for the target. */
   target(target: Target): number
   /** What the numbers mean depends on the target. */

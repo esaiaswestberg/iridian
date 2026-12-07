@@ -40,6 +40,7 @@ export {
   type PatchOptions,
   type WhiteStrategy,
 } from './fixture'
+export { group, type FixtureSet, type Group, type GroupAttribute } from './group'
 export { output, type OutputControl } from './output'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'
