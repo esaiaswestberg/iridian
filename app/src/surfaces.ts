@@ -37,8 +37,9 @@ export type ControlKind =
       unit: string | null
       step: number
     }
+  | { type: 'button'; mode: 'flash' | 'toggle' | 'trigger'; default: boolean }
 
-export type ControlValue = number
+export type ControlValue = number | boolean
 
 type ControlInput = { type: 'set'; value: ControlValue } | { type: 'press'; pressed: boolean }
 
@@ -156,4 +157,9 @@ export function setControl(surface: string, { id, number }: ControlInfo, value: 
   show(number, value)
   if (held.get(number) !== undefined || !held.has(number)) release(number)
   send({ surface, id, input: { type: 'set', value } })
+}
+
+/** Presses a button, or lets go of it. */
+export function pressControl(control: { surface: string; id: string }, pressed: boolean) {
+  send({ ...control, input: { type: 'press', pressed } })
 }

@@ -553,6 +553,7 @@ impl Controller {
             loaded.controls,
             loading.moves,
             loading.script.inbox(),
+            loading.restart,
         );
         self.shared.frames.ticker.store(Some(Arc::new(ticker)));
         self.running = Some(Running {

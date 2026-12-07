@@ -2,8 +2,11 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Rig;
 use iridian_core::control::ControlValue;
+use iridian_show::{ScriptState, SessionOptions};
 
 #[test]
 fn a_fader_drives_a_fixture() {
@@ -79,4 +82,71 @@ main.fader('A', { at: [1, 1] })",
         ]
     );
     rig.wait("the last good version", |values| values[0] == 255);
+}
+
+/// Takes a while to load.
+const SLOW: &str = "const start = Date.now(); while (Date.now() - start < 1000);";
+
+#[test]
+fn buttons_work_while_code_loads() {
+    let code = "const main = surface('Main')
+const flash = main.button('Flash', { at: [0, 0] })
+const toggle = main.button('Toggle', { at: [1, 0], mode: 'toggle' })
+a.dimmer.set(() => flash.value ? 1 : 0)
+b.dimmer.set(() => toggle.value ? 1 : 0)";
+    let rig = Rig::new(&format!("{code}; c.dimmer.set(0)"));
+    let session = rig.open();
+    rig.wait("output", |values| values == [0, 0, 0]);
+    rig.press(&session, "Flash", true);
+    rig.wait("the flash", |values| values == [255, 0, 0]);
+
+    rig.save(&format!("{SLOW}{code}; c.dimmer.set(1)"));
+    rig.wait("loading", |_| {
+        session.script().state == ScriptState::Loading
+    });
+    rig.press(&session, "Toggle", true);
+    rig.press(&session, "Toggle", false);
+    rig.press(&session, "Flash", false);
+    rig.wait("the code that is running", |values| values == [0, 255, 0]);
+    // The new code knows what has happened meanwhile, from its first frames on.
+    rig.wait("the new code", |values| values[2] == 255);
+    for values in rig.watch(Duration::from_millis(500)).split_off(3) {
+        assert_eq!(values, [0, 255, 255]);
+    }
+
+    // It can be held meanwhile.
+    rig.press(&session, "Flash", true);
+    rig.wait("the flash", |values| values == [255, 255, 255]);
+    rig.save(&format!("{SLOW}{code}; c.dimmer.set(0.2)"));
+    rig.wait("the newer code", |values| {
+        assert_eq!(values[..2], [255, 255]);
+        values[2] == 51
+    });
+    rig.press(&session, "Flash", false);
+    rig.wait("the release", |values| values == [0, 255, 51]);
+}
+
+#[test]
+fn a_button_that_stops_the_code_does_not_do_so_again_and_again() {
+    let rig = Rig::new(
+        "const main = surface('Main')
+const bomb = main.button('Bomb', { at: [0, 0] })
+bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1000).fill(1)) })
+a.dimmer.set(() => bomb.value ? 0.2 : 1)",
+    );
+    let session = rig.open_with(SessionOptions {
+        restart_after: Duration::ZERO,
+        ..SessionOptions::default()
+    });
+    rig.wait("output", |values| values[0] == 255);
+    rig.press(&session, "Bomb", true);
+    rig.press(&session, "Bomb", false);
+    rig.wait("the code being started again", |_| {
+        session.script().state == ScriptState::Running && !rig.errors().is_empty()
+    });
+    for values in rig.watch(Duration::from_secs(1)) {
+        assert_eq!(values[0], 255);
+    }
+    assert_eq!(session.script().state, ScriptState::Running);
+    assert_eq!(rig.errors().len(), 1, "{:?}", rig.errors());
 }

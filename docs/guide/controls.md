@@ -48,6 +48,8 @@ Faders and encoders take a `range`, a `default` (the lowest value if there is no
 - Hold shift while dragging for small changes.
 - Double-click for the default.
 
+A `flash` button is on while it is held, and is what you get without a `mode`. A `toggle` button turns on or off whenever it is pressed. A `trigger` button has no value. All of them have `onPress` and `onRelease`, and code can press them with `press()` and `release()`.
+
 ## Reactive values
 
 Every control is a **signal**: a value that changes over time. Use signals where you would use a value, or read `.value` inside a function:
