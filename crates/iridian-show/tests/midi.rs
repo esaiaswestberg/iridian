@@ -320,13 +320,14 @@ a.dimmer.set(() => sdk.tempo.bpm / 255)";
     let off = play(120);
     assert!(off < 0.1, "{off}");
     send(&pad, &[0xFC]);
-    let before = session.playback().beat;
+    let before = session.playback();
     // It goes on by itself when there is nothing any more.
     std::thread::sleep(Duration::from_secs(2));
     let moment = session.playback();
     assert!((moment.bpm - 150.0).abs() < 1.0, "{}", moment.bpm);
-    let passed = moment.beat - before;
-    assert!((passed - 5.0).abs() < 0.3, "{passed}");
+    let passed = moment.beat - before.beat;
+    let expected = (moment.time - before.time).as_secs_f64() / beat;
+    assert!((passed - expected).abs() < 0.3, "{passed} {expected}");
     session.play(iridian_core::playback::PlaybackCommand::Bpm { bpm: 90.0 });
     rig.wait("another tempo", |values| values[0] == 90);
     assert!(rig.errors().is_empty(), "{:?}", rig.errors());
