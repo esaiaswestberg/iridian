@@ -8,6 +8,7 @@ import {
   type PhaseSpec,
   type WaveName,
 } from './bridge'
+import { now } from './callback'
 import { assign, assignLater, Source } from './frame'
 import { newParameter, type NumberInput, Parameter } from './parameter'
 import { Readable, type Signal } from './signal'
@@ -61,6 +62,7 @@ interface Leaf {
   readonly shape:
     | { type: 'wave'; wave: WaveName; duty: NumberInput; from: unknown; to: unknown }
     | { type: 'steps'; steps: readonly unknown[] }
+    | { type: 'custom'; source: Source<unknown, GeneratorContext> }
   readonly options: GeneratorOptions
 }
 
@@ -78,7 +80,18 @@ export class OwnGenerator<T> implements Generator<T> {
 
   /** Sets something to this. */
   assign(to: Destination): void {
-    const json = JSON.stringify(this.#compile(to))
+    const { shape } = this.#leaf
+    if (shape.type === 'custom') {
+      const { target, codec, what, place } = to
+      assign<unknown, GeneratorContext>(
+        target,
+        shape.source,
+        (value) => codec.write(bridge(), target, value as never, what),
+        (time) => ({ time, beat: now().beat, index: place.index, count: place.count }),
+      )
+      return
+    }
+    const json = JSON.stringify(this.#compile(shape, to))
     let number = known.get(json)
     if (number === undefined) known.set(json, (number = bridge().generator(json)))
     const generator = number
@@ -89,8 +102,11 @@ export class OwnGenerator<T> implements Generator<T> {
     })
   }
 
-  #compile({ attribute, codec, what, key, owner }: Destination): GeneratorSpec {
-    const { shape, options, name } = this.#leaf
+  #compile(
+    shape: Exclude<Leaf['shape'], { type: 'custom' }>,
+    { attribute, codec, what, key, owner }: Destination,
+  ): GeneratorSpec {
+    const { options, name } = this.#leaf
     const { beats = 1, bpm, hz } = options
     const number = (input: NumberInput, option: string) =>
       numberSpec(input, `The ${option} of ${name}`)
@@ -203,18 +219,27 @@ function record(value: unknown, codec: Codec<never, unknown>, what: string): Ope
   return result
 }
 
-function wave(wave: WaveName, options: WaveOptions<unknown>): OwnGenerator<never> {
-  if (typeof options !== 'object' || options === null) {
-    throw new TypeError(
-      `${wave}() needs options, such as { beats: 2 }, not ${bridge().inspect(options)}`,
-    )
-  }
+function wave(
+  wave: WaveName,
+  options: WaveOptions<unknown>,
+  duty: NumberInput = 0.5,
+): OwnGenerator<never> {
+  const name = `${wave}()`
+  checkOptions(options, name)
   const { from, to, ...rest } = options
   return new OwnGenerator({
-    name: `${wave}()`,
-    shape: { type: 'wave', wave, duty: 0.5, from, to },
+    name,
+    shape: { type: 'wave', wave, duty, from, to },
     options: rest,
   })
+}
+
+function checkOptions(options: unknown, name: string): void {
+  if (typeof options !== 'object' || options === null) {
+    throw new TypeError(
+      `${name} needs options, such as { beats: 2 }, not ${bridge().inspect(options)}`,
+    )
+  }
 }
 
 /** Goes up and down smoothly, starting at the lowest value. */
@@ -222,4 +247,109 @@ export function sine(options?: GeneratorOptions): Generator<never>
 export function sine<const T>(options: WaveOptions<T>): Generator<T>
 export function sine(options: WaveOptions<unknown> = {}): Generator<never> {
   return wave('sine', options)
+}
+
+/** Goes up and down at the same speed, starting at the lowest value. */
+export function triangle(options?: GeneratorOptions): Generator<never>
+export function triangle<const T>(options: WaveOptions<T>): Generator<T>
+export function triangle(options: WaveOptions<unknown> = {}): Generator<never> {
+  return wave('triangle', options)
+}
+
+/** Goes up, and starts again from the lowest value. */
+export function ramp(options?: GeneratorOptions): Generator<never>
+export function ramp<const T>(options: WaveOptions<T>): Generator<T>
+export function ramp(options: WaveOptions<unknown> = {}): Generator<never> {
+  return wave('ramp', options)
+}
+
+/** Goes down, and starts again from the highest value. */
+export function saw(options?: GeneratorOptions): Generator<never>
+export function saw<const T>(options: WaveOptions<T>): Generator<T>
+export function saw(options: WaveOptions<unknown> = {}): Generator<never> {
+  return wave('saw', options)
+}
+
+interface Duty {
+  /** For how much of a cycle it has its highest value, from 0 to 1. Defaults to 0.5. */
+  duty?: NumberInput
+}
+
+export type SquareOptions<T> = WaveOptions<T> & Duty
+
+/** Has its highest value at first, and then its lowest. */
+export function square(options?: GeneratorOptions & Duty): Generator<never>
+export function square<const T>(options: SquareOptions<T>): Generator<T>
+export function square({ duty, ...options }: SquareOptions<unknown> = {}): Generator<never> {
+  return wave('square', options, duty)
+}
+
+/** Has another value in every cycle, and for every fixture. */
+export function random(options?: GeneratorOptions): Generator<never>
+export function random<const T>(options: WaveOptions<T>): Generator<T>
+export function random(options: WaveOptions<unknown> = {}): Generator<never> {
+  return wave('random', options)
+}
+
+/** Moves between random values smoothly. It does so in another way for every fixture. */
+export function noise(options?: GeneratorOptions): Generator<never>
+export function noise<const T>(options: WaveOptions<T>): Generator<T>
+export function noise(options: WaveOptions<unknown> = {}): Generator<never> {
+  return wave('noise', options)
+}
+
+/**
+ * Takes turns between some values:
+ *
+ * ```ts
+ * wash.color.set(steps(['red', 'white', 'blue'], { beats: 2 }))
+ * ```
+ *
+ * @param options How long each value lasts. A beat, unless something else is said.
+ */
+export function steps<const T>(
+  values: readonly (T | Signal<T>)[],
+  options: GeneratorOptions = {},
+): Generator<T> {
+  checkOptions(options, 'steps()')
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new TypeError(
+      `steps() needs a list of values, such as [0, 1], not ${bridge().inspect(values)}`,
+    )
+  }
+  return new OwnGenerator<T>({
+    name: 'steps()',
+    shape: { type: 'steps', steps: [...(values as readonly unknown[])] },
+    options,
+  })
+}
+
+/** What a custom generator can use. */
+export interface GeneratorContext {
+  /** In seconds. */
+  readonly time: number
+  /** How many beats there have been. */
+  readonly beat: number
+  /** The fixture's place in what is being set, from 0. */
+  readonly index: number
+  /** How many places there are. */
+  readonly count: number
+}
+
+/**
+ * Makes a generator from a function, which is called in every frame for every fixture:
+ *
+ * ```ts
+ * const pulse = gen(({ beat, index, count }) => ((beat + index / count) % 1 < 0.1 ? 1 : 0))
+ * ```
+ */
+export function gen<T>(compute: (context: GeneratorContext) => T): Generator<T> {
+  if (typeof compute !== 'function') {
+    throw new TypeError(`gen() needs a function, not ${bridge().inspect(compute)}`)
+  }
+  return new OwnGenerator<T>({
+    name: 'gen()',
+    shape: { type: 'custom', source: new Source<unknown, GeneratorContext>(compute) },
+    options: {},
+  })
 }
