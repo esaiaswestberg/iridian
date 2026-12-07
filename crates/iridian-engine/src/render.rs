@@ -84,6 +84,7 @@ mod tests {
                     universe: 2.0,
                     address: 511.0,
                     mode: "2ch".into(),
+                    ..Default::default()
                 },
                 declared_at: None,
             }],

@@ -26,13 +26,20 @@ pub struct FixtureDeclaration {
     pub declared_at: Option<Location>,
 }
 
-/// Where a fixture is, and which of its modes it is in.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// Where a fixture is, which of its modes it is in, and what is known about it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixturePatch {
+    /// For people.
+    pub name: String,
     pub universe: f64,
     pub address: f64,
     pub mode: String,
+    /// In metres.
+    pub position: [f64; 3],
+    /// In degrees, around its own Y axis, then X, then Z.
+    pub rotation: [f64; 3],
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

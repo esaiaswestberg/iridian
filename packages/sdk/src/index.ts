@@ -34,6 +34,7 @@ export {
 } from './fixture'
 export { output, type OutputControl } from './output'
 export { universe, type RawChannel, type Universe } from './universe'
+export { type Vector, type VectorInput } from './vector'
 
 // What scripts can use without importing it, on top of the language itself.
 declare global {

@@ -32,6 +32,8 @@ impl fmt::Display for Problem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fixture {
     pub id: String,
+    /// For people.
+    pub name: String,
     pub definition: Arc<FixtureDefinition>,
     pub mode: String,
     pub universe: UniverseId,
@@ -39,6 +41,11 @@ pub struct Fixture {
     pub address: u16,
     /// Those of its mode.
     pub channels: Vec<ChannelSpec>,
+    /// In metres.
+    pub position: [f64; 3],
+    /// In degrees, around its own Y axis, then X, then Z.
+    pub rotation: [f64; 3],
+    pub tags: Vec<String>,
     pub declared_at: Option<Location>,
 }
 
@@ -225,6 +232,10 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
         id: id.clone(),
         universe: UniverseId::new(patch.universe as u32).map_err(|e| e.to_string())?,
         address: patch.address as u16,
+        name: patch.name.clone(),
+        position: patch.position,
+        rotation: patch.rotation,
+        tags: patch.tags.clone(),
         definition: definition.clone(),
         mode: mode.clone(),
         channels: channels.clone(),
@@ -346,6 +357,7 @@ mod tests {
                     universe,
                     address,
                     mode: "only".into(),
+                    ..Default::default()
                 },
                 declared_at: location(i as u32 + 1),
             },

@@ -5,6 +5,7 @@ import {
   type FixtureDefinition,
   type ModeOf,
 } from './definition'
+import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 import { rawChannel, type RawChannel } from './universe'
 
 /** What an attribute's value means, by the attribute's name. */
@@ -37,6 +38,20 @@ export type Fixture<
   M extends ModeOf<D> = ModeOf<D>,
 > = {
   readonly id: string
+  /** The name for people, which is the id unless another was given. */
+  readonly name: string
+  /** In metres. See the guide on the stage for the directions. */
+  readonly position: Vector
+  /** In degrees, around its own Y axis, then X, then Z. */
+  readonly rotation: Vector
+  readonly tags: readonly string[]
+  /**
+   * Where a point of the fixture is on the stage.
+   *
+   * @param point In metres from the fixture's position, before it is rotated. A fixture that is not
+   *   rotated hangs pointing down, with its front to the audience.
+   */
+  toWorld(point: VectorInput): Vector
   /**
    * One of the fixture's channels, for what its attributes do not cover. Raw values win over
    * attributes.
@@ -49,6 +64,14 @@ export type Fixture<
 export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = ModeOf<D>> = {
   /** Identifies the fixture. Every fixture needs a different one, and it should stay the same. */
   id: string
+  /** A name for people. Defaults to the id. */
+  name?: string
+  /** `[x, y, z]` in metres: to the audience's right, up, and towards the audience. */
+  position?: VectorInput
+  /** `[x, y, z]` in degrees, around its own Y axis, then X, then Z. */
+  rotation?: VectorInput
+  /** For selecting it along with others. */
+  tags?: readonly string[]
 } & PatchOptions &
   ModeOption<D, M>
 
@@ -99,7 +122,26 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   const number = definitionNumber(definition)
   const mode = modeOf(definition, id, options.mode)
   const channels = definition.modes[mode] ?? []
-  bridge().declareFixture(id, number, { universe, address, mode })
+  const { name = id, tags = [] } = options
+  if (typeof name !== 'string') {
+    throw new TypeError(`The name of fixture '${id}' must be a string`)
+  }
+  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string')) {
+    throw new TypeError(
+      `The tags of fixture '${id}' must be a list of strings, not ${bridge().inspect(tags)}`,
+    )
+  }
+  const position = vector(options.position ?? [0, 0, 0], `The position of fixture '${id}'`)
+  const rotation = vector(options.rotation ?? [0, 0, 0], `The rotation of fixture '${id}'`)
+  bridge().declareFixture(id, number, {
+    name,
+    universe,
+    address,
+    mode,
+    position: [position.x, position.y, position.z],
+    rotation: [rotation.x, rotation.y, rotation.z],
+    tags,
+  })
 
   const attributes: Partial<Attributes> = {}
   for (const { attribute } of channels) {
@@ -110,7 +152,9 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     checkInteger(number, `A channel of fixture '${id}'`, 1, channels.length)
     return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
   }
-  return { id, raw, ...attributes } as unknown as Fixture<D, M>
+  const toWorld = (point: VectorInput) => add(position, rotate(vector(point, 'A point'), rotation))
+  const about = { id, name, position, rotation, tags: [...tags], toWorld, raw }
+  return { ...about, ...attributes } as unknown as Fixture<D, M>
 }
 
 function patchOf(id: string, options: PatchOptions): { universe: number; address: number } {
