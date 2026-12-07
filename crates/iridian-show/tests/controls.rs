@@ -181,3 +181,27 @@ b.dimmer.set(other)";
     );
     rig.wait("its first frames", |values| values == [204, 102, 255]);
 }
+
+#[test]
+fn code_reacts_to_what_is_moved_before_it_declares_it() {
+    let code = |start: &str| {
+        format!(
+            "{start} const fader = surface('Main').fader('Fader', {{ at: [0, 0] }})
+fader.onChange((v) => a.dimmer.set(v))"
+        )
+    };
+    let rig = Rig::new(&code(""));
+    let session = rig.open();
+    rig.wait("output", |values| values[2] == 0);
+    rig.wait("the first load", |_| {
+        session.script().state == ScriptState::Running
+    });
+    rig.save(&code(&format!("c.dimmer.set(1); {SLOW}")));
+    rig.wait("loading", |_| {
+        session.script().state == ScriptState::Loading
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    rig.set(&session, "Fader", ControlValue::Number(0.8));
+    rig.wait("the new code", |values| values[2] == 255);
+    rig.wait("its handler", |values| values[0] == 204);
+}
