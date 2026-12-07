@@ -107,7 +107,7 @@ export type PlaybackCommand =
 export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
 
 /** Matches `TempoSource` in crates/iridian-core/src/transport.rs. */
-export type TempoSource = 'manual' | 'timeline' | 'midi-clock'
+export type TempoSource = 'manual' | 'timeline' | 'midi-clock' | 'audio'
 
 /** Matches `TimeInput` in crates/iridian-core/src/transport.rs. */
 export type TimeSpec =
@@ -346,6 +346,8 @@ export interface Bridge {
   declareOsc(
     address: string | null,
   ): { args: readonly (number | string | boolean | null)[]; from: string } | null
+  /** What there is to hear right now. From then on, Iridian listens. */
+  hearAudio(): { level: number; bands: readonly number[]; onsets: number; bpm: number }
   /** What has happened since the last time. */
   takeInputs(): Input[]
   /** Returns a number that stands for the target. */

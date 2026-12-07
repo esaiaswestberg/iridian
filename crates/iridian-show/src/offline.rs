@@ -61,6 +61,7 @@ pub fn record(
         kept: Arc::new(|_, _| None),
         midi: Arc::new(|_| Default::default()),
         osc: Arc::new(|_| None),
+        audio: Arc::new(Arc::default),
         log: log.clone(),
     };
     let script = Script::start(options, move |result| drop(tx.send(result)))

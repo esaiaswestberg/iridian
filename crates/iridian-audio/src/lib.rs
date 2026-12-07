@@ -1,5 +1,6 @@
 //! Audio playback, LTC decode, analysis.
 
+pub mod analysis;
 pub mod file;
 pub mod input;
 pub mod ltc;

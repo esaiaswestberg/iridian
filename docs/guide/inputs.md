@@ -136,17 +136,27 @@ tempo.link.quantum = 4
 
 ## Audio analysis
 
-This is planned.
+```ts
+import { audio, tempo } from '@iridian/sdk'
 
-```ts not-yet
-import { audio } from '@iridian/sdk'
-
-audio.level          // signal 0..1, RMS
-audio.bands.low      // also .mid, .high
-audio.bands.get(8)   // 8 log-spaced bands
-audio.onset          // event: transient detected
-audio.bpm            // estimated BPM signal
+audio.level          // signal from 0 to 1: how loud it is (RMS)
+audio.bands.low      // signal from 0 to 1, also .mid, .high
+audio.bands.get(8)   // a list of 8 such signals, from the lowest frequencies to the highest
+audio.onset.on(() => console.log('bang'))   // a drum, or anything else that starts to sound
+audio.bpm            // signal: how fast the music is
 tempo.source = 'audio'
 ```
 
-Analysis runs on the input set in `inputs.audio`, or on Iridian's own audio playback when a track is playing.
+The level is that of the sound wave, so 1 is as loud as it gets. Bands are in decibels, as the ear hears them: 0 is 60 dB quieter than 1. `low` is up to 250 Hz, and `high` is from 4 kHz.
+
+`tempo.source = 'audio'` has the [tempo](effects.md#tempo) follow the music, beat by beat. It takes a few seconds to recognise it, between 70 and 180 BPM, and works best with drums. When there is nothing to follow, the tempo stays as it was.
+
+If `transport.source` is `'audio'` and there are tracks, all this is about what Iridian plays. Otherwise, it is about an audio input, which `iridian.json` can choose:
+
+```json
+"inputs": {
+  "audio": { "device": "Scarlett 2i2 USB", "channel": 1 }
+}
+```
+
+By default, it is the first channel of the input that is chosen in the system settings. Iridian only listens if your code uses `audio` or `tempo.source = 'audio'`. macOS then asks whether it may use the microphone.

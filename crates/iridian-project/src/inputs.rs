@@ -18,6 +18,8 @@ pub struct InputsConfig {
     pub midi: BTreeMap<String, MidiDeviceConfig>,
     pub osc: OscConfig,
     pub timecode: TimecodeConfig,
+    /// What `audio` in the code hears.
+    pub audio: AudioInputConfig,
 }
 
 /// Where timecode comes from.
@@ -120,8 +122,11 @@ impl InputsConfig {
         if self.timecode.artnet.port == Some(0) {
             return Err("inputs.timecode.artnet: a port must be at least 1".into());
         }
-        if self.timecode.ltc.channel == Some(0) {
-            return Err("inputs.timecode.ltc: channels count from 1".into());
+        let audio = [("timecode.ltc", &self.timecode.ltc), ("audio", &self.audio)];
+        for (name, input) in audio {
+            if input.channel == Some(0) {
+                return Err(format!("inputs.{name}: channels count from 1"));
+            }
         }
         Ok(())
     }

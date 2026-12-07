@@ -88,6 +88,7 @@ fn start(
         kept: Arc::new(|_, _| None),
         midi: Arc::new(|_| MidiState::default()),
         osc: Arc::new(|_| None),
+        audio: Arc::new(Arc::default),
         log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
     };
     let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();

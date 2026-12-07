@@ -10,6 +10,7 @@ export {
   type SetOptions,
   type StrobeValue,
 } from './attribute'
+export { audio, type Audio, type AudioBands, type AudioEvent } from './audio'
 export {
   color,
   hsv,

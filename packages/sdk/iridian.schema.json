@@ -480,6 +480,10 @@
         },
         "timecode": {
           "$ref": "#/$defs/TimecodeConfig"
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioInputConfig",
+          "description": "What `audio` in the code hears."
         }
       },
       "description": "What a show is controlled with."

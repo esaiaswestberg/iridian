@@ -36,6 +36,7 @@ use crate::{
     checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
+    hearing::Hearing,
     inputs::{Inputs, KnownInputs},
     lock::{self, FileChange, Files, LockStatus},
     outputs::OutputManager,
@@ -148,6 +149,7 @@ struct Shared {
     frames: Arc<Frames>,
     controls: Arc<Controls>,
     inputs: Inputs,
+    hearing: Arc<Hearing>,
     lock: Mutex<Lock>,
     /// Whether the values of controls are kept between launches.
     persist_state: Arc<AtomicBool>,
@@ -239,6 +241,7 @@ impl Session {
         let shared = Arc::new(Shared {
             project,
             name: manifest.name,
+            hearing: Arc::new(Hearing::new(engine.commands())),
             engine,
             outputs: Mutex::new(manager),
             inputs: Inputs::new(log.clone()),
@@ -330,6 +333,7 @@ impl Session {
             shared.engine.commands(),
             shared.log.clone(),
             network,
+            shared.hearing.clone(),
             now,
             {
                 // Not all of it, as that has to end with the session.
@@ -750,6 +754,10 @@ impl Controller {
             }),
             midi: Arc::new(move |name| known.midi.get(name).cloned().unwrap_or_default()),
             osc: Arc::new(move |address| known.osc.get(address).cloned()),
+            audio: Arc::new({
+                let hearing = self.shared.hearing.clone();
+                move || hearing.features()
+            }),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)

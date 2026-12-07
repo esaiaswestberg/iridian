@@ -1,5 +1,6 @@
 //! Show graph types, generators, merge.
 
+pub mod audio;
 pub mod control;
 mod frame;
 pub mod generator;

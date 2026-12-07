@@ -8,5 +8,5 @@ test-group = "busy"
 
 # These also measure when, so nothing else may run.
 [[profile.default.overrides]]
-filter = "binary_id(/^iridian-show::(midi|timecode|ltc|audio|link)$/)"
+filter = "binary_id(/^iridian-show::(midi|timecode|ltc|audio|hearing|link)$/)"
 threads-required = "num-test-threads"

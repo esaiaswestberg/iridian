@@ -1,6 +1,7 @@
 //! Plays audio files.
 
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -17,7 +18,10 @@ use cpal::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::file::{AudioFile, Resampled, Stereo};
+use crate::{
+    file::{AudioFile, Resampled, Stereo},
+    input::Block,
+};
 
 /// How often to see whether there is something to do.
 const INTERVAL: Duration = Duration::from_millis(4);
@@ -87,6 +91,9 @@ pub trait Conductor: Send + 'static {
     /// Something is heard, or is about to be.
     fn heard(&self, heard: Heard);
 
+    /// This is what is heard, as of now.
+    fn sound(&self, block: Block);
+
     /// Whether there is a device to play with.
     fn available(&self, available: bool);
 
@@ -153,6 +160,7 @@ fn run(config: &PlayerConfig, conductor: &impl Conductor, wait: impl Fn() -> boo
             output.follow(target);
             if let Some(heard) = output.heard() {
                 conductor.heard(heard);
+                output.tell(heard, |block| conductor.sound(block));
             }
         }
     }
@@ -178,6 +186,8 @@ struct Playing {
     epoch: u64,
     /// The next sample to read.
     next: u64,
+    /// What has been read before that, but is not heard yet.
+    ahead: VecDeque<f32>,
     /// Not given yet, as there is too little to start with.
     order: Option<Start>,
 }
@@ -283,6 +293,7 @@ impl Output {
         self.playing = Some(Playing {
             epoch: target.epoch,
             next: position,
+            ahead: VecDeque::new(),
             order: Some(Start {
                 number: self.written,
                 position,
@@ -304,6 +315,7 @@ impl Output {
             mix(&mut self.tracks, playing.next, &mut block);
             for sample in block {
                 let _ = self.sound.push(sample);
+                playing.ahead.push_back((sample[0] + sample[1]) / 2.0);
             }
             self.written += BLOCK as u64;
             playing.next += BLOCK as u64;
@@ -313,6 +325,31 @@ impl Output {
         {
             playing.order = None;
             self.order(Order::Start(start));
+        }
+    }
+
+    /// Says what has been heard by now.
+    fn tell(&mut self, heard: Heard, say: impl FnOnce(Block)) {
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let first = (playing.next - playing.ahead.len() as u64) as f64 / self.rate;
+        // How long after that it is heard.
+        let offset = first - heard.position;
+        let since = seconds_between(heard.at, Instant::now()) - offset;
+        let count = ((since * self.rate).max(0.0) as usize).min(playing.ahead.len());
+        let samples: Vec<f32> = playing.ahead.drain(..count).collect();
+        let distance = Duration::try_from_secs_f64(offset.abs()).unwrap_or_default();
+        let at = match offset >= 0.0 {
+            true => Some(heard.at + distance),
+            false => heard.at.checked_sub(distance),
+        };
+        if let Some(at) = at.filter(|_| count > 0) {
+            say(Block {
+                at,
+                rate: self.rate,
+                samples: &samples,
+            });
         }
     }
 
