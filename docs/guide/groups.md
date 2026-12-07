@@ -16,7 +16,7 @@ washes.dimmer.set(0.5)
 washes.color.set('blue')
 ```
 
-Setting an attribute that only some members have is a type error on the group. Use `.where()` to narrow first (below).
+Setting an attribute that only some members have is a type error on the group. Use `.where()` to narrow first: `all.where(f => f.has('pan')).pan.set(0)`.
 
 ## Queries
 
@@ -24,13 +24,17 @@ Setting an attribute that only some members have is a type error on the group. U
 import { select } from '@iridian/sdk'
 
 select({ tag: 'upstage' })
+select({ tag: 'upstage', has: 'dimmer' }).dimmer.set(0.5)
 select({ type: MacAura })
-select({ has: 'pan' })                         // anything that moves
+select({ has: ['pan', 'tilt'] })               // anything that moves
+select({ has: 'color', cells: true })          // the cells of LED bars, rather than the bars
 select({ region: { x: [-5, 0] } })             // stage-right half
 washes.where(f => f.position.y > 5)
 ```
 
-Queries are **live**. They are re-evaluated when the rig changes on reload, so a selection by tag picks up fixtures you add later.
+A selection by `has` or `type` has those attributes. Others have none until you ask, as their fixtures may have nothing in common.
+
+Queries are **live**. They are re-evaluated when the rig changes on reload, so a selection by tag picks up fixtures you add later, even further down in the code.
 
 ## Ordering
 
