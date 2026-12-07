@@ -1,17 +1,22 @@
 //! Turns a show into channel values.
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots,
     generator::{Clocks, Now, Scope},
+    graph::PlaceOwner,
     layer::{self, Merge},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
-use crate::{Tick, Universes, tempo::Tempo};
+use crate::{
+    Tick, Universes,
+    playback::{Playback, Source},
+    tempo::Tempo,
+};
 
 /// Values that replace those that the show was loaded with.
 pub type Overlay = Vec<OverlayValue>;
@@ -22,6 +27,15 @@ pub struct OverlayValue {
     pub number: usize,
     pub place: Place,
     pub setting: Setting,
+}
+
+/// Where a value of an attribute is.
+#[derive(Clone, Copy)]
+enum ValueRef {
+    /// By its position in the show's.
+    Write(usize),
+    /// By its position in the overlay.
+    Overlay(usize),
 }
 
 /// How often what is no longer used is forgotten, in frames.
@@ -37,6 +51,7 @@ pub struct Renderer {
     declared_bpm: Option<f32>,
     applied: Applied,
     clocks: Clocks,
+    playback: Playback,
     /// How many frames there have been.
     frames: u64,
     /// What each fixture was last told to do, and when, by its id.
@@ -49,6 +64,9 @@ pub struct Renderer {
     /// Whether the overlay has a value for a target, by its number.
     replaced: Vec<bool>,
     parameters: Vec<Option<AttributeValue>>,
+    /// The values that each layer and then each effect has.
+    buckets: Vec<Vec<ValueRef>>,
+    sources: Vec<Source>,
 }
 
 impl Renderer {
@@ -66,13 +84,26 @@ impl Renderer {
         &self.attributes
     }
 
-    /// Follows a command, as of a time.
-    pub fn execute(&mut self, command: &PlaybackCommand, from: Applied, time: Duration) {
+    /// Follows a command, as of a time. `from` is which one it is, if it is from code.
+    pub fn execute(
+        &mut self,
+        show: &ShowGraph,
+        command: &PlaybackCommand,
+        from: Option<Applied>,
+        time: Duration,
+    ) {
+        self.playback.adopt(show);
         match command {
             PlaybackCommand::Bpm { bpm } => self.tempo.set_bpm(*bpm, time.as_secs_f64()),
             PlaybackCommand::Tap { at } => self.tempo.tap(*at),
+            command => self.playback.execute(command),
         }
-        self.applied = from;
+        // Code that is already replaced can still be running.
+        if let Some(from) = from
+            && from.generation >= self.applied.generation
+        {
+            self.applied = from;
+        }
     }
 
     /// What is known of a time.
@@ -83,11 +114,13 @@ impl Renderer {
             bpm: self.tempo.bpm(),
             declared_bpm: self.declared_bpm,
             applied: self.applied,
+            playback: Arc::new(self.playback.status(time)),
         }
     }
 
     pub fn render(&mut self, show: &ShowGraph, overlay: &[OverlayValue], tick: Tick) -> Frame {
         self.universes.clear();
+        self.playback.adopt(show);
         self.prepare(show, overlay);
         self.follow_tempo(tick);
         self.frames += 1;
@@ -97,6 +130,9 @@ impl Renderer {
             time,
             beat: self.tempo.beat(time),
         };
+        let parameters = &self.parameters;
+        self.playback
+            .advance(show, now, self.tempo.bpm(), |n| number(parameters, n));
         for index in 0..show.layers.len() {
             self.merge_layer(show, overlay, index, now);
         }
@@ -167,6 +203,38 @@ impl Renderer {
                 self.parameters[number] = Some(*value);
             }
         }
+        self.fill_buckets(show, overlay);
+    }
+
+    /// Sorts the values of attributes by what sets them.
+    fn fill_buckets(&mut self, show: &ShowGraph, overlay: &[OverlayValue]) {
+        for bucket in &mut self.buckets {
+            bucket.clear();
+        }
+        self.buckets
+            .resize_with(show.layers.len() + show.effects.len(), Vec::new);
+        let bucket = |place: Place| match place {
+            Place::Attribute { owner, .. } => Some(match owner {
+                PlaceOwner::Layer(layer) => layer,
+                PlaceOwner::Effect(effect) => show.layers.len() + effect,
+            }),
+            Place::Channel(..) | Place::Parameter(_) => None,
+        };
+        for (i, write) in show.writes.iter().enumerate() {
+            if let Some(bucket) = bucket(write.place)
+                && !self.is_replaced(write.number)
+            {
+                self.buckets[bucket].push(ValueRef::Write(i));
+            }
+        }
+        for (i, value) in overlay.iter().enumerate() {
+            // It may be for another version of the show.
+            if let Some(bucket) = bucket(value.place)
+                && let Some(bucket) = self.buckets.get_mut(bucket)
+            {
+                bucket.push(ValueRef::Overlay(i));
+            }
+        }
     }
 
     /// Uses the tempo in its parameter, if that has changed. One that was tapped or the like stays until
@@ -185,29 +253,60 @@ impl Renderer {
     }
 
     fn parameter(&self, number: usize) -> Option<f32> {
-        match self.parameters.get(number).copied().flatten() {
-            Some(AttributeValue::Scalar(value)) => Some(value),
-            _ => None,
-        }
+        self::number(&self.parameters, number)
     }
 
-    /// Puts what code has written to a layer on top of those below.
-    fn merge_layer(&mut self, show: &ShowGraph, overlay: &[OverlayValue], index: usize, now: Now) {
-        let level = show.layers[index].level;
+    /// Puts what is in a layer on top of those below.
+    fn merge_layer(&mut self, show: &ShowGraph, overlay: &[OverlayValue], layer: usize, now: Now) {
+        let level = show.layers[layer].level;
         let level = level.and_then(|number| self.parameter(number));
         let level = level.unwrap_or(1.0);
         if level <= 0.0 {
             return;
         }
-        for write in &show.writes {
-            if !self.is_replaced(write.number) {
-                self.merge(show, index, write.place, &write.value, level, now);
+        self.merge_values(show, overlay, layer, layer, level, now, now.time);
+        let mut sources = std::mem::take(&mut self.sources);
+        let parameter = |number| self.parameter(number);
+        self.playback
+            .sources(show, layer, now.frame, parameter, &mut sources);
+        for source in &sources {
+            let bucket = show.layers.len() + source.effect;
+            let weight = source.weight * level;
+            self.merge_values(show, overlay, bucket, layer, weight, source.now, now.time);
+        }
+        self.sources = sources;
+    }
+
+    /// Puts the values in a bucket on top of those below. `now` is for generators.
+    #[allow(clippy::too_many_arguments)]
+    fn merge_values(
+        &mut self,
+        show: &ShowGraph,
+        overlay: &[OverlayValue],
+        bucket: usize,
+        layer: usize,
+        level: f32,
+        now: Now,
+        time: f64,
+    ) {
+        let values = std::mem::take(&mut self.buckets[bucket]);
+        for value in &values {
+            let (place, value, weight) = match *value {
+                ValueRef::Write(i) => (show.writes[i].place, &show.writes[i].value, 1.0),
+                ValueRef::Overlay(i) => {
+                    let OverlayValue { place, setting, .. } = &overlay[i];
+                    (*place, &setting.value, setting.weight(time))
+                }
+            };
+            if let Place::Attribute {
+                part, attribute, ..
+            } = place
+                && let Some(value) = self.evaluate(value, now)
+            {
+                self.merge(show, layer, part, attribute, value, weight * level);
             }
         }
-        for OverlayValue { place, setting, .. } in overlay {
-            let weight = setting.weight(now.time) * level;
-            self.merge(show, index, *place, &setting.value, weight, now);
-        }
+        self.buckets[bucket] = values;
     }
 
     /// The value that a generator has now, or the value itself.
@@ -223,31 +322,17 @@ impl Renderer {
         }
     }
 
-    /// Puts a value on top of those below, if it is for a layer.
+    /// Puts a value on top of those below.
     fn merge(
         &mut self,
         show: &ShowGraph,
-        index: usize,
-        place: Place,
-        value: &Value,
+        layer: usize,
+        part: usize,
+        attribute: Attribute,
+        value: AttributeValue,
         weight: f32,
-        now: Now,
     ) {
-        let Place::Attribute {
-            layer,
-            part,
-            attribute,
-        } = place
-        else {
-            return;
-        };
-        if layer != index || part >= self.attributes.len() {
-            return;
-        }
-        let Some(value) = self.evaluate(value, now) else {
-            return;
-        };
-        if value.kind() != attribute.kind() {
+        if part >= self.attributes.len() || value.kind() != attribute.kind() {
             return;
         }
         let blend = show.layers[layer].blend(attribute);
@@ -260,6 +345,14 @@ impl Renderer {
             }
             self.attributes[part].set(attribute, result);
         }
+    }
+}
+
+/// The value of a parameter, if it is a number.
+fn number(parameters: &[Option<AttributeValue>], number: usize) -> Option<f32> {
+    match parameters.get(number).copied().flatten() {
+        Some(AttributeValue::Scalar(value)) => Some(value),
+        _ => None,
     }
 }
 
@@ -490,7 +583,7 @@ mod tests {
         let mut renderer = Renderer::new();
         let mut at = |seconds, action| {
             let place = Place::Attribute {
-                layer: 0,
+                owner: PlaceOwner::Layer(0),
                 part: 0,
                 attribute: Attribute::Control,
             };

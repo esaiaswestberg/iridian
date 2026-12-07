@@ -1,6 +1,6 @@
 //! What the engine plays by itself, so that it carries on whatever the script does.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use serde::Deserialize;
 
@@ -12,9 +12,28 @@ pub const DEFAULT_BPM: f64 = 120.0;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PlaybackCommand {
     /// Sets the tempo.
-    Bpm { bpm: f64 },
+    Bpm {
+        bpm: f64,
+    },
     /// Someone has tapped the tempo, at a time in seconds.
-    Tap { at: f64 },
+    Tap {
+        at: f64,
+    },
+    StartEffect {
+        name: String,
+        /// Whether this is only for when the effect is new, as the code says it while it loads.
+        #[serde(default)]
+        initial: bool,
+    },
+    StopEffect {
+        name: String,
+        /// How long it takes to fade out, in seconds, if not as long as usual.
+        #[serde(default)]
+        fade: Option<f64>,
+    },
+    ToggleEffect {
+        name: String,
+    },
 }
 
 /// A point in time, and how the engine is doing.
@@ -29,6 +48,26 @@ pub struct Moment {
     pub declared_bpm: Option<f32>,
     /// The last command that the engine has followed.
     pub applied: Applied,
+    pub playback: Arc<PlaybackStatus>,
+}
+
+/// How what is being played is doing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaybackStatus {
+    /// In the order of the show.
+    pub effects: Vec<EffectStatus>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectStatus {
+    pub name: Arc<str>,
+    /// Whether it has been started, and not stopped.
+    pub running: bool,
+    /// How far it has faded in, from 0 to 1.
+    pub level: f32,
+    /// Where it is, at its own speed.
+    pub time: f64,
+    pub beat: f64,
 }
 
 /// Which command of which version of the code.
@@ -46,6 +85,7 @@ impl Default for Moment {
             bpm: DEFAULT_BPM,
             declared_bpm: None,
             applied: Applied::default(),
+            playback: Arc::default(),
         }
     }
 }

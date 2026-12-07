@@ -50,11 +50,11 @@ impl RunningShow {
 
 /// Tells the engine what to do. Never waits for it.
 #[derive(Clone)]
-pub struct EngineCommands(Sender<(PlaybackCommand, Applied)>);
+pub struct EngineCommands(Sender<(PlaybackCommand, Option<Applied>)>);
 
 impl EngineCommands {
-    /// The engine follows it before its next frame.
-    pub fn send(&self, command: PlaybackCommand, from: Applied) {
+    /// The engine follows it before its next frame. `from` is which one it is, if it is from code.
+    pub fn send(&self, command: PlaybackCommand, from: Option<Applied>) {
         // It only fails if the engine has ended.
         let _ = self.0.send((command, from));
     }
@@ -93,11 +93,13 @@ impl Engine {
         let frames = FrameLoop::start(rate, {
             let shared = shared.clone();
             move |tick| {
-                for (command, from) in queue.try_iter() {
-                    renderer.execute(&command, from, tick.time);
-                }
+                // Before the show, as they can be meant for a new one.
+                let commands: Vec<_> = queue.try_iter().collect();
                 // Read once, so that a frame never mixes two versions of the show.
                 let show = shared.show.load();
+                for (command, from) in &commands {
+                    renderer.execute(&show.graph, command, *from, tick.time);
+                }
                 renderer.set_blackout(shared.blackout.load(Relaxed));
                 let overlay = show.overlay.load();
                 let overlay = overlay.as_ref().map_or(&[][..], |overlay| overlay);

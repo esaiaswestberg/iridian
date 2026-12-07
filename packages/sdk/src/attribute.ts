@@ -1,11 +1,11 @@
 import { type Bridge, bridge, checkNumber, clamp, type Owner } from './bridge'
-import { now } from './callback'
 import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
 import { assign, once, Source, unassign } from './frame'
 import { type Generator, OwnGenerator } from './generator'
 import type { Layer } from './layer'
+import { clockOf, isActive } from './playback'
 import type { Signal } from './signal'
 
 /** What a function that sets an attribute in every frame can use. */
@@ -417,9 +417,11 @@ export class OwnAttribute implements SettableAttribute {
   setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture = this.#fixture): void {
     const target = this.#target(owner)
     const what = `The ${this.#address.attribute} of fixture '${this.#fixture.id}'`
-    let targets = layerTargets.get(owner.name)
-    if (!targets) layerTargets.set(owner.name, (targets = new Set()))
-    targets.add(target)
+    if (owner.type === 'layer') {
+      let targets = layerTargets.get(owner.name)
+      if (!targets) layerTargets.set(owner.name, (targets = new Set()))
+      targets.add(target)
+    }
     const generator = source.value
     if (generator instanceof OwnGenerator) {
       const { fixture, cell, attribute } = this.#address
@@ -429,7 +431,7 @@ export class OwnAttribute implements SettableAttribute {
         codec: this.#codec,
         what,
         key: `${ownerKey(owner)} ${fixture} ${cell ?? ''} ${attribute}`,
-        owner: ownerKey(owner),
+        owner,
         place,
         ids: [this.#fixture.id, fixture],
       })
@@ -439,8 +441,12 @@ export class OwnAttribute implements SettableAttribute {
       target,
       source,
       (value) => this.#codec.write(bridge(), target, value as never, what),
-      // The place may change, if fixtures are added to the group later.
-      (time) => ({ time, beat: now().beat, index: place.index, count: place.count, fixture }),
+      () => {
+        const { time, beat } = clockOf(owner)
+        // The place may change, if fixtures are added to the group later.
+        return { time, beat, index: place.index, count: place.count, fixture }
+      },
+      () => isActive(owner),
     )
   }
 

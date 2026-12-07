@@ -87,8 +87,18 @@ const wave = effect('Wave', {
 wave.start()
 wave.stop()
 wave.toggle()
-fxButton.bind(wave)    // flash/toggle buttons can drive effects directly
+wave.running           // true or false
+wave.speed = fader     // size, speed and bpm can be changed, and take signals
+fxButton.bind(wave)    // flash/toggle/trigger buttons can drive effects directly
 ```
+
+The `target` is a fixture, a group or a selection. Its `attributes` can be anything that you could set them to: generators, values, signals and functions. Functions receive the `time` and `beat` of the effect, at its own speed.
+
+A `flash` button runs the effect while it is held. A `toggle` starts and stops it, and also shows whether it is running if something else did. A `trigger` starts it, or stops it if it is running.
+
+If several effects in a layer set the same attribute, the one that was started last is on top. Effects in the same layer are on top of what code sets there.
+
+Iridian runs effects, so they carry on if your code hangs, and when you save it: an effect with the same name keeps running from where it is. Starting an effect **while the code loads**, like `wave.start()` above, only counts if it is a new one, so saving does not start what you have stopped. With `keepRunningOnReload: false`, it stops on every save instead, and then starts if the code says so.
 
 ## Tempo
 
@@ -114,7 +124,7 @@ Ableton Link, MIDI clock and audio as sources of the tempo are planned:
 tempo.source = 'link'              // 'manual' | 'midi-clock' | 'link' | 'audio'
 ```
 
-Effects can also use a private tempo signal, e.g. `bpm: speedFader`.
+Effects can also have a tempo of their own, e.g. `bpm: speedFader`. At 0, they follow the global one.
 
 ## Layers
 

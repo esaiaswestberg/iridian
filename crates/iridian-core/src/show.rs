@@ -23,10 +23,32 @@ pub struct Declarations {
     /// Whether OSC messages are to be received.
     pub osc: bool,
     pub layers: Vec<LayerDeclaration>,
+    pub effects: Vec<EffectDeclaration>,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
     pub commands: Vec<Command>,
+}
+
+/// A call to `effect()`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectDeclaration {
+    pub name: String,
+    pub layer: String,
+    /// How long it takes to fade, in seconds.
+    pub fade_in: f64,
+    pub fade_out: f64,
+    /// The parameter for how much of it there is, from 0 to 1.
+    pub size: usize,
+    /// The parameter for how much faster it is than usual.
+    pub speed: usize,
+    /// The parameter for a tempo of its own. If that is 0, it has none.
+    pub bpm: usize,
+    /// Whether it carries on when the code is loaded again.
+    pub keep: bool,
+    #[serde(skip)]
+    pub declared_at: Option<Location>,
 }
 
 /// A call to `midi()`.
@@ -122,7 +144,12 @@ pub const TEMPO: usize = 1;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Owner {
     /// Code that writes to a layer.
-    Layer { name: String },
+    Layer {
+        name: String,
+    },
+    Effect {
+        name: String,
+    },
 }
 
 impl Default for Owner {
@@ -152,6 +179,7 @@ impl fmt::Display for Target {
                 match owner {
                     Owner::Layer { name } if name == BASE => Ok(()),
                     Owner::Layer { name } => write!(f, " in layer '{name}'"),
+                    Owner::Effect { name } => write!(f, " in effect '{name}'"),
                 }
             }
             Self::Parameter { what, .. } => f.write_str(what),

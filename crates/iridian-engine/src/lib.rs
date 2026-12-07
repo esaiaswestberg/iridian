@@ -3,6 +3,7 @@
 mod clock;
 mod engine;
 mod frame_loop;
+mod playback;
 mod realtime;
 mod render;
 mod tempo;

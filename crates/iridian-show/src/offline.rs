@@ -86,7 +86,12 @@ pub fn record(
     let clock = FakeClock::new();
     let mut pacer = Pacer::new(rate, clock.now());
     let mut renderer = Renderer::new();
-    execute(&mut renderer, &loaded.declarations.commands, Duration::ZERO);
+    execute(
+        &mut renderer,
+        &show,
+        &loaded.declarations.commands,
+        Duration::ZERO,
+    );
     let mut overlay = Vec::new();
     let mut frames = Vec::new();
     for number in 0.. {
@@ -113,7 +118,7 @@ pub fn record(
                     location: None,
                 });
             });
-            execute(&mut renderer, &update.commands, time);
+            execute(&mut renderer, &show, &update.commands, time);
         }
         let tick = Tick {
             number,
@@ -128,7 +133,7 @@ pub fn record(
     })
 }
 
-fn execute(renderer: &mut Renderer, commands: &[Command], time: Duration) {
+fn execute(renderer: &mut Renderer, show: &ShowGraph, commands: &[Command], time: Duration) {
     for command in commands {
         match command {
             Command::Blackout { on } => renderer.set_blackout(*on),
@@ -137,7 +142,7 @@ fn execute(renderer: &mut Renderer, commands: &[Command], time: Duration) {
                     generation: 0,
                     seq: *seq,
                 };
-                renderer.execute(command, from, time);
+                renderer.execute(show, command, Some(from), time);
             }
             // There is nobody to receive it.
             Command::Midi { .. } | Command::Osc { .. } => {}

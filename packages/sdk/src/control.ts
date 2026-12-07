@@ -9,6 +9,8 @@ import {
 } from './bridge'
 import { Callback } from './callback'
 import { Color, color, type ColorInput } from './color'
+import { type Effect, OwnEffect } from './effect'
+import { isLoading } from './frame'
 import { later, onInput } from './input'
 import { State, type WritableSignal } from './signal'
 
@@ -43,6 +45,11 @@ export interface Pressable {
   press(): void
   /** Lets go of it. */
   release(): void
+  /**
+   * Has the button start and stop an effect. With `flash`, it runs while the button is held. A `toggle`
+   * also shows whether it is running, and a `trigger` starts it or stops it.
+   */
+  bind(effect: Effect): void
 }
 
 /** A button that is on or off. */
@@ -244,6 +251,24 @@ export class SwitchButton extends ValueControl<boolean> implements Button {
     return this.#presses.onRelease(callback)
   }
 
+  bind(effect: Effect): void {
+    const own = ownEffect(effect)
+    const follows = this.#mode === 'toggle'
+    // What was running still is, while buttons may have been restored from the last time.
+    if (follows && own.known) this.value = own.running
+    else if (isLoading() && this.latest()) own.start()
+    this.onChange((on) => {
+      if (on === own.running) return
+      if (on) own.start()
+      else own.stop()
+    })
+    if (follows) {
+      own.state.onChange((running) => {
+        this.value = running
+      })
+    }
+  }
+
   protected override accept(value: boolean): boolean {
     if (typeof value !== 'boolean') {
       throw new TypeError(
@@ -260,6 +285,11 @@ export class SwitchButton extends ValueControl<boolean> implements Button {
   protected override decode(value: ControlValue): boolean {
     return value as boolean
   }
+}
+
+function ownEffect(effect: Effect): OwnEffect {
+  if (effect instanceof OwnEffect) return effect
+  throw new TypeError(`bind() needs an effect, not ${bridge().inspect(effect)}`)
 }
 
 /** A button without a value. */
@@ -282,6 +312,13 @@ export class EventButton implements TriggerButton {
 
   release(): void {
     this.#presses.release()
+  }
+
+  bind(effect: Effect): void {
+    const own = ownEffect(effect)
+    this.onPress(() => {
+      own.toggle()
+    })
   }
 
   onPress(callback: () => unknown): () => void {
