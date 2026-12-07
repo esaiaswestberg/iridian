@@ -264,7 +264,8 @@ fn promises_that_fail_do_not_delay_the_output() {
 #[test]
 fn running_out_of_memory_does_not_delay_the_output() {
     check(
-        "const all: number[][] = []; for (;;) all.push(new Array(10000).fill(Math.random()))",
+        // Some in every frame, as it would take too long all at once.
+        "((globalThis as any).all ??= []).push(new Array(1_000_000).fill(Math.random()))",
         false,
         "used more than 256 MB",
     );
