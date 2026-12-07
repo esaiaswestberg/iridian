@@ -11,7 +11,7 @@ use crate::{
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
     timeline::EventDeclaration,
-    transport::{MarkerDeclaration, TempoDeclaration, TransportConfig},
+    transport::{MarkerDeclaration, TempoDeclaration, TrackDeclaration, TransportConfig},
 };
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
@@ -31,6 +31,7 @@ pub struct Declarations {
     pub markers: Vec<MarkerDeclaration>,
     pub tempo_map: Vec<TempoDeclaration>,
     pub events: Vec<EventDeclaration>,
+    pub tracks: Vec<TrackDeclaration>,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.

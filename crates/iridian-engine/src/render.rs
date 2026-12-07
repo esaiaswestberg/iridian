@@ -13,7 +13,7 @@ use iridian_core::{
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
-    transport::{ClockSample, TempoSample, TempoSource, TransportStatus},
+    transport::{AudioSample, ClockSample, TempoSample, TempoSource, TransportStatus},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -129,6 +129,16 @@ impl Renderer {
     /// A clock has said where it is, at a time in seconds.
     pub fn receive_clock(&mut self, at: f64, sample: &ClockSample) {
         self.transport.receive(at, sample);
+    }
+
+    /// Audio says what is heard, at a time in seconds.
+    pub fn receive_audio(&mut self, at: f64, sample: &AudioSample) {
+        self.transport.receive_audio(at, sample);
+    }
+
+    /// Whether audio can be played, so that the transport can wait for it.
+    pub fn set_audio_available(&mut self, available: bool) {
+        self.transport.set_audio_available(available);
     }
 
     /// A source of the tempo has said what it is, at a time in seconds.

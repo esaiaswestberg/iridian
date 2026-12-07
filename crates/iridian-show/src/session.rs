@@ -317,18 +317,36 @@ impl Session {
                 None => Err(io::ErrorKind::NotConnected.into()),
             }
         };
-        let sync = Sync::start(shared.engine.commands(), shared.log.clone(), network, {
-            // Not all of it, as that has to end with the session.
+        // Until it turns out that it is not.
+        shared.engine.commands().audio_available(true);
+        let now = {
             let shared = Arc::downgrade(&shared);
             move || {
                 let shared = shared.upgrade()?;
-                Some(Situation {
-                    moment: shared.frames.next.load_full(),
-                    transport: shared.engine.show().graph.transport.clone(),
-                    inputs: shared.inputs.config(),
-                })
+                Some((shared.engine.epoch(), shared.frames.next.load_full()))
             }
-        })
+        };
+        let sync = Sync::start(
+            shared.engine.commands(),
+            shared.log.clone(),
+            network,
+            now,
+            {
+                // Not all of it, as that has to end with the session.
+                let shared = Arc::downgrade(&shared);
+                move || {
+                    let shared = shared.upgrade()?;
+                    let show = shared.engine.show();
+                    Some(Situation {
+                        moment: shared.frames.next.load_full(),
+                        transport: show.graph.transport.clone(),
+                        tracks: show.graph.tracks.clone(),
+                        project: shared.project.clone(),
+                        inputs: shared.inputs.config(),
+                    })
+                }
+            },
+        )
         .map_err(OpenError::Engine)?;
         let session = Self {
             shared,

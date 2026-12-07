@@ -49,11 +49,16 @@ Iridian can play audio itself and use it as the clock:
 ```ts
 import { track } from '@iridian/sdk'
 
-const song = track('assets/song1.wav', { start: '00:00:00:00', output: 'Built-in Output' })
+track('assets/song1.wav')
+track('assets/song2.mp3', { start: '00:04:00:00' })
 transport.source = 'audio'
 ```
 
-Several tracks can be placed one after another on the timeline. Their waveforms appear in the timeline view.
+Files can be WAV, AIFF, MP3 or FLAC. Several tracks can be placed one after another on the timeline, and those that overlap are heard together. Their waveforms appear in the timeline view.
+
+They are only played while the source of the transport is `'audio'`. The transport is then exactly where the sound is, including the delay of the audio device as far as macOS knows it, and `play()`, `pause()` and `seek()` work as usual. Where there is no track, there is silence, and time goes on.
+
+The audio device is the one chosen in the system settings, unless you name one: `track('assets/song1.wav', { output: 'MacBook Pro Speakers' })`. All tracks have to use the same one. If it is unplugged, the show goes on without sound. When it is back, the sound joins in.
 
 ## Scheduling with `at()`
 

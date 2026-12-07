@@ -3,6 +3,7 @@
 use std::{
     io,
     net::{Ipv4Addr, SocketAddrV4},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         mpsc::{self, RecvTimeoutError, Sender},
@@ -14,11 +15,14 @@ use std::{
 use iridian_audio::{
     input::{Block, Input, InputConfig},
     ltc::LtcDecoder,
+    player::{Conductor, Heard, Player, PlayerConfig, Target, TrackConfig},
 };
 use iridian_core::{
     playback::Moment,
     timecode::{Timecode, TimecodeRate},
-    transport::{ClockSample, ClockSource, TempoSample, TempoSource, TransportConfig},
+    transport::{
+        AudioSample, ClockSample, ClockSource, TempoSample, TempoSource, Tracks, TransportConfig,
+    },
 };
 use iridian_engine::EngineCommands;
 use iridian_io_dmx::artnet::{self, ArtNet, ArtTimecode, TimecodeListener};
@@ -41,6 +45,8 @@ pub struct Situation {
     pub moment: Arc<Moment>,
     /// What the code says.
     pub transport: TransportConfig,
+    pub tracks: Tracks,
+    pub project: PathBuf,
     /// What the manifest says.
     pub inputs: InputsConfig,
 }
@@ -56,6 +62,7 @@ impl Sync {
         commands: EngineCommands,
         log: Arc<Log>,
         network: impl Fn() -> io::Result<Arc<ArtNet>> + Send + 'static,
+        now: impl Fn() -> Option<(Instant, Arc<Moment>)> + Send + std::marker::Sync + 'static,
         situation: impl Fn() -> Option<Situation> + Send + 'static,
     ) -> io::Result<Self> {
         let (stop, stopped) = mpsc::channel();
@@ -66,6 +73,8 @@ impl Sync {
             mtc: Slot::default(),
             artnet: Slot::default(),
             ltc: Slot::default(),
+            player: Slot::default(),
+            now: Arc::new(now),
             network: Box::new(network),
         };
         let thread = std::thread::Builder::new()
@@ -122,6 +131,9 @@ impl<C: PartialEq, T> Slot<C, T> {
     }
 }
 
+/// When the engine's clock was 0, and how the engine is doing. Nothing once the project is closed.
+type Now = Arc<dyn Fn() -> Option<(Instant, Arc<Moment>)> + Send + std::marker::Sync>;
+
 struct Sources {
     commands: EngineCommands,
     log: Arc<Log>,
@@ -129,6 +141,8 @@ struct Sources {
     mtc: Slot<Matcher, Listener>,
     artnet: Slot<ArtNetTimecodeConfig, TimecodeListener>,
     ltc: Slot<InputConfig, Input>,
+    player: Slot<PlayerConfig, Player>,
+    now: Now,
     /// Gets the app's connection to Art-Net.
     network: Box<dyn Fn() -> io::Result<Arc<ArtNet>> + Send>,
 }
@@ -139,6 +153,8 @@ impl Sources {
             moment,
             transport,
             inputs,
+            tracks,
+            project,
         } = situation;
         let device = match &transport.midi_clock_device {
             Some(name) => inputs::matcher(inputs, name),
@@ -171,6 +187,70 @@ impl Sources {
         let ltc = ltc.then(|| audio_input(&inputs.timecode.ltc));
         self.ltc
             .update(ltc, |input| hear(input, "LTC", log, follow_ltc(commands)));
+        let play = moment.transport.source == ClockSource::Audio && !tracks.tracks.is_empty();
+        let play = play.then(|| PlayerConfig {
+            device: tracks.output.clone(),
+            tracks: tracks
+                .tracks
+                .iter()
+                .map(|track| TrackConfig {
+                    path: project.join(&track.file),
+                    start: track.start,
+                })
+                .collect(),
+        });
+        let now = &self.now;
+        self.player.update(play, |config| {
+            let conductor = ShowConductor {
+                commands: commands.clone(),
+                log: log.clone(),
+                now: now.clone(),
+            };
+            Player::start(config.clone(), conductor)
+                .map_err(|error| {
+                    let message = format!("Audio cannot be played: {error}");
+                    log.write(LogLevel::Error, message);
+                })
+                .ok()
+        });
+    }
+}
+
+/// Has audio played along with the transport, and the transport follow it.
+struct ShowConductor {
+    commands: EngineCommands,
+    log: Arc<Log>,
+    now: Now,
+}
+
+impl Conductor for ShowConductor {
+    fn target(&self) -> Option<Target> {
+        let (start, moment) = (self.now)()?;
+        let transport = &moment.transport;
+        Some(Target {
+            playing: transport.playing && transport.source == ClockSource::Audio,
+            position: transport.position,
+            at: start + moment.time,
+            epoch: transport.epoch,
+            waiting: transport.waiting,
+        })
+    }
+
+    fn heard(&self, heard: Heard) {
+        let Heard {
+            at,
+            position,
+            epoch,
+        } = heard;
+        self.commands.audio(at, AudioSample { epoch, position });
+    }
+
+    fn available(&self, available: bool) {
+        self.commands.audio_available(available);
+    }
+
+    fn problem(&self, message: String) {
+        self.log.write(LogLevel::Error, message);
     }
 }
 
