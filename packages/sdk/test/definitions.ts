@@ -47,6 +47,16 @@ fixture(Par, { id: 'a', universe: 1, address: 1 })
 // @ts-expect-error: needs an address
 fixture(Simple, { id: 'a', universe: 1 })
 
+// A patch is a universe and an address, or both in one.
+fixture(Simple, { id: 'a', patch: '1.101' })
+fixture(Par, { id: 'a', patch: '1.101', mode: '1ch' })
+// @ts-expect-error: no address
+fixture(Simple, { id: 'a', patch: '1' })
+// @ts-expect-error: not numbers
+fixture(Simple, { id: 'a', patch: 'one.two' })
+// @ts-expect-error: which is it?
+fixture(Simple, { id: 'a', patch: '1.1', universe: 1, address: 1 })
+
 const about = { name: 'x', manufacturer: 'Test', shape: 'par' } as const
 // @ts-expect-error: no such attribute
 defineFixture({ ...about, modes: { a: [{ name: 'x', attribute: 'dimer' }] } })

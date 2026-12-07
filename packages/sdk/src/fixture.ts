@@ -49,11 +49,24 @@ export type Fixture<
 export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = ModeOf<D>> = {
   /** Identifies the fixture. Every fixture needs a different one, and it should stay the same. */
   id: string
-  /** From 1. */
-  universe: number
-  /** The fixture's first channel, from 1 to 512. */
-  address: number
-} & ModeOption<D, M>
+} & PatchOptions &
+  ModeOption<D, M>
+
+/** Where the fixture is. */
+export type PatchOptions =
+  | {
+      /** From 1. */
+      universe: number
+      /** The fixture's first channel, from 1 to 512. */
+      address: number
+      patch?: never
+    }
+  | {
+      /** The universe and the first channel, such as `'1.101'`. */
+      patch: `${number}.${number}`
+      universe?: never
+      address?: never
+    }
 
 type ModeOption<D extends FixtureDefinition, M extends ModeOf<D>> =
   IsUnion<ModeOf<D>> extends true
@@ -78,12 +91,11 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   definition: D,
   options: FixtureOptions<D, M>,
 ): Fixture<D, M> {
-  const { id, universe, address } = options
+  const { id } = options
   if (typeof id !== 'string') {
     throw new TypeError(`A fixture's id must be a string, not ${bridge().inspect(id)}`)
   }
-  checkNumber(universe, `The universe of fixture '${id}'`)
-  checkNumber(address, `The address of fixture '${id}'`)
+  const { universe, address } = patchOf(id, options)
   const number = definitionNumber(definition)
   const mode = modeOf(definition, id, options.mode)
   const channels = definition.modes[mode] ?? []
@@ -99,6 +111,25 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
   }
   return { id, raw, ...attributes } as unknown as Fixture<D, M>
+}
+
+function patchOf(id: string, options: PatchOptions): { universe: number; address: number } {
+  const { universe, address, patch } = options
+  if (patch !== undefined) {
+    if (universe !== undefined || address !== undefined) {
+      throw new Error(`Fixture '${id}' needs either a patch or a universe and an address, not both`)
+    }
+    const match = /^(\d+)\.(\d+)$/.exec(patch)
+    if (!match) {
+      throw new Error(
+        `The patch of fixture '${id}' must be a universe and an address, such as '1.101', not ${bridge().inspect(patch)}`,
+      )
+    }
+    return { universe: Number(match[1]), address: Number(match[2]) }
+  }
+  checkNumber(universe, `The universe of fixture '${id}'`)
+  checkNumber(address, `The address of fixture '${id}'`)
+  return { universe, address }
 }
 
 function modeOf({ name, modes }: FixtureDefinition, id: string, mode: string | undefined): string {

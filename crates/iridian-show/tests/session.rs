@@ -244,6 +244,66 @@ fixture(Dimmer, { id: 'b', universe: 1, address: 1 })",
     assert_eq!(channel(&session, 10), Some(128));
 }
 
+#[test]
+fn patches_are_checked() {
+    const BIG: &str = "const Big = defineFixture({
+  name: 'Big', manufacturer: 'Test', shape: 'other',
+  modes: {
+    a: Array.from({ length: 20 }, (_, i) => ({ name: `${i}`, ...(i === 0 && { attribute: 'dimmer' as const }) })),
+    b: [{ name: 'x' }],
+  },
+})
+";
+    let project = Project::new(&format!(
+        "{BIG}const big = fixture(Big, {{ id: 'big', patch: '1.101', mode: 'a' }})\nbig.dimmer.set(1)"
+    ));
+    let session = project.open();
+    wait("output", || channel(&session, 101) == Some(255));
+    for (line, expected) in [
+        (
+            "fixture(Big, { id: 'x', patch: '1.500', mode: 'a' })",
+            "Fixture 'x' does not fit: its 20 channels would end at 519, past 512",
+        ),
+        (
+            "fixture(Dimmer, { id: 'x', patch: '1.120' }); fixture(Big, { id: 'y', patch: '1.101', mode: 'a' })",
+            "Fixture 'y' (channels 101–120) overlaps 'x' (channel 120) in universe 1, at src/main.ts:9:1",
+        ),
+        (
+            "fixture(Big, { id: 'x', patch: '1.1', mode: 'c' as any })",
+            "Error: Fixture 'x' has no mode 'c'. Big has: a, b",
+        ),
+        (
+            "fixture(Big, { id: 'x', patch: '1.1' } as any)",
+            "Error: Fixture 'x' needs a mode. Big has: a, b",
+        ),
+        (
+            "fixture(Dimmer, { id: 'x', patch: '1.513' })",
+            "Fixture 'x' has the address 513, but addresses go from 1 to 512",
+        ),
+        (
+            "fixture(Dimmer, { id: 'x', patch: '0.1' })",
+            "Fixture 'x' has the universe 0, but universes are numbered from 1",
+        ),
+        (
+            "fixture(Dimmer, { id: 'x', patch: '1/1' as any })",
+            r#"must be a universe and an address, such as '1.101', not "1/1""#,
+        ),
+        (
+            "fixture(Dimmer, { id: 'x', patch: '1.1', address: 2 } as any)",
+            "needs either a patch or a universe and an address, not both",
+        ),
+    ] {
+        let before = project.errors().len();
+        project.save(&format!("{BIG}{line}"));
+        wait("an error", || project.errors().len() > before);
+        let errors = project.errors();
+        let error = errors.last().unwrap();
+        assert!(error.starts_with("src/main.ts:9:"), "{error}");
+        assert!(error.ends_with(expected), "{error}");
+        assert_eq!(channel(&session, 101), Some(255));
+    }
+}
+
 const HAZER: &str = "
 const Hazer = defineFixture({
   name: 'Hazer',
