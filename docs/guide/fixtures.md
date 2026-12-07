@@ -36,10 +36,11 @@ Each fixture exposes the attributes its definition supports, already typed:
 | `zoom` | degrees | Beam angle |
 | `focus`, `iris`, `frost` | `0..1` | |
 | `strobe` | Hz or `'open'`/`'closed'` | |
-| `gobo` | slot name or index | |
-| `prism`, `prismRotation` | | |
+| `gobo` | slot name or index | Or `{ slot: 'Dots', shake: 0.5 }` |
+| `prism` | name or index | |
+| `prismRotation` | `-1..1` | Speed and direction |
 | `fog`, `fan` | `0..1` | Hazers and smoke machines |
-| `control` | named actions | Lamp on, reset, etc. |
+| `control` | named actions, or `null` | Lamp on, reset, etc. Happens once, when the value changes to it |
 
 How an attribute maps to channels depends on the definition. Colour is mapped to the best available method: RGB/RGBW/RGBA mixing, CMY, a colour wheel (nearest slot), or a combination. See [Fixture model](../architecture/fixture-model.md).
 

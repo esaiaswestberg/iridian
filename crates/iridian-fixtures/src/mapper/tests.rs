@@ -504,3 +504,133 @@ fn heads_can_rest_elsewhere() {
     let fixture = Fixture::new(json!([{ "name": "Pan", "attribute": "pan", "default": 10 }]));
     assert_eq!(fixture.slots(), [10]);
 }
+
+#[test]
+fn strobes_flash_as_fast_as_they_are_told_to() {
+    let mut fixture = Fixture::new(
+        json!([{ "name": "Strobe", "attribute": "strobe", "ranges": [
+        { "range": [0, 9], "value": "closed" },
+        { "range": [10, 110], "value": [1, 11] },
+        { "range": [120, 220], "value": [30, 20] },
+        { "range": [250, 255], "value": "open" },
+    ] }, { "name": "Dimmer", "attribute": "dimmer" }]),
+    );
+    let mut at = |strobe| fixture.strobe(strobe).slots()[0];
+    assert_eq!(at(Strobe::Hertz(1.0)), 10);
+    assert_eq!(at(Strobe::Hertz(6.0)), 60);
+    assert_eq!(at(Strobe::Hertz(0.1)), 10);
+    // The closest there is.
+    assert_eq!(at(Strobe::Hertz(14.0)), 110);
+    assert_eq!(at(Strobe::Hertz(25.0)), 170);
+    assert_eq!(at(Strobe::Hertz(99.0)), 120);
+    assert_eq!(at(Strobe::Hertz(0.0)), 252);
+    assert_eq!(at(Strobe::Open), 252);
+    assert_eq!(at(Strobe::Closed), 4);
+
+    // A channel that is not described.
+    let mut fixture = Fixture::new(channels(&["strobe", "dimmer"]));
+    let mut at = |strobe| fixture.strobe(strobe).slots()[0];
+    assert_eq!(at(Strobe::Open), 0);
+    assert_eq!(at(Strobe::Hertz(1.0)), 1);
+    assert_eq!(at(Strobe::Hertz(20.0)), 255);
+
+    // One that cannot flash.
+    let mut fixture = Fixture::new(json!([shutter()]));
+    assert_eq!(fixture.dimmer(1.0).strobe(Strobe::Hertz(9.0)).slots(), [25]);
+}
+
+#[test]
+fn gobos_are_chosen_and_shaken() {
+    let mut fixture = Fixture::new(json!([
+        { "name": "Gobo", "attribute": "gobo", "ranges": [
+            { "range": [0, 9], "value": "Open" },
+            { "range": [10, 19], "value": "Dots" },
+            { "range": [20, 29], "value": "Stars" },
+            { "range": [100, 200], "value": "Dots", "shake": [0, 1] },
+        ] },
+        { "name": "Prism", "attribute": "prism", "default": 3, "ranges": [
+            { "range": [0, 9], "value": "None" },
+            { "range": [10, 255], "value": "3-facet" },
+        ] },
+    ]));
+    assert_eq!(fixture.slots(), [4, 3]);
+    let mut at = |index, shake| {
+        let value = AttributeValue::Slot(Slot { index, shake });
+        fixture.set(Attribute::Gobo, value).slots()[0]
+    };
+    assert_eq!(at(1, None), 14);
+    assert_eq!(at(2, None), 24);
+    assert_eq!(at(1, Some(0.5)), 150);
+    // Not all of them can.
+    assert_eq!(at(2, Some(0.5)), 24);
+    let prism = AttributeValue::Slot(Slot {
+        index: 1,
+        shake: None,
+    });
+    assert_eq!(fixture.set(Attribute::Prism, prism).slots()[1], 132);
+}
+
+#[test]
+fn numbers_are_found_in_ranges() {
+    let definition = json!({ "physical": { "beamAngle": [10, 50] } });
+    let mut fixture = Fixture::with(
+        definition,
+        json!([
+            { "name": "Zoom", "attribute": "zoom", "fine": "Zoom fine" },
+            { "name": "Zoom fine" },
+            { "name": "Iris", "attribute": "iris", "ranges": [
+                { "range": [0, 99], "value": [1, 0] },
+                { "range": [100, 255] },
+            ] },
+            { "name": "Spin", "attribute": "prismRotation", "ranges": [
+                { "range": [0, 100], "value": [-1, -0.1] },
+                { "range": [101, 110], "value": 0 },
+                { "range": [111, 211], "value": [0.1, 1] },
+            ] },
+            { "name": "Dimmer", "attribute": "dimmer", "ranges": [
+                { "range": [0, 7] },
+                { "range": [8, 208], "value": [0, 1] },
+            ] },
+            { "name": "Fog", "attribute": "fog" },
+        ]),
+    );
+    assert_eq!(fixture.slots(), [0, 0, 0, 0, 0, 0]);
+    for (attribute, value, channel, expected) in [
+        (Attribute::Zoom, 10.0, 0, 0),
+        (Attribute::Zoom, 30.0, 0, 128),
+        (Attribute::Zoom, 50.0, 1, 255),
+        (Attribute::Iris, 1.0, 2, 0),
+        (Attribute::Iris, 0.0, 2, 99),
+        (Attribute::PrismRotation, -1.0, 3, 0),
+        (Attribute::PrismRotation, 0.0, 3, 101),
+        (Attribute::PrismRotation, 0.55, 3, 161),
+        (Attribute::PrismRotation, 1.0, 3, 211),
+        (Attribute::Dimmer, 0.0, 4, 8),
+        (Attribute::Dimmer, 0.5, 4, 108),
+        (Attribute::Fog, 1.0, 5, 255),
+    ] {
+        fixture.set(attribute, AttributeValue::Scalar(value));
+        assert_eq!(fixture.slots()[channel], expected, "{attribute} {value}");
+    }
+}
+
+#[test]
+fn controls_do_what_they_are_told_to() {
+    let mut fixture = Fixture::new(json!([
+        { "name": "Control", "attribute": "control", "default": 7, "ranges": [
+            { "range": [100, 109], "value": "reset", "hold": 5 },
+            { "range": [200, 209], "value": "lamp off" },
+        ] },
+    ]));
+    assert_eq!(fixture.slots(), [7]);
+    let mut at = |action| {
+        let value = AttributeValue::Action(action);
+        fixture.set(Attribute::Control, value).slots()
+    };
+    assert_eq!(at(Some(0)), [104]);
+    assert_eq!(at(Some(1)), [204]);
+    assert_eq!(at(Some(2)), [7]);
+    assert_eq!(at(None), [7]);
+    assert_eq!(fixture.mapper.hold("reset"), Some(5.0));
+    assert_eq!(fixture.mapper.hold("lamp off"), None);
+}
