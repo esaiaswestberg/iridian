@@ -23,6 +23,16 @@ export interface MidiValue extends Signal<number> {
    */
   bind(control: Fader | Encoder, options?: { feedback?: boolean }): () => void
   /**
+   * Has an endless knob turn a control, if it sends how far it was turned and not where it is. The
+   * control does not need a range. Returns a function that stops it.
+   *
+   * @param options `relative` is how the knob says that, which its manual should know.
+   */
+  bind(
+    control: Fader | Encoder,
+    options: { relative: RelativeFormat; feedback?: boolean },
+  ): () => void
+  /**
    * Has it press a button. Returns a function that stops it.
    *
    * @param options With `feedback`, the device is told whether the button is on, for its light.
@@ -31,6 +41,12 @@ export interface MidiValue extends Signal<number> {
   /** Has it press a button. Returns a function that stops it. */
   bind(button: TriggerButton): () => void
 }
+
+/**
+ * How a knob says how far it was turned. One step to the right is 1 in `'twos-complement'` and
+ * `'sign-bit'`, and 65 in `'offset-64'`. One step to the left is 127, 65 and 63.
+ */
+export type RelativeFormat = 'twos-complement' | 'sign-bit' | 'offset-64'
 
 /** What is sent to the light of a button: the velocity of a note, or the value of a controller. */
 export interface MidiFeedback {
@@ -296,6 +312,13 @@ class Device implements MidiDevice {
 /** The most bytes that a message can have. */
 const LONGEST = 10_000
 
+/** How many steps a knob was turned to the right. */
+const STEPS: Record<RelativeFormat, (value: number) => number> = {
+  'twos-complement': (value) => (value < 64 ? value : value - 128),
+  'sign-bit': (value) => (value < 64 ? value : 64 - value),
+  'offset-64': (value) => value - 64,
+}
+
 /** Something that a device sends. */
 class Value extends State<number> implements MidiValue {
   readonly device: Device
@@ -304,6 +327,8 @@ class Value extends State<number> implements MidiValue {
   /** Tells the device about it. */
   readonly send: (value: number) => void
   readonly #bindings = new Set<Binding>()
+  /** Those that are turned. */
+  readonly #turned = new Map<Binding, RelativeFormat>()
   /** Whether the device has ever sent it. */
   #received = false
 
@@ -318,7 +343,10 @@ class Value extends State<number> implements MidiValue {
     this.#received = true
     this.put(toLevel(value, this.highest))
     for (const binding of this.#bindings) {
-      if (again) binding.know(this.latest(), this.isPressed())
+      const format = this.#turned.get(binding)
+      if (format) {
+        if (!again) binding.turn(STEPS[format](value))
+      } else if (again) binding.know(this.latest(), this.isPressed())
       else binding.receive(this.latest(), this.isPressed())
     }
   }
@@ -339,8 +367,18 @@ class Value extends State<number> implements MidiValue {
 
   bind(
     control: Fader | Encoder | Button | TriggerButton,
-    { feedback = false }: { feedback?: boolean | MidiFeedback } = {},
+    {
+      feedback = false,
+      relative,
+    }: { feedback?: boolean | MidiFeedback; relative?: RelativeFormat } = {},
   ): () => void {
+    if (relative !== undefined && !Object.hasOwn(STEPS, relative)) {
+      const list = Object.keys(STEPS).map((format) => `'${format}'`)
+      throw new TypeError(`relative must be ${list.join(', ')}, not ${bridge().inspect(relative)}`)
+    }
+    if (relative !== undefined && this.highest !== 127) {
+      throw new TypeError('A pitch wheel is never relative')
+    }
     if (feedback && control instanceof EventButton) {
       throw new TypeError(`'${control.label}' is never on, so there is no feedback for it`)
     }
@@ -356,9 +394,12 @@ class Value extends State<number> implements MidiValue {
       control,
       feedback ? { ready, encode, send: this.send } : undefined,
       this.#received ? { level: this.latest(), pressed: this.isPressed() } : undefined,
+      relative !== undefined,
     )
+    if (relative) this.#turned.set(binding, relative)
     this.#bindings.add(binding)
     return () => {
+      this.#turned.delete(binding)
       if (this.#bindings.delete(binding)) binding.end()
     }
   }
