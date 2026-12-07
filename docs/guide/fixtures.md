@@ -4,14 +4,14 @@
 
 ```ts
 import { fixture } from '@iridian/sdk'
-import { MacAura } from '@iridian/fixtures-martin'
+import { MovingWash } from '@iridian/fixtures-generic'
 
-export const wash1 = fixture(MacAura, {
+export const wash1 = fixture(MovingWash, {
   id: 'wash1',              // unique, stable id (used in state, UI and logs)
   name: 'Wash SR 1',        // optional display name
   universe: 1,
   address: 1,
-  mode: 'Extended',         // typed: only the modes MacAura defines
+  mode: '11ch',             // typed: only the modes MovingWash defines
   position: [-3, 6, 0],     // metres [x, y, z]
   rotation: [0, 0, 180],    // degrees [x, y, z], applied in order Y, X, Z
   tags: ['wash', 'sr'],
@@ -64,12 +64,11 @@ Colours look as they would on a screen. Lights are more linear than screens, so 
 
 ## Setting attributes
 
-There are three ways to set an attribute, all of which write into a **layer** (see [Effects](effects.md#layers)):
+An attribute is set to a value or a function, which goes into a **layer** (see [Effects](effects.md#layers)):
 
 ```ts
 wash1.dimmer.set(0.8)                         // constant
-wash1.dimmer.set(() => master.value)          // function: called in every frame
-wash1.color.set(sine({ bpm: 120, from: 'red', to: 'blue' }))   // generator
+wash1.dimmer.set(({ time }) => time % 1)      // function: called in every frame
 ```
 
 Calls at the top level of your code write to the **base** layer. Effects, cue stacks and the programmer use their own layers.
@@ -102,8 +101,8 @@ A function can never hold up the lights. If it throws an error, the attribute ke
 When no attribute covers what you need:
 
 ```ts
-wash1.raw(14).set(255)           // channel 14 of this fixture's mode (1-based)
-wash1.raw('Macro').set(40)       // by channel name from the definition
+wash1.raw(11).set(255)           // channel 11 of this fixture's mode (1-based)
+wash1.raw('Strobe').set(40)      // by channel name from the definition
 ```
 
 `universe(1).channel(100).set(128)` writes outside any fixture. Values are 0–255. Raw writes also go through the layer system. Within a layer, a raw value wins over an attribute that sets the same channel.

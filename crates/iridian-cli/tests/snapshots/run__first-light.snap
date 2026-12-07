@@ -2,5 +2,5 @@
 source: crates/iridian-cli/tests/run.rs
 expression: text(&output.stdout)
 ---
-441 frames at 44 Hz
+23 frames at 44 Hz
 0.000 s, universe 1: 1=128

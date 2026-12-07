@@ -1,6 +1,6 @@
 # Getting started
 
-> This is what works today. Iridian is pre-alpha: you build it yourself, and it can set dimmers and raw channels. The rest of the guide describes what is planned.
+> This is what works today. Iridian is pre-alpha: you build it yourself, and it has [fixtures](fixtures.md), [groups](groups.md) and [outputs](outputs.md). The rest of the guide describes what is planned.
 
 You need a Mac. Lights are optional.
 
