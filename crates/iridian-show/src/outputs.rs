@@ -190,10 +190,14 @@ impl OutputManager {
                 let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
                 self.outputs.start(&name, c.enabled, driver)
             }
-            OutputConfig::EnttecPro(c) | OutputConfig::Dmxking(c) | OutputConfig::Eurolite(c) => {
+            OutputConfig::EnttecPro(c)
+            | OutputConfig::Dmxking(c)
+            | OutputConfig::Eurolite(c)
+            | OutputConfig::OpenDmx(c) => {
                 let kind = match config {
                     OutputConfig::Dmxking(_) => UsbKind::Dmxking,
                     OutputConfig::Eurolite(_) => UsbKind::Eurolite,
+                    OutputConfig::OpenDmx(_) => UsbKind::OpenDmx,
                     _ => UsbKind::EnttecPro,
                 };
                 let universes = config.universes().into_iter().map(universe);

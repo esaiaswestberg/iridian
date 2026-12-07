@@ -1,6 +1,7 @@
 //! USB-DMX interfaces.
 
 mod devices;
+mod open;
 mod pro;
 
 use std::time::{Duration, Instant};
@@ -105,7 +106,10 @@ fn connect(
             .path
             .clone(),
     };
-    Ok(Box::new(pro::ProLink::open(&path, kind, ports)?))
+    Ok(match kind {
+        UsbKind::OpenDmx => Box::new(open::OpenLink::open(&path)?),
+        _ => Box::new(pro::ProLink::open(&path, kind, ports)?),
+    })
 }
 
 #[cfg(test)]

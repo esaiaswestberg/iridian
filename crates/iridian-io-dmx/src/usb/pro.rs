@@ -25,7 +25,7 @@ impl ProLink {
         let speed = match kind {
             UsbKind::Eurolite => 250_000,
             // Makes no difference.
-            UsbKind::EnttecPro | UsbKind::Dmxking => 57_600,
+            _ => 57_600,
         };
         let port = serialport::new(path, speed).timeout(WRITE_TIMEOUT).open();
         let port = port.map_err(|e| OutputError(format!("{path}: {e}")))?;
@@ -56,7 +56,7 @@ fn labels(kind: UsbKind, ports: usize) -> &'static [u8] {
     match kind {
         // Those with one port may not know the other messages.
         UsbKind::Dmxking if ports > 1 => DMXKING_PORTS,
-        UsbKind::EnttecPro | UsbKind::Dmxking | UsbKind::Eurolite => &[SEND_DMX],
+        _ => &[SEND_DMX],
     }
 }
 
