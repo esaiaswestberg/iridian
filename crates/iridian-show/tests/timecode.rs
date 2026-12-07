@@ -55,7 +55,12 @@ impl Sender {
             if at > until {
                 return;
             }
-            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            // Sleeping can take longer.
+            let early = at - Duration::from_millis(12);
+            std::thread::sleep(early.saturating_duration_since(Instant::now()));
+            while Instant::now() < at {
+                std::thread::yield_now();
+            }
             self.send(frame as u64);
             frame += 1.0;
         }
