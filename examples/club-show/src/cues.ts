@@ -17,7 +17,7 @@ export const song = cueStack('Song', {
       spots.tilt.set(30)
       sway.start()
     }),
-    // The front first, then the bars. The drop comes on the beat after that.
+    // Waits for a second, then fades. The drop comes on the beat after that.
     cue('Build', { fade: 4, delay: 1, follow: 'beat' }, () => {
       pars.dimmer.set(0.6)
       pars.color.set('amber')
