@@ -15,7 +15,7 @@ use std::{
 
 use arc_swap::ArcSwapOption;
 use iridian_core::{
-    ControlKey, Frame, Problem, ShowGraph,
+    ControlKey, Frame, Place, Problem, ShowGraph,
     control::{ControlInput, ControlValue},
     show::Command,
 };
@@ -366,7 +366,7 @@ impl Session {
     }
 
     /// The show that is running, with the values of each part of each fixture as they are now.
-    pub fn values(&self) -> (Arc<ShowGraph>, Vec<AttributeValues>) {
+    pub fn values(&self) -> (Arc<ShowGraph>, Arc<Vec<AttributeValues>>) {
         let show = self.shared.engine.show();
         (show.graph.clone(), show.attributes())
     }
@@ -970,11 +970,22 @@ impl Controller {
         let seen = self.shared.inputs.seen();
         let messages = self.messages.clone();
         let stopped = messages.clone();
-        let mut places = Places::new(show.graph.clone(), &loaded.targets);
+        let places = Places::new(show.graph.clone(), &loaded.targets);
+        // Only ever used by the script's thread.
+        let places = Arc::new(Mutex::new(places));
+        script.set_sent({
+            let (show, places) = (show.clone(), places.clone());
+            move |target| match places.lock().unwrap().get(target)? {
+                Place::Attribute {
+                    part, attribute, ..
+                } => show.attribute(part, attribute),
+                _ => None,
+            }
+        });
         script.run(
             move |update| {
                 let problem = |message| log.write(LogLevel::Error, message);
-                show.set_overlay(places.overlay(&update, problem));
+                show.set_overlay(places.lock().unwrap().overlay(&update, problem));
                 controls.changed_by_code(generation, update.last_input, &update.controls);
                 seen(generation, update.last_message);
                 frames.add_cost(update.duration);

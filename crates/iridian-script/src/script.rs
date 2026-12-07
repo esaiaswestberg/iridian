@@ -20,15 +20,16 @@ use deno_core::{
 };
 use iridian_core::{
     control::ControlValue,
-    show::{Command, Declarations, Target, Value},
+    show::{Command, Declarations, Setting, Target},
 };
+use iridian_fixtures::AttributeValue;
 use tokio::sync::Notify;
 
 use crate::{
     Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
     memory,
-    ops::{self, KeptValues, KnownMidi, KnownOsc},
+    ops::{self, KeptValues, KnownMidi, KnownOsc, SentValues},
     watch::{Cost, Ended, Watch},
 };
 
@@ -101,7 +102,7 @@ pub struct FrameUpdate {
     /// What it has referred to for the first time. These come after those that are known already.
     pub new_targets: Vec<Target>,
     /// All values that have ever changed since, by the target's position.
-    pub values: Vec<(usize, Value)>,
+    pub values: Vec<(usize, Setting)>,
     pub commands: Vec<Command>,
     /// The controls that it has changed, or that were moved, by their position.
     pub controls: Vec<(usize, ControlValue)>,
@@ -132,6 +133,7 @@ struct Shared {
     on_stopped: Mutex<Option<OnStopped>>,
     watch: Arc<Watch>,
     inbox: Inbox,
+    sent: Arc<SentValues>,
 }
 
 /// Makes a script compute its values for a frame.
@@ -205,6 +207,7 @@ impl Script {
             on_stopped: Mutex::default(),
             watch: Arc::new(Watch::new()),
             inbox: Inbox::default(),
+            sent: Arc::default(),
         });
         let script = Self {
             shared: shared.clone(),
@@ -263,6 +266,12 @@ impl Script {
     /// For what happens outside.
     pub fn inbox(&self) -> Inbox {
         self.shared.inbox.clone()
+    }
+
+    /// Lets a script know what is sent. `find` returns what a target was last sent with, by its number.
+    /// It is called from the script's thread.
+    pub fn set_sent(&self, find: impl Fn(usize) -> Option<AttributeValue> + Send + 'static) {
+        *self.shared.sent.lock().unwrap() = Some(Box::new(find));
     }
 
     /// Lets a script that has loaded set values in every frame. `on_frame` is called after each tick
@@ -614,6 +623,7 @@ fn create(
         midi,
         osc,
         shared.inbox.clone(),
+        shared.sent.clone(),
     );
     let isolate = runtime.v8_isolate().thread_safe_handle();
     *shared.isolate.lock().unwrap() = Some(isolate.clone());

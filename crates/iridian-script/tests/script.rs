@@ -405,7 +405,8 @@ universe(9).channel(1)
 output.blackout()
 output.blackout(false)";
     let loaded = Project::new(&[("src/main.ts", code)]).load().unwrap();
-    let channel = |universe, channel, value, line| Write {
+    let channel = |number, universe, channel, value, line| Write {
+        number,
         target: Target::UniverseChannel { universe, channel },
         value: Value::Channel(value),
         written_at: Some(Location {
@@ -417,7 +418,7 @@ output.blackout(false)";
     let declarations = loaded.declarations;
     assert_eq!(
         declarations.values,
-        [channel(1, 2, 128, 3), channel(7, 512, 255, 5)]
+        [channel(0, 1, 2, 128, 3), channel(1, 7, 512, 255, 5)]
     );
     assert_eq!(
         declarations.commands,
@@ -693,7 +694,7 @@ fn attributes_can_be_set_and_read() {
     ticker.tick(Duration::from_secs(1));
     let update = updates.recv_timeout(Duration::from_secs(5)).unwrap();
     let angle = Value::Attribute(AttributeValue::Angle(45.0));
-    assert!(matches!(update.values[..], [(_, value)] if value == angle));
+    assert!(matches!(update.values[..], [(_, setting)] if setting.value == angle));
     let log = project.log.lock().unwrap();
     let logged: Vec<_> = log.iter().map(|entry| &entry.message[..]).collect();
     assert_eq!(

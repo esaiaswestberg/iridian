@@ -5,9 +5,12 @@ import {
   type AttributeSource,
   type FrameContext,
   type GroupPlace,
+  ownerOf,
+  type ReleaseOptions,
+  type SetOptions,
   type SettableAttribute,
 } from './attribute'
-import { bridge } from './bridge'
+import { bridge, type Owner } from './bridge'
 import type { AnyFixture } from './fixture'
 import { onLoaded, Source } from './frame'
 import { onFixtureAdded, rig } from './rig'
@@ -17,7 +20,9 @@ import { distance, vector, type VectorInput } from './vector'
 /** An attribute of several fixtures at once. */
 export interface GroupAttribute<In> {
   /** Sets the attribute of every fixture. A function is called for each of them. */
-  set(value: In | Signal<In> | ((frame: FrameContext) => In)): void
+  set(value: In | Signal<In> | ((frame: FrameContext) => In), options?: SetOptions): void
+  /** Takes back what was set in a layer, so that what is below shows. */
+  release(options?: ReleaseOptions): void
 }
 
 /** Some fixtures, in order. */
@@ -218,7 +223,7 @@ export class Selection {
   }
 
   /** @internal */
-  setAttribute(name: AttributeName, value: unknown): void {
+  setAttribute(name: AttributeName, value: unknown, owner: Owner): void {
     const source: AttributeSource = new Source(value)
     const done = new Set<AnyFixture>()
     const apply = () => {
@@ -229,18 +234,27 @@ export class Selection {
           throw new Error(`${this.#what} has no ${name}, because fixture '${fixture.id}' has none`)
         }
         const place = () => this.#resolve().get(fixture)
-        ;(fixture[name] as SettableAttribute).setAt(source, {
+        const settable = fixture[name] as SettableAttribute
+        const inGroup = {
           get index() {
             return place()?.index ?? 0
           },
           get count() {
             return place()?.count ?? 1
           },
-        })
+        }
+        settable.setAt(source, inGroup, owner)
       }
     }
     apply()
     if (this.live) onFixtureAdded(apply)
+  }
+
+  /** @internal */
+  releaseAttribute(name: AttributeName, options: ReleaseOptions | undefined): void {
+    for (const fixture of this) {
+      if (fixture.has(name)) (fixture[name] as SettableAttribute).release(options)
+    }
   }
 }
 
@@ -250,7 +264,10 @@ const rounded = (metres: number) => Math.round(metres * 1000)
 for (const name of allAttributes) {
   Object.defineProperty(Selection.prototype, name, {
     get(this: Selection): GroupAttribute<unknown> {
-      return { set: (value) => this.setAttribute(name, value) }
+      return {
+        set: (value, options) => this.setAttribute(name, value, ownerOf(options)),
+        release: (options) => this.releaseAttribute(name, options),
+      }
     },
   })
 }

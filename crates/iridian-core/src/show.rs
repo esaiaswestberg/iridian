@@ -5,7 +5,10 @@ use std::{fmt, sync::Arc};
 use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition, MapperOptions};
 use serde::Deserialize;
 
-use crate::{Location, Surfaces};
+use crate::{
+    Location, Surfaces,
+    layer::{BASE, LayerDeclaration},
+};
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,7 +20,8 @@ pub struct Declarations {
     pub midi: Vec<MidiDeclaration>,
     /// Whether OSC messages are to be received.
     pub osc: bool,
-    /// The values written to the base layer, at most one for each target.
+    pub layers: Vec<LayerDeclaration>,
+    /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
     pub commands: Vec<Command>,
@@ -69,6 +73,8 @@ pub struct FixturePatch {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Write {
+    /// The number of the target among all of the script's.
+    pub number: usize,
     pub target: Target,
     pub value: Value,
     /// Where the target was first written to.
@@ -81,6 +87,8 @@ pub struct Write {
 pub enum Target {
     /// An attribute of a fixture or one of its cells, in the attribute's own unit.
     Attribute {
+        #[serde(default)]
+        owner: Owner,
         fixture: String,
         #[serde(default)]
         cell: Option<usize>,
@@ -90,6 +98,30 @@ pub enum Target {
     FixtureChannel { fixture: String, channel: u32 },
     /// A channel of a universe, both counted from 1. Values are 0 to 255.
     UniverseChannel { universe: u32, channel: u32 },
+    /// A number that the engine uses, such as the level of a layer.
+    Parameter {
+        /// Counted from 0 by the SDK.
+        number: usize,
+        /// Describes it, such as "the level of layer 'fx'".
+        what: String,
+    },
+}
+
+/// The number of the parameter for the grand master. The SDK uses it, too.
+pub const GRAND_MASTER: usize = 0;
+
+/// What sets an attribute.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Owner {
+    /// Code that writes to a layer.
+    Layer { name: String },
+}
+
+impl Default for Owner {
+    fn default() -> Self {
+        Self::Layer { name: BASE.into() }
+    }
 }
 
 /// A fixture or one of its cells, for people.
@@ -104,10 +136,18 @@ impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Self::Attribute {
+                owner,
                 fixture,
                 cell,
                 attribute,
-            } => write!(f, "the {attribute} of '{}'", part_name(fixture, *cell)),
+            } => {
+                write!(f, "the {attribute} of '{}'", part_name(fixture, *cell))?;
+                match owner {
+                    Owner::Layer { name } if name == BASE => Ok(()),
+                    Owner::Layer { name } => write!(f, " in layer '{name}'"),
+                }
+            }
+            Self::Parameter { what, .. } => f.write_str(what),
             Self::FixtureChannel { fixture, channel } => {
                 write!(f, "channel {channel} of '{fixture}'")
             }
@@ -123,6 +163,41 @@ impl fmt::Display for Target {
 pub enum Value {
     Attribute(AttributeValue),
     Channel(u8),
+}
+
+/// A value, until it is released.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Setting {
+    pub value: Value,
+    pub released: Option<Release>,
+}
+
+impl From<Value> for Setting {
+    fn from(value: Value) -> Self {
+        Self {
+            value,
+            released: None,
+        }
+    }
+}
+
+/// When something stopped setting a value, and how long it takes to fade out. Both are in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Release {
+    pub at: f64,
+    pub fade: f64,
+}
+
+impl Setting {
+    /// How much of the value there is at a time, from 0 to 1.
+    pub fn weight(&self, time: f64) -> f32 {
+        match self.released {
+            None => 1.0,
+            Some(Release { at, .. }) if time < at => 1.0,
+            Some(Release { at, fade }) if time < at + fade => (1.0 - (time - at) / fade) as f32,
+            Some(_) => 0.0,
+        }
+    }
 }
 
 /// Something a script tells Iridian to do.

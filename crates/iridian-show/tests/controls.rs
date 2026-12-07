@@ -131,7 +131,7 @@ fn a_button_that_stops_the_code_does_not_do_so_again_and_again() {
     let rig = Rig::new(
         "const main = surface('Main')
 const bomb = main.button('Bomb', { at: [0, 0] })
-bomb.onPress(() => { const all: unknown[] = []; for (;;) all.push(new Array(1e6).fill(1)) })
+bomb.onPress(() => void Promise.resolve().then(() => { for (;;); }))
 a.dimmer.set(() => bomb.value ? 0.2 : 1)",
     );
     let session = rig.open_with(SessionOptions {
@@ -148,9 +148,10 @@ a.dimmer.set(() => bomb.value ? 0.2 : 1)",
         assert_eq!(values[0], 255);
     }
     assert_eq!(session.script().state, ScriptState::Running);
-    // On a slow machine, the handler is also stopped for taking too long.
     let errors = rig.errors();
-    let stops = errors.iter().filter(|error| error.contains("memory"));
+    let stops = errors
+        .iter()
+        .filter(|error| error.contains("after a promise"));
     assert_eq!(stops.count(), 1, "{errors:?}");
 }
 

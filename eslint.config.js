@@ -10,6 +10,7 @@ export default defineConfig(
     '**/target/',
     '**/src-tauri/gen/',
     '**/src-tauri/resources/',
+    '**/.iridian/',
     'spikes/',
   ]),
   js.configs.recommended,
