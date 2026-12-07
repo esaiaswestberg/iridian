@@ -20,7 +20,7 @@ Outputs are configured in `iridian.json` (or in the **Outputs & devices** panel,
 | `open-dmx` | Enttec Open DMX and other plain FTDI adapters (timing is best-effort) |
 | `dmxking` | DMXking ultraDMX family, with one or two universes |
 | `udmx` | Anyma uDMX and clones |
-| `eurolite` | Eurolite USB-DMX512 PRO |
+| `eurolite` | Eurolite USB-DMX512 PRO. The MK2 cannot be told from other serial adapters, so it needs a `device` |
 
 All outputs also accept a `name`, and `"enabled": false` to leave one out. Network outputs accept a `port`, if it is not the standard one, and the `interface` to broadcast or multicast on: a name such as `en0`, or its IP address. If left out, macOS chooses.
 
