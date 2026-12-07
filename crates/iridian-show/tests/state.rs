@@ -36,9 +36,6 @@ fn values_outlast_the_app() {
     let rig = Rig::new(CODE);
     let session = rig.open();
     rig.wait("the defaults", |values| values == [0, 0, 51]);
-    // The system may still report that the files were created, and loading them again resets what is
-    // not kept.
-    rig.watch(Duration::from_secs(1));
     rig.set(&session, "Fader", number(0.4));
     rig.set(&session, "Forgetful", number(1.0));
     rig.press(&session, "Toggle", true);
