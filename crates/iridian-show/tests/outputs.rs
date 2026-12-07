@@ -46,6 +46,15 @@ impl Receiver {
         panic!("no such packet")
     }
 
+    /// Waits until no more packets arrive that meet a condition.
+    #[track_caller]
+    fn expect_silence(&self, condition: impl Fn(&[u8]) -> bool) {
+        let start = Instant::now();
+        while self.count(&condition) > 0 {
+            assert!(start.elapsed() < Duration::from_secs(10), "still sending");
+        }
+    }
+
     /// How many packets arrive, and that meet a condition, in a second.
     fn count(&self, condition: impl Fn(&[u8]) -> bool) -> usize {
         let start = Instant::now();
@@ -75,6 +84,12 @@ const front = fixture(Dimmer, { id: 'front', universe: 1, address: 1 })";
     fs::write(project.join("src/main.ts"), code).unwrap();
 }
 
+/// Waits for the system to report what has been written. Otherwise, it does so once the project is
+/// open, which is then loaded again in the middle of a test.
+fn settle() {
+    std::thread::sleep(Duration::from_millis(500));
+}
+
 fn manifest(project: &Path, outputs: &[String]) {
     let outputs = outputs.join(",");
     let manifest = format!(r#"{{ "name": "Test", "outputs": [{outputs}] }}"#);
@@ -96,6 +111,7 @@ fn a_dimmer_goes_out_over_art_net_and_sacn_and_errors_do_not_stop_it() {
         &[output("artnet", a.port(), ""), output("sacn", s.port(), "")],
     );
     save(project, "front.dimmer.set(0.5)");
+    settle();
     let session = Session::open(project, Arc::new(Log::new())).unwrap();
 
     let packet = a.expect(|p| artnet(p).is_some());
@@ -134,6 +150,7 @@ fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
     fs::create_dir(project.join("src")).unwrap();
     manifest(project, &[output("artnet", a.port(), "")]);
     save(project, "front.dimmer.set(0.5)");
+    settle();
     let session = Session::open_with(
         project,
         Arc::new(Log::new()),
@@ -155,7 +172,7 @@ fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
 
     let json = session.outputs()[0].json.clone();
     session.set_output_enabled(0, &json, false);
-    while a.count(|p| artnet(p).is_some()) > 0 {}
+    a.expect_silence(|p| artnet(p).is_some());
     session.set_output_enabled(0, &json, true);
     a.expect(level(128));
 
@@ -182,6 +199,7 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
     let (artnet_on, sacn_on) = (output("artnet", a.port(), ""), output("sacn", s.port(), ""));
     manifest(project, &[artnet_on.clone(), sacn_on]);
     save(project, "front.dimmer.set(0.5)");
+    settle();
     let session = Session::open(project, Arc::new(Log::new())).unwrap();
     s.expect(|p| sacn(p).is_some());
 
@@ -194,7 +212,7 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
         ],
     );
     s.expect(|p| p.len() == 638 && p[112] & 0x40 != 0);
-    while s.packet().is_some() {}
+    s.expect_silence(|p| sacn(p).is_some());
     assert!(a.count(|p| artnet(p).is_some()) >= 30);
 
     // Back on: the same output as before, so the sequence numbers carry on.
@@ -209,7 +227,7 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
             r#"{ "type": "sacn", "universe": 1, "interface": "nope0" }"#.into(),
         ],
     );
-    while a.packet().is_some() {}
+    a.expect_silence(|p| artnet(p).is_some());
     let outputs = session.outputs();
     let errors: Vec<_> = outputs
         .iter()
@@ -217,4 +235,65 @@ fn changing_the_manifest_changes_only_the_outputs_it_is_about() {
         .collect();
     assert!(errors[0].contains("1 universe at most"), "{errors:?}");
     assert!(errors[1].contains("nope0"), "{errors:?}");
+}
+
+#[test]
+fn outputs_disabled_by_hand_stay_so_until_the_manifest_says_otherwise() {
+    let (a, s, b) = (Receiver::new(), Receiver::new(), Receiver::new());
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path();
+    fs::create_dir(project.join("src")).unwrap();
+    let write = |name: &str, outputs: &[String]| {
+        let outputs = outputs.join(",");
+        let manifest = format!(r#"{{ "name": "{name}", "outputs": [{outputs}] }}"#);
+        fs::write(project.join("iridian.json"), manifest).unwrap();
+    };
+    let (first, second) = (output("artnet", a.port(), ""), output("sacn", s.port(), ""));
+    let other = output("artnet", b.port(), "");
+    write("Test", &[first.clone(), second.clone()]);
+    save(project, "front.dimmer.set(0.5)");
+    settle();
+    let session = Session::open(project, Arc::new(Log::new())).unwrap();
+    a.expect(|p| artnet(p).is_some());
+    s.expect(|p| sacn(p).is_some());
+    for (i, output) in session.outputs().iter().enumerate() {
+        session.set_output_enabled(i, &output.json, false);
+    }
+    let silent = || {
+        a.expect_silence(|p| artnet(p).is_some());
+        s.expect_silence(|p| sacn(p).is_some());
+        let outputs = session.outputs();
+        let enabled: Vec<_> = outputs.iter().map(|o| o.enabled).collect();
+        assert!(!enabled[0] && !enabled[1], "{enabled:?}");
+    };
+    silent();
+
+    // Something else changes. sACN starts again, as it sends the name of the show.
+    write("Renamed", &[first.clone(), second.clone(), other.clone()]);
+    b.expect(|p| artnet(p).is_some());
+    silent();
+
+    // They change, but not in that.
+    let port = b.port();
+    let changed = [
+        output("artnet", a.port(), r#", "name": "Front""#),
+        output("sacn", s.port(), r#", "priority": 50"#),
+        output("artnet", port, r#", "enabled": false"#),
+    ];
+    write("Renamed", &changed);
+    b.expect_silence(|p| artnet(p).is_some());
+    silent();
+
+    // The manifest says so.
+    let off = [
+        output("artnet", a.port(), r#", "enabled": false"#),
+        output("sacn", s.port(), r#", "enabled": false"#),
+        other.clone(),
+    ];
+    write("Renamed", &off);
+    b.expect(|p| artnet(p).is_some());
+    silent();
+    write("Renamed", &[first, second, other]);
+    a.expect(|p| artnet(p).is_some());
+    s.expect(|p| sacn(p).is_some());
 }

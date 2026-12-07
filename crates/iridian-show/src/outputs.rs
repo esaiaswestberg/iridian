@@ -1,6 +1,7 @@
 //! The outputs that a manifest asks for.
 
 use std::{
+    mem,
     net::{IpAddr, Ipv4Addr, SocketAddrV4},
     path::Path,
     sync::Arc,
@@ -36,7 +37,10 @@ pub struct OutputInfo {
 }
 
 struct Running {
+    /// Whether it is enabled can differ from the manifest.
     config: OutputConfig,
+    /// Whether the manifest says that it is enabled.
+    enabled_in_manifest: bool,
     source_name: String,
     output: Result<Output, String>,
 }
@@ -44,9 +48,21 @@ struct Running {
 impl Running {
     /// Whether this is what an output with the given configuration would be.
     fn matches(&self, config: &OutputConfig, source_name: &str) -> bool {
-        self.config.clone().with_enabled(true) == config.clone().with_enabled(true)
+        self.has_config(config)
             // Only sACN has a name of its own.
             && (self.source_name == source_name || !matches!(config, OutputConfig::Sacn(_)))
+    }
+
+    fn set_enabled(&mut self, enabled: bool) {
+        self.config = self.config.clone().with_enabled(enabled);
+        if let Ok(output) = &self.output {
+            output.set_enabled(enabled);
+        }
+    }
+
+    /// Whether it has the given configuration, apart from being enabled.
+    fn has_config(&self, config: &OutputConfig) -> bool {
+        self.config.clone().with_enabled(true) == config.clone().with_enabled(true)
     }
 }
 
@@ -79,39 +95,62 @@ impl OutputManager {
     pub fn apply(&mut self, manifest: &Manifest, project: &Path, log: &Log) {
         self.json = manifest.outputs_json.clone();
         self.overridden = manifest.outputs_overridden;
-        let mut old = std::mem::take(&mut self.running);
+        let mut old: Vec<_> = std::mem::take(&mut self.running)
+            .into_iter()
+            .enumerate()
+            .collect();
         let mut keep: Vec<Option<Running>> = manifest
             .outputs
             .iter()
             .map(|config| {
                 let i = old
                     .iter()
-                    .position(|o| o.output.is_ok() && o.matches(config, &manifest.name))?;
-                Some(old.remove(i))
+                    .position(|(_, o)| o.output.is_ok() && o.matches(config, &manifest.name))?;
+                Some(old.remove(i).1)
+            })
+            .collect();
+        // What has changed stays disabled. If in doubt, it is safer not to send.
+        let disabled: Vec<bool> = manifest
+            .outputs
+            .iter()
+            .enumerate()
+            .map(|(i, config)| {
+                let same_place = |(place, o): &&(usize, Running)| {
+                    *place == i && mem::discriminant(&o.config) == mem::discriminant(config)
+                };
+                old.iter()
+                    .find(|(_, o)| o.has_config(config))
+                    .or_else(|| old.iter().find(same_place))
+                    .is_some_and(|(_, o)| {
+                        !o.config.enabled() && o.enabled_in_manifest == config.enabled()
+                    })
             })
             .collect();
         // The rest stop before any new ones start, so that two never send the same thing.
         drop(old);
 
-        for (config, kept) in manifest.outputs.iter().zip(&mut keep) {
+        for ((config, kept), disabled) in manifest.outputs.iter().zip(&mut keep).zip(disabled) {
+            let enabled_in_manifest = config.enabled();
             let running = match kept.take() {
                 Some(mut kept) => {
-                    if let Ok(output) = &kept.output
-                        && kept.config.enabled() != config.enabled()
-                    {
-                        output.set_enabled(config.enabled());
+                    if kept.enabled_in_manifest != enabled_in_manifest {
+                        kept.set_enabled(enabled_in_manifest);
+                        kept.enabled_in_manifest = enabled_in_manifest;
                     }
-                    kept.config = config.clone();
                     kept
                 }
                 None => {
-                    let output = self.start(config, manifest, project, log);
+                    let config = config
+                        .clone()
+                        .with_enabled(enabled_in_manifest && !disabled);
+                    let output = self.start(&config, manifest, project, log);
                     if let Err(error) = &output {
-                        let name = display_name(config);
+                        let name = display_name(&config);
                         log.write(LogLevel::Error, format!("Output {name}: {error}"));
                     }
                     Running {
-                        config: config.clone(),
+                        config,
+                        enabled_in_manifest,
                         source_name: manifest.name.clone(),
                         output,
                     }
@@ -219,16 +258,13 @@ impl OutputManager {
         output.map_err(|e| e.to_string())
     }
 
-    /// Enables or disables an output until the manifest says otherwise. Nothing happens if it is not
+    /// Enables or disables an output, until what the manifest says about that changes. Nothing happens if it is not
     /// the one that the caller thinks, according to how it is written in the manifest.
     pub fn set_enabled(&mut self, index: usize, json: &Value, enabled: bool) {
         if self.json.get(index) == Some(json)
             && let Some(running) = self.running.get_mut(index)
         {
-            running.config = running.config.clone().with_enabled(enabled);
-            if let Ok(output) = &running.output {
-                output.set_enabled(enabled);
-            }
+            running.set_enabled(enabled);
         }
     }
 

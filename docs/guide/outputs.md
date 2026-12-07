@@ -71,7 +71,7 @@ Universes are only sent if the show uses them, by patching a fixture or writing 
 
 ## Output control
 
-- **Output enable:** a global toggle (⇧⌘E), plus one per output in the **Outputs & devices** panel. When an output is disabled it stops sending, which is not the same as sending zeros. The global toggle stays off if you open another project.
+- **Output enable:** a global toggle (⇧⌘E), plus one per output in the **Outputs & devices** panel. When an output is disabled it stops sending, which is not the same as sending zeros. It stays disabled, whatever else changes in `iridian.json`, until its own `enabled` does. The global toggle stays off if you open another project.
 - **Release all:** stops all effects, releases all cue stacks and clears the programmer, at once (⇧⌘R). What your code sets otherwise stays. From code, use `releaseAll()`, or `releaseAll(2)` to fade over two seconds.
 - **Blackout:** sends zeros on all channels (⌘B). From code, use `output.blackout()` and `output.blackout(false)`.
 - **DMX monitor:** a live grid of channel values per universe, showing which fixture owns each channel.
