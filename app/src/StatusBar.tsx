@@ -1,5 +1,5 @@
 import type { DockviewApi } from 'dockview-react'
-import { type CoreState, useCore } from './core'
+import { type CoreState, useCore, usePlayback } from './core'
 import { showPanel } from './panels'
 
 /** See docs/architecture/app.md for what else it will show. */
@@ -7,6 +7,7 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   const engine = useCore((core) => core.engine)
   const script = useCore((core) => core.script)
   const locked = useCore((core) => core.lock.locked)
+  const bpm = usePlayback((playback) => playback.bpm)
   const outputs = useCore((core) => core.outputs.list)
   if (!api || !engine || !script) return <footer className="status-bar" />
 
@@ -18,6 +19,9 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
         <span className="status-value">
           {engine.fps ?? '–'} fps, {engine.late} late
         </span>
+      </span>
+      <span>
+        Tempo <span className="status-value">{bpm.toFixed(1)} BPM</span>
       </span>
       <button type="button" onClick={() => showPanel(api, 'log')}>
         Script <ScriptStatus script={script} />

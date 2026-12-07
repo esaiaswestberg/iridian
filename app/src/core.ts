@@ -122,13 +122,47 @@ export interface FixtureValues {
   others: [attribute: string, text: string][]
 }
 
+/** What is being played. Matches `PlaybackView` in src-tauri/src/playback.rs. */
+export interface Playback {
+  /** The tempo, in beats per minute. */
+  bpm: number
+  effects: Effect[]
+  stacks: CueStack[]
+}
+
+export interface Effect {
+  name: string
+  running: boolean
+  /** How far it has faded in, from 0 to 1. */
+  level: number
+}
+
+export interface CueStack {
+  name: string
+  cues: string[]
+  current: string | null
+  /** The cue that GO goes to, if any. */
+  next: string | null
+  /** How much of the last fade is over, from 0 to 1. */
+  progress: number
+}
+
+/** Matches `PlaybackCommand` in crates/iridian-core/src/playback.rs. */
+export type PlaybackCommand =
+  | { type: 'startEffect' | 'stopEffect'; name: string }
+  | { type: 'go' | 'back'; stack: string }
+  | { type: 'goTo'; stack: string; cue: string }
+  | { type: 'releaseStack'; stack: string; fade: number }
+
 type CoreEvent =
   | { type: 'state'; data: CoreState }
   | { type: 'rig'; data: Rig }
+  | { type: 'playback'; data: Playback }
   | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
+let playback: Playback = { bpm: 120, effects: [], stacks: [] }
 let log: LogRecord[] = []
 const listeners = new Set<() => void>()
 
@@ -147,6 +181,7 @@ export async function connect() {
     const channel = new Channel<CoreEvent>((event) => {
       if (event.type === 'state') state = event.data
       else if (event.type === 'rig') rig = event.data
+      else if (event.type === 'playback') playback = event.data
       else log = [...log, ...event.data].slice(-LOG_CAPACITY)
       notify()
       resolve()
@@ -166,6 +201,15 @@ export function useCore<T>(select: (state: CoreState) => T): T {
 /** The fixtures and groups of the show. */
 export function useRig() {
   return useSyncExternalStore(subscribe, () => rig)
+}
+
+/** Part of what is being played. Parts stay the same object only until the next change of any part. */
+export function usePlayback<T>(select: (playback: Playback) => T): T {
+  return useSyncExternalStore(subscribe, () => select(playback))
+}
+
+export function play(command: PlaybackCommand) {
+  void invoke('play', { command })
 }
 
 /** The values of all fixtures, in the order of the code. */

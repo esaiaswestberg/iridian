@@ -17,7 +17,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     ControlKey, Frame, Place, Problem, ShowGraph,
     control::{ControlInput, ControlValue},
-    playback::{Applied, Moment},
+    playback::{Applied, Moment, PlaybackCommand},
     show::Command,
 };
 use iridian_engine::{Engine, FrameRate, LoopStats};
@@ -378,6 +378,16 @@ impl Session {
     pub fn values(&self) -> (Arc<ShowGraph>, Arc<Vec<AttributeValues>>) {
         let show = self.shared.engine.show();
         (show.graph.clone(), show.attributes())
+    }
+
+    /// How what is being played is doing, as of the next frame.
+    pub fn playback(&self) -> Arc<Moment> {
+        self.shared.frames.next.load_full()
+    }
+
+    /// Starts or stops an effect, has a cue stack go, and so on. Works even if the code does not.
+    pub fn play(&self, command: PlaybackCommand) {
+        self.shared.engine.commands().send(command, None);
     }
 
     /// Moves a control, or presses a button.

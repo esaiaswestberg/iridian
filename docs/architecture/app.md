@@ -31,6 +31,10 @@ While a project is open, macOS is told not to slow the app down (App Nap) or go 
 
 Lists the fixtures with their patch, mode, position, tags and the values they have right now, next to the groups. It can be sorted, filtered by text, and limited to a group. Clicking a fixture opens its code, and so does `</>` next to a group.
 
+## Playback
+
+Lists the cue stacks, with the current cue, the next one, how far the fade is, GO and BACK. Clicking a cue goes to it. Below are the effects, which can be started and stopped. All of it goes straight to the engine, so it works even if the code hangs.
+
 ## Editor
 
 Edits the project's files. Folders and files that start with a dot are left out, and so is `node_modules`, but following a definition into them works, to read. Files are saved with ⌘S, and then reload like those saved elsewhere.
@@ -56,7 +60,7 @@ A banner with what [Show Lock](../guide/show-lock.md) keeps from being applied, 
 
 ## Status bar
 
-Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate and late frames, how long the script took to load or whether that failed, and an LED per output.
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate and late frames, how long the script took to load or whether that failed, and the tempo, and an LED per output.
 
 ## Panic controls
 

@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Button, ColorPicker, Encoder, Fader, Select, XY } from './controls'
+import { CueStackControl } from './PlaybackPanel'
 import { onFocusControl } from './shortcuts'
 import { type ControlInfo, type Surface, useSurfaces } from './surfaces'
 
@@ -100,5 +101,7 @@ function ControlContent({ surface, control }: { surface: string; control: Contro
       return <ColorPicker surface={surface} control={control} kind={control.kind} />
     case 'select':
       return <Select surface={surface} control={control} kind={control.kind} />
+    case 'cueStack':
+      return <CueStackControl stack={control.kind.stack} />
   }
 }

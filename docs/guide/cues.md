@@ -56,5 +56,7 @@ onChange(() => song1.current, (name) => console.log(name))
 Each cue stack shows in the Playback panel with its current and next cue, fade progress, and GO/BACK. Cue stacks can also be placed on a surface:
 
 ```ts
-main.cueStack(song1, { at: [0, 6], size: [4, 2] })
+main.cueStack(song1, { at: [0, 6], size: [4, 2], key: 'Space' })   // the key is for GO
 ```
+
+Click a cue to go to it.

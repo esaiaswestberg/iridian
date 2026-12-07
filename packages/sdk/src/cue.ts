@@ -161,7 +161,7 @@ export function cueStack<Name extends string>(
 
 const stacks: OwnCueStack<string>[] = []
 
-class OwnCueStack<Name extends string> implements CueStack<Name> {
+export class OwnCueStack<Name extends string> implements CueStack<Name> {
   readonly name: string
   readonly #number: number
   readonly #cues: readonly OwnCue<Name>[]
