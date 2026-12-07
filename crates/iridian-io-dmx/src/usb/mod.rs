@@ -3,12 +3,13 @@
 mod devices;
 mod open;
 mod pro;
+mod udmx;
 
 use std::time::{Duration, Instant};
 
 use iridian_core::{Frame, Slots, UniverseId};
 
-use devices::SerialDevice;
+use devices::Device;
 pub use devices::UsbKind;
 
 use crate::{OutputDriver, OutputError};
@@ -99,9 +100,12 @@ fn connect(
     device: Option<&str>,
     ports: usize,
 ) -> Result<Box<dyn Link>, OutputError> {
+    if kind == UsbKind::Udmx {
+        return Ok(Box::new(udmx::UdmxLink::open(device)?));
+    }
     let path = match device {
         Some(path) if path.starts_with('/') => path.to_owned(),
-        _ => devices::choose(kind, device, &SerialDevice::all()?)
+        _ => devices::choose(kind, device, &Device::serial()?)
             .map_err(OutputError)?
             .path
             .clone(),

@@ -1,4 +1,4 @@
-//! Finds interfaces among the serial ports.
+//! Finds interfaces among the USB devices.
 
 use serialport::SerialPortType;
 
@@ -10,13 +10,14 @@ pub enum UsbKind {
     Dmxking,
     Eurolite,
     OpenDmx,
+    Udmx,
 }
 
 impl UsbKind {
     /// How many universes an interface can have.
     pub fn max_universes(self) -> usize {
         match self {
-            Self::EnttecPro | Self::Eurolite | Self::OpenDmx => 1,
+            Self::EnttecPro | Self::Eurolite | Self::OpenDmx | Self::Udmx => 1,
             Self::Dmxking => 2,
         }
     }
@@ -27,12 +28,13 @@ impl UsbKind {
             Self::Dmxking => "DMXking interface",
             Self::Eurolite => "Eurolite USB-DMX512 PRO",
             Self::OpenDmx => "Open DMX interface",
+            Self::Udmx => "uDMX",
         }
     }
 
     /// Whether a device is surely of this kind. Most use the same USB ids as any other serial
     /// adapter, so it takes more than those.
-    fn recognises(self, device: &SerialDevice) -> bool {
+    pub(super) fn recognises(self, device: &Device) -> bool {
         match self {
             // "DMX USB PRO" or "DMX USB PRO Mk2". Also the product name of some DMXking interfaces.
             Self::EnttecPro => device.product.contains("dmx usb pro") && !device.is_dmxking(),
@@ -41,6 +43,8 @@ impl UsbKind {
             Self::Eurolite => device.id == EUROLITE,
             // Most also look like any other serial adapter.
             Self::OpenDmx => device.product.contains("open dmx"),
+            // Many hobby devices have this id.
+            Self::Udmx => device.id == UDMX && device.product.contains("udmx"),
         }
     }
 }
@@ -49,11 +53,13 @@ impl UsbKind {
 const DMXKING_MAX: (u16, u16) = (0x1fc9, 0x0094);
 
 const SERIAL_ADAPTER: (u16, u16) = (0x0403, 0x6001);
+const UDMX: (u16, u16) = (0x16c0, 0x05dc);
 const EUROLITE: (u16, u16) = (0x04d8, 0xfa63);
 
-/// A USB device with a serial port. The texts are in lower case.
+/// A USB device. The texts are in lower case.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct SerialDevice {
+pub(super) struct Device {
+    /// Of the serial port.
     pub path: String,
     /// Vendor and product.
     pub id: (u16, u16),
@@ -62,8 +68,9 @@ pub(super) struct SerialDevice {
     pub product: String,
 }
 
-impl SerialDevice {
-    pub fn all() -> Result<Vec<Self>, OutputError> {
+impl Device {
+    /// Those with a serial port.
+    pub fn serial() -> Result<Vec<Self>, OutputError> {
         let ports = serialport::available_ports().map_err(|e| OutputError(e.to_string()))?;
         let devices = ports.into_iter().filter_map(|port| match port.port_type {
             // On macOS each port is listed twice. Opening `tty` would wait for a modem to answer.
@@ -93,8 +100,8 @@ impl SerialDevice {
 pub(super) fn choose<'a>(
     kind: UsbKind,
     wanted: Option<&str>,
-    devices: &'a [SerialDevice],
-) -> Result<&'a SerialDevice, String> {
+    devices: &'a [Device],
+) -> Result<&'a Device, String> {
     if let Some(serial) = wanted {
         let found = devices.iter().find(|d| d.serial == serial.to_lowercase());
         return found
@@ -133,8 +140,8 @@ pub(super) fn choose<'a>(
 mod tests {
     use super::*;
 
-    fn device(manufacturer: &str, product: &str, serial: &str) -> SerialDevice {
-        SerialDevice {
+    fn device(manufacturer: &str, product: &str, serial: &str) -> Device {
+        Device {
             id: SERIAL_ADAPTER,
             path: format!("/dev/cu.usbserial-{serial}"),
             serial: serial.into(),
@@ -193,6 +200,15 @@ mod tests {
         assert!(error.ends_with("serial number: A1"), "{error}");
         let found = choose(UsbKind::OpenDmx, Some("A1"), &devices);
         assert_eq!(found, Ok(&devices[0]));
+    }
+
+    #[test]
+    fn a_udmx_is_not_mistaken_for_another_device_with_its_id() {
+        let mut other = device("someone", "usbasp", "a1");
+        let mut udmx = device("www.anyma.ch", "udmx", "");
+        (other.id, udmx.id) = (UDMX, UDMX);
+        let devices = [other, udmx.clone()];
+        assert_eq!(choose(UsbKind::Udmx, None, &devices), Ok(&udmx));
     }
 
     #[test]
