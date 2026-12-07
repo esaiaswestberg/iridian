@@ -346,6 +346,11 @@ export function pendingChanges() {
   return invoke<FileChange[]>('pending_changes')
 }
 
+/** Stops all effects, releases all cue stacks, and clears the programmer. */
+export function releaseAll() {
+  void invoke('release_all')
+}
+
 export function setBlackout(on: boolean) {
   void invoke('set_blackout', { on })
 }

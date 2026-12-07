@@ -189,6 +189,12 @@ export class OwnEffect implements Effect {
     this.state.value = false
   }
 
+  /** A command has stopped it, with others. */
+  stopped(told: number): void {
+    this.#told = told
+    this.state.value = false
+  }
+
   toggle(): void {
     if (recording()) play({ type: 'toggleEffect', name: this.name })
     else if (this.state.latest()) this.stop()
@@ -224,6 +230,19 @@ export class OwnEffect implements Effect {
     // Until then, what the code has said is not in there.
     if (status && now().applied >= this.#told) this.state.put(status.running)
   }
+}
+
+/**
+ * Stops all effects, releases all cue stacks, and clears the programmer, as with the button in the toolbar.
+ * What code has set otherwise stays.
+ *
+ * @param fade How long it takes, in seconds. Defaults to 0.
+ */
+export function releaseAll(fade = 0): void {
+  checkNumber(fade, 'The fade time')
+  const told = play({ type: 'releaseAll', fade: seconds(fade, 'The fade time') })
+  if (recording()) return
+  for (const effect of effects) effect.stopped(told)
 }
 
 if (insideIridian) {

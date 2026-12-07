@@ -22,8 +22,6 @@ Turn it on with **Show Lock** in the toolbar, or ⌘L. An orange banner indicate
 
 Turning Show Lock off loads all changes at once, as in Programming mode, so Iridian asks first if there are any. It is off whenever a project is opened.
 
-"Release all" does not exist yet.
-
 ## Choosing what persists through a reload
 
 <!--

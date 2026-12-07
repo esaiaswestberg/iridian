@@ -73,5 +73,5 @@ Shows mode (Programming or Show Lock), engine fps and late frames, script load (
 These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck:
 
 - **Blackout** (toggle, ⌘B)
-- **Release all** (stops effects, releases cue stacks, clears the programmer)
+- **Release all** (stops effects, releases cue stacks, clears the programmer, ⇧⌘R). It is done at once, by the engine, so it also works if the code hangs. What code sets in layers stays.
 - **Output enable** (stop sending, ⇧⌘E)

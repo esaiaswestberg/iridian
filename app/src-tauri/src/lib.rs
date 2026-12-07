@@ -50,6 +50,7 @@ pub fn run() {
             lock::set_locked,
             outputs::edit_output,
             outputs::set_output_enabled,
+            panic::release_all,
             panic::set_blackout,
             panic::set_outputs_enabled,
             playback::play,

@@ -265,6 +265,16 @@ impl Playback {
                 self.programmer = Arc::default();
                 self.programmed.clear();
             }
+            PlaybackCommand::ReleaseAll { fade } => {
+                for effect in &mut self.effects {
+                    effect.stop(Some(*fade));
+                }
+                for stack in &mut self.stacks {
+                    stack.release(time, *fade);
+                }
+                self.programmer = Arc::default();
+                self.programmed.clear();
+            }
             PlaybackCommand::Go { stack, initial } => {
                 if let Some((state, stack)) = self.stack(show, stack)
                     && (state.fresh || !initial)

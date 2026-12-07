@@ -88,3 +88,68 @@ fn code_cannot_set_anything_by_hand() {
         );
     }
 }
+
+const PLAYING: &str = "const main = surface('Main')
+a.dimmer.set(0.2)
+const wave = sdk.effect('Wave', { target: a, attributes: { dimmer: 1 }, fadeOut: 5 })
+const song = sdk.cueStack('Song', { cues: [sdk.cue('A', { follow: 0.1 }, () => b.dimmer.set(1)), sdk.cue('B', () => b.dimmer.set(0.8))] })
+const start = main.button('Start', { at: [0, 0] })
+start.onPress(() => { wave.start(); song.go() })
+main.button('Release', { at: [1, 0] }).onPress(() => sdk.releaseAll(1))
+main.button('Wave', { at: [2, 0], mode: 'toggle' }).bind(wave)
+main.button('Hang', { at: [3, 0] }).onPress(() => Promise.resolve().then(() => { while (true); }))";
+
+fn start(rig: &Rig, session: &Session) {
+    rig.press(session, "Start", true);
+    rig.press(session, "Start", false);
+    set(session, "f3", Some(1.0));
+    rig.wait("everything", |values| values == [255, 204, 255]);
+}
+
+#[test]
+fn everything_can_be_released_at_once() {
+    let rig = Rig::new(PLAYING);
+    let session = rig.open();
+    rig.wait("the code", |values| values == [51, 0, 0]);
+    start(&rig, &session);
+    session.set_locked(true);
+    session.release_all();
+    // All of it in the same frame, however long effects usually take to fade out.
+    rig.wait("the release", |values| {
+        assert!(
+            [[255, 204, 255], [51, 0, 0]].contains(&values),
+            "{values:?}"
+        );
+        values == [51, 0, 0]
+    });
+    let packets = rig.watch(Duration::from_millis(300));
+    assert!(packets.iter().all(|values| *values == [51, 0, 0]));
+    rig.wait_for(
+        &session,
+        "Wave",
+        iridian_core::control::ControlValue::Bool(false),
+    );
+
+    // Also if the code hangs.
+    start(&rig, &session);
+    rig.press(&session, "Hang", true);
+    std::thread::sleep(Duration::from_millis(50));
+    session.release_all();
+    rig.wait("the release", |values| values == [51, 0, 0]);
+}
+
+#[test]
+fn code_can_release_everything() {
+    let rig = Rig::new(PLAYING);
+    let session = rig.open();
+    rig.wait("the code", |values| values == [51, 0, 0]);
+    start(&rig, &session);
+    rig.press(&session, "Release", true);
+    rig.wait("the programmer being cleared", |values| values[2] == 0);
+    let packets = rig.watch(Duration::from_millis(1500));
+    let halfway = packets
+        .iter()
+        .filter(|values| (50..150).contains(&values[1]));
+    assert!(halfway.count() > 5, "{packets:?}");
+    assert_eq!(packets.last(), Some(&[51, 0, 0]));
+}
