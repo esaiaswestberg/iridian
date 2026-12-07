@@ -151,6 +151,7 @@
       }
       ops.op_function_failed(target, cut(message), ...locate(stack))
     },
+    now: () => ops.op_now(),
     command: (command) => ops.op_command(command),
     inspect: (value) => inspect(value, 1, []),
   }

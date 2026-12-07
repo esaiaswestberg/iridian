@@ -75,16 +75,26 @@ fxButton.bind(wave)    // flash/toggle buttons can drive effects directly
 
 ## Tempo
 
-There is one global tempo, `tempo`, which is a signal. Generators use it unless they are given their own `bpm`.
+There is one global tempo, `tempo`, which is a signal: its value is in beats per minute. It starts at 120. Generators use it unless they are given their own `bpm`.
 
 ```ts
 import { tempo } from '@iridian/sdk'
 
-tempo.source = 'link'          // 'manual' | 'tap' | 'midi-clock' | 'link' | 'audio'
-tempo.bpm = 128                // when manual
+tempo.bpm = 128                    // or a signal, such as a fader
 tapButton.onPress(() => tempo.tap())
-tempo.onBeat(b => ...)         // b.beat, b.bar, b.phase
-tempo.onBar(...)
+tempo.onBeat((b) => console.log(b.beat, b.bar, b.phase))   // b.beat is 1 to 4, b.bar counts from 1
+tempo.onBar(() => console.log('one'))
+tempo.beat                         // how many beats there have been, also in functions: ({ beat }) => ...
+```
+
+Iridian keeps the beat, not your code, so it carries on across reloads and does not jump when the tempo changes. A single tap moves the beat to where you tapped. From the second tap, the tempo follows them as well. A tempo that you tap stays until the code sets a different one: saving a file that says `tempo.bpm = 128`, as it did before, does not undo it.
+
+`b.phase` is how much of the beat is over by the time of the frame that the handler runs for. `tempo.beatsPerBar` is 4 unless you set it.
+
+Ableton Link, MIDI clock and audio as sources of the tempo are planned:
+
+```ts not-yet
+tempo.source = 'link'              // 'manual' | 'midi-clock' | 'link' | 'audio'
 ```
 
 Effects can also use a private tempo signal, e.g. `bpm: speedFader`.

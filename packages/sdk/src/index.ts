@@ -94,6 +94,7 @@ export {
   type TriggerButtonOptions,
   type XYOptions,
 } from './surface'
+export { tempo, type Beat, type Tempo } from './tempo'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'
 

@@ -1,4 +1,5 @@
 import { bridge, checkNumber, clamp, type Owner } from './bridge'
+import { now } from './callback'
 import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
@@ -10,6 +11,8 @@ import type { Signal } from './signal'
 export interface FrameContext {
   /** In seconds, since the project was opened. Saving does not reset it. */
   readonly time: number
+  /** How many beats there have been, at the tempo. */
+  readonly beat: number
   /** The fixture's place in the group that is being set, from 0. */
   readonly index: number
   /** How many places there are in the group. */
@@ -407,7 +410,7 @@ export class OwnAttribute implements SettableAttribute {
       source,
       (value) => this.#codec.write(target, value as never, what),
       // The place may change, if fixtures are added to the group later.
-      (time) => ({ time, index: place.index, count: place.count, fixture }),
+      (time) => ({ time, beat: now().beat, index: place.index, count: place.count, fixture }),
     )
   }
 

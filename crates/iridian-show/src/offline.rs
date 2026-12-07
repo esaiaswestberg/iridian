@@ -9,7 +9,9 @@ use std::{
 };
 
 use iridian_core::{
-    Frame, Problem, ShowGraph, UNIVERSE_SIZE, UniverseFrame, UniverseId, show::Command,
+    Frame, Problem, ShowGraph, UNIVERSE_SIZE, UniverseFrame, UniverseId,
+    playback::{Applied, Moment},
+    show::Command,
 };
 use iridian_engine::{Clock, FakeClock, FrameRate, Pacer, Renderer, Tick};
 use iridian_project::Manifest;
@@ -55,7 +57,7 @@ pub fn record(
         load_limit: LOAD_LIMIT,
         frame_limit: FRAME_LIMIT,
         frame_budget: FRAME_BUDGET,
-        time: Arc::new(|| Duration::ZERO),
+        now: Arc::new(Moment::default),
         kept: Arc::new(|_, _| None),
         midi: Arc::new(|_| Default::default()),
         osc: Arc::new(|_| None),
@@ -84,7 +86,7 @@ pub fn record(
     let clock = FakeClock::new();
     let mut pacer = Pacer::new(rate, clock.now());
     let mut renderer = Renderer::new();
-    execute(&mut renderer, &loaded.declarations.commands);
+    execute(&mut renderer, &loaded.declarations.commands, Duration::ZERO);
     let mut overlay = Vec::new();
     let mut frames = Vec::new();
     for number in 0.. {
@@ -94,7 +96,7 @@ pub fn record(
         }
         // The values for the first frame are from when it was loaded.
         if number > 0 {
-            ticker.tick(time);
+            ticker.tick(renderer.moment(time));
             let update = updates
                 .recv()
                 .map_err(|_| problem("The script ended unexpectedly".into()))?
@@ -111,7 +113,7 @@ pub fn record(
                     location: None,
                 });
             });
-            execute(&mut renderer, &update.commands);
+            execute(&mut renderer, &update.commands, time);
         }
         let tick = Tick {
             number,
@@ -126,10 +128,17 @@ pub fn record(
     })
 }
 
-fn execute(renderer: &mut Renderer, commands: &[Command]) {
+fn execute(renderer: &mut Renderer, commands: &[Command], time: Duration) {
     for command in commands {
         match command {
             Command::Blackout { on } => renderer.set_blackout(*on),
+            Command::Playback { seq, command } => {
+                let from = Applied {
+                    generation: 0,
+                    seq: *seq,
+                };
+                renderer.execute(command, from, time);
+            }
             // There is nobody to receive it.
             Command::Midi { .. } | Command::Osc { .. } => {}
         }

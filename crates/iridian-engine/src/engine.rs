@@ -5,11 +5,15 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::{self, Sender},
     },
 };
 
 use arc_swap::{ArcSwap, ArcSwapOption};
-use iridian_core::{Frame, ShowGraph};
+use iridian_core::{
+    Frame, ShowGraph,
+    playback::{Applied, Moment, PlaybackCommand},
+};
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
 use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick};
@@ -44,6 +48,18 @@ impl RunningShow {
     }
 }
 
+/// Tells the engine what to do. Never waits for it.
+#[derive(Clone)]
+pub struct EngineCommands(Sender<(PlaybackCommand, Applied)>);
+
+impl EngineCommands {
+    /// The engine follows it before its next frame.
+    pub fn send(&self, command: PlaybackCommand, from: Applied) {
+        // It only fails if the engine has ended.
+        let _ = self.0.send((command, from));
+    }
+}
+
 struct Shared {
     show: ArcSwap<RunningShow>,
     frame: ArcSwap<Frame>,
@@ -54,26 +70,32 @@ struct Shared {
 pub struct Engine {
     shared: Arc<Shared>,
     frames: FrameLoop,
+    commands: EngineCommands,
     /// Kept so that the engine thread is not the one to free it.
     previous: Mutex<Option<Arc<RunningShow>>>,
 }
 
 impl Engine {
-    /// Calls `publish` with every frame, on the engine's thread, and with its tick. It must not block.
+    /// Calls `publish` with every frame, on the engine's thread, with its tick, and with what is known of
+    /// the next one. It must not block.
     pub fn start(
         rate: FrameRate,
-        publish: impl Fn(Arc<Frame>, Tick) + Send + 'static,
+        publish: impl Fn(Arc<Frame>, Tick, Moment) + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             show: ArcSwap::default(),
             frame: ArcSwap::default(),
             blackout: AtomicBool::new(false),
         });
+        let (commands, queue) = mpsc::channel();
         let mut renderer = Renderer::new();
         let mut spare = Vec::new();
         let frames = FrameLoop::start(rate, {
             let shared = shared.clone();
             move |tick| {
+                for (command, from) in queue.try_iter() {
+                    renderer.execute(&command, from, tick.time);
+                }
                 // Read once, so that a frame never mixes two versions of the show.
                 let show = shared.show.load();
                 renderer.set_blackout(shared.blackout.load(Relaxed));
@@ -87,12 +109,13 @@ impl Engine {
                 let before = show.attributes.swap(Some(Arc::new(attributes)));
                 spare = before.and_then(Arc::into_inner).unwrap_or_default();
                 shared.frame.store(frame.clone());
-                publish(frame, tick);
+                publish(frame, tick, renderer.moment(tick.next));
             }
         })?;
         Ok(Self {
             shared,
             frames,
+            commands: EngineCommands(commands),
             previous: Mutex::default(),
         })
     }
@@ -112,6 +135,11 @@ impl Engine {
     /// The show that is running.
     pub fn show(&self) -> Arc<RunningShow> {
         self.shared.show.load_full()
+    }
+
+    /// What to tell it what to do with.
+    pub fn commands(&self) -> EngineCommands {
+        self.commands.clone()
     }
 
     /// The latest frame.
@@ -168,7 +196,7 @@ mod tests {
     fn a_commit_takes_effect_all_at_once() {
         let (tx, rx) = mpsc::channel();
         let rate = FrameRate::new(200.0).unwrap();
-        let engine = Engine::start(rate, move |frame, _| drop(tx.send(frame))).unwrap();
+        let engine = Engine::start(rate, move |frame, _, _| drop(tx.send(frame))).unwrap();
         for value in 1..=100 {
             engine.commit(show(value));
             std::thread::sleep(Duration::from_millis(3));

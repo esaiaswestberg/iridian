@@ -8,6 +8,7 @@ use std::{
 
 use iridian_core::{
     control::{ControlInput, ControlValue, LightColor, Point},
+    playback::Moment,
     show::Value,
 };
 use iridian_fixtures::AttributeValue;
@@ -48,7 +49,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             load_limit: LOAD_LIMIT,
             frame_limit: FRAME_LIMIT,
             frame_budget: FRAME_BUDGET,
-            time: Arc::new(|| Duration::ZERO),
+            now: Arc::new(Default::default),
             kept: Arc::new(|_, _| None),
             midi: Arc::new(|_| MidiState::default()),
             osc: Arc::new(|_| None),
@@ -76,7 +77,10 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
     /// Computes the next frame. There are ten per second.
     fn next(&mut self) -> FrameUpdate {
         self.frame += 1;
-        self.ticker.tick(Duration::from_millis(self.frame * 100));
+        self.ticker.tick(Moment {
+            time: Duration::from_millis(self.frame * 100),
+            ..Moment::default()
+        });
         self.updates.recv_timeout(Duration::from_secs(10)).unwrap()
     }
 

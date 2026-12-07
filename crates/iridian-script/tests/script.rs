@@ -9,6 +9,7 @@ use std::{
 
 use iridian_core::{
     Location,
+    playback::Moment,
     show::{Command, Target, Value, Write},
 };
 use iridian_fixtures::AttributeValue;
@@ -83,7 +84,7 @@ fn start(
         load_limit,
         frame_limit: FRAME_LIMIT,
         frame_budget: FRAME_BUDGET,
-        time: Arc::new(|| Duration::ZERO),
+        now: Arc::new(Default::default),
         kept: Arc::new(|_, _| None),
         midi: Arc::new(|_| MidiState::default()),
         osc: Arc::new(|_| None),
@@ -691,7 +692,10 @@ fn attributes_can_be_set_and_read() {
     loaded.recv().unwrap().unwrap();
     let (tx, updates) = mpsc::channel();
     let ticker = script.run(move |update| drop(tx.send(update)), |_| {});
-    ticker.tick(Duration::from_secs(1));
+    ticker.tick(Moment {
+        time: Duration::from_secs(1),
+        ..Moment::default()
+    });
     let update = updates.recv_timeout(Duration::from_secs(5)).unwrap();
     let angle = Value::Attribute(AttributeValue::Angle(45.0));
     assert!(matches!(update.values[..], [(_, setting)] if setting.value == angle));

@@ -43,9 +43,24 @@ export interface LayerDeclaration {
 /** Matches `Command` in crates/iridian-core/src/show.rs. */
 export type Command =
   | { type: 'blackout'; on: boolean }
+  | { type: 'playback'; seq: number; command: PlaybackCommand }
   /** Sends a message to a MIDI device, by its number. */
   | { type: 'midi'; device: number; data: readonly number[] }
   | { type: 'osc'; to: string; address: string; args: readonly OscArg[] }
+
+/** Matches `PlaybackCommand` in crates/iridian-core/src/playback.rs. */
+export type PlaybackCommand = { type: 'bpm'; bpm: number } | { type: 'tap'; at: number }
+
+/** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
+export interface Moment {
+  readonly time: number
+  readonly beat: number
+  readonly bpm: number
+  /** The last tempo that was in its parameter. */
+  readonly declaredBpm: number | null
+  /** The last playback command that Iridian has followed. */
+  readonly applied: number
+}
 
 /** Matches `OscArg` in crates/iridian-core/src/show.rs. */
 export type OscArg =
@@ -186,6 +201,8 @@ export interface Bridge {
   begin(number: number): void
   /** Reports an error that the function of a target or a callback has thrown. */
   functionFailed(number: number, error: unknown): void
+  /** The time of the frame that is being computed. */
+  now(): Moment
   /** Has an effect once the show has loaded successfully. */
   command(command: Command): void
   /** Describes a value, for error messages. */

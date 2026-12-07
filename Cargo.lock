@@ -2505,6 +2505,7 @@ dependencies = [
 name = "iridian-script"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "deno_ast",
  "deno_core",
  "deno_error",
