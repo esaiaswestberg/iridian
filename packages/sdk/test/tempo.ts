@@ -1,4 +1,4 @@
-import { computed, signal, tempo, type Signal } from '@iridian/sdk'
+import { computed, signal, tempo, type Signal } from '../src'
 
 tempo.bpm = 128
 tempo.bpm = signal(90)

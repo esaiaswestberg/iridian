@@ -12,6 +12,7 @@ use deno_error::JsErrorBox;
 use iridian_core::{
     ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
     control::{ControlInput, ControlValue},
+    generator::{Generated, Generator},
     layer::LayerDeclaration,
     playback::Moment,
     show::{
@@ -26,6 +27,7 @@ use iridian_fixtures::{
 use crate::{
     FrameUpdate, Inbox, Input, LogEntry, LogLevel, MidiState, OscState,
     error::locate,
+    generators::GeneratorSpec,
     watch::{FunctionInfo, FunctionKind, Watch},
 };
 
@@ -38,6 +40,7 @@ struct Context {
     /// Whether the show has been declared.
     loaded: bool,
     definitions: Vec<Arc<FixtureDefinition>>,
+    generators: Vec<Arc<Generator>>,
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
     layers: Vec<LayerDeclaration>,
@@ -115,6 +118,7 @@ pub fn set_up(
         on_frame: None,
         loaded: false,
         definitions: Vec::new(),
+        generators: Vec::new(),
         fixtures: Vec::new(),
         groups: Vec::new(),
         layers: Vec::new(),
@@ -159,11 +163,11 @@ pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -
     let mut values = Vec::new();
     for (i, value) in context.values.iter_mut().enumerate() {
         if value.dynamic
-            && let Some(current) = value.value
+            && let Some(current) = &value.value
         {
-            value.sent = value.value;
+            value.sent.clone_from(&value.value);
             let setting = Setting {
-                value: current,
+                value: current.clone(),
                 released: value.released,
             };
             values.push((i, setting));
@@ -203,14 +207,14 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
     let context = state.borrow_mut::<Context>();
     context.loaded = true;
     for value in &mut context.values {
-        value.sent = value.value;
+        value.sent.clone_from(&value.value);
     }
     let values = context.values.iter().enumerate();
     let values = values.filter_map(|(number, value)| {
         Some(Write {
             number,
             target: value.target.clone(),
-            value: value.value?,
+            value: value.value.clone()?,
             written_at: value.first_used_at.clone(),
         })
     });
@@ -547,31 +551,38 @@ fn op_target(
 #[op2(fast)]
 fn op_set_value(state: &mut OpState, #[smi] target: u32, a: f64, b: f64) {
     set(state, target, |target| {
-        let number = a as f32;
         let kind = match target {
             Target::Attribute { attribute, .. } => attribute.kind(),
-            Target::Parameter { .. } => AttributeKind::Scalar,
+            Target::Parameter { attribute, .. } => {
+                attribute.map_or(AttributeKind::Scalar, |attribute| attribute.kind())
+            }
             Target::FixtureChannel { .. } | Target::UniverseChannel { .. } => {
                 // `as` clamps.
                 return Value::Channel(a.round() as u8);
             }
         };
-        Value::Attribute(match kind {
-            AttributeKind::Scalar => AttributeValue::Scalar(number),
-            AttributeKind::Angle => AttributeValue::Angle(number),
-            AttributeKind::Strobe => AttributeValue::Strobe(match a {
-                OPEN => Strobe::Open,
-                CLOSED => Strobe::Closed,
-                _ => Strobe::Hertz(number.max(0.0)),
-            }),
-            AttributeKind::Slot => AttributeValue::Slot(Slot {
-                index: a as u16,
-                shake: (!b.is_nan()).then_some(b as f32),
-            }),
-            AttributeKind::Action => AttributeValue::Action((a >= 0.0).then_some(a as u16)),
-            AttributeKind::Color => AttributeValue::Color(Color::new([number; 3])),
-        })
+        Value::Attribute(attribute_value(kind, a, b))
     });
+}
+
+/// The value that numbers of the SDK stand for.
+pub fn attribute_value(kind: AttributeKind, a: f64, b: f64) -> AttributeValue {
+    let number = a as f32;
+    match kind {
+        AttributeKind::Scalar => AttributeValue::Scalar(number),
+        AttributeKind::Angle => AttributeValue::Angle(number),
+        AttributeKind::Strobe => AttributeValue::Strobe(match a {
+            OPEN => Strobe::Open,
+            CLOSED => Strobe::Closed,
+            _ => Strobe::Hertz(number.max(0.0)),
+        }),
+        AttributeKind::Slot => AttributeValue::Slot(Slot {
+            index: a as u16,
+            shake: (!b.is_nan()).then_some(b as f32),
+        }),
+        AttributeKind::Action => AttributeValue::Action((a >= 0.0).then_some(a as u16)),
+        AttributeKind::Color => AttributeValue::Color(Color::new([number; 3])),
+    }
 }
 
 const OPEN: f64 = -1.0;
@@ -597,6 +608,38 @@ fn op_set_emitter(state: &mut OpState, #[smi] target: u32, #[smi] emitter: u32, 
         && let Some(emitter) = EmitterKind::ALL.get(emitter as usize)
     {
         color.emitters.set(*emitter, level as f32);
+    }
+}
+
+/// Returns a number for a generator, to set targets to it with.
+#[op2(fast)]
+#[smi]
+fn op_generator(state: &mut OpState, #[string] json: &str) -> Result<u32, JsErrorBox> {
+    let spec: GeneratorSpec =
+        serde_json::from_str(json).map_err(|e| JsErrorBox::generic(e.to_string()))?;
+    let generators = &mut state.borrow_mut::<Context>().generators;
+    generators.push(Arc::new(spec.into()));
+    Ok(generators.len() as u32 - 1)
+}
+
+/// Sets a target to a generator, with its place among all that are.
+#[op2(fast)]
+fn op_set_generator(
+    state: &mut OpState,
+    #[smi] target: u32,
+    #[smi] generator: u32,
+    #[smi] index: u32,
+    #[smi] count: u32,
+) {
+    let generators = &state.borrow::<Context>().generators;
+    if let Some(generator) = generators.get(generator as usize).cloned() {
+        set(state, target, |_| {
+            Value::Generated(Generated {
+                generator,
+                index,
+                count,
+            })
+        });
     }
 }
 
@@ -636,7 +679,7 @@ fn op_output(state: &mut OpState, #[smi] target: u32) -> Vec<f64> {
     let sent = sent.as_ref().and_then(|find| find(target as usize));
     let last = || {
         let value = context.values.get(target as usize)?;
-        value.sent.filter(|_| value.released.is_none())
+        value.sent.clone().filter(|_| value.released.is_none())
     };
     let Some(value) = sent.map(Value::Attribute).or_else(last) else {
         return Vec::new();
@@ -644,6 +687,8 @@ fn op_output(state: &mut OpState, #[smi] target: u32) -> Vec<f64> {
     let value = match value {
         Value::Channel(value) => return vec![value.into()],
         Value::Attribute(value) => value,
+        // It is not known yet.
+        Value::Generated(_) => return Vec::new(),
     };
     match value {
         AttributeValue::Scalar(value) | AttributeValue::Angle(value) => vec![value.into()],
@@ -786,6 +831,8 @@ deno_core::extension!(
         op_set_value,
         op_set_color,
         op_set_emitter,
+        op_generator,
+        op_set_generator,
         op_release,
         op_output,
         op_on_frame,

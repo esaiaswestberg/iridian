@@ -105,7 +105,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
 }
 
 fn dimmer(update: &FrameUpdate) -> f32 {
-    match update.values[0].1.value {
+    match update.values[0].1.value.clone() {
         Value::Attribute(AttributeValue::Scalar(value)) => value,
         value => panic!("{value:?}"),
     }
@@ -234,7 +234,11 @@ fn everything_in_a_frame_sees_the_same_values() {
     let mut last = -1.0;
     for _ in 0..5 {
         let update = show.next();
-        let values: Vec<_> = update.values.iter().map(|(_, value)| *value).collect();
+        let values: Vec<_> = update
+            .values
+            .iter()
+            .map(|(_, value)| value.clone())
+            .collect();
         assert!(
             values.len() == 3 && values.iter().all(|v| *v == values[0]),
             "{values:?}"

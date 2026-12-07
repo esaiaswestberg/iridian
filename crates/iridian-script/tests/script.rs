@@ -698,7 +698,7 @@ fn attributes_can_be_set_and_read() {
     });
     let update = updates.recv_timeout(Duration::from_secs(5)).unwrap();
     let angle = Value::Attribute(AttributeValue::Angle(45.0));
-    assert!(matches!(update.values[..], [(_, setting)] if setting.value == angle));
+    assert!(matches!(&update.values[..], [(_, setting)] if setting.value == angle));
     let log = project.log.lock().unwrap();
     let logged: Vec<_> = log.iter().map(|entry| &entry.message[..]).collect();
     assert_eq!(
@@ -740,7 +740,12 @@ head.pan.set(500)",
             "src/main.ts:9:10 The pan of fixture 'head' is -200.0°, but it only goes from -180° to 180°"
         ]
     );
-    let values: Vec<_> = loaded.declarations.values.iter().map(|w| w.value).collect();
+    let values: Vec<_> = loaded
+        .declarations
+        .values
+        .iter()
+        .map(|w| w.value.clone())
+        .collect();
     let angle = |degrees| Value::Attribute(AttributeValue::Angle(degrees));
     assert_eq!(values, [angle(180.0), angle(135.0)]);
 }

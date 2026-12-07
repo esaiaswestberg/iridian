@@ -66,13 +66,13 @@ The level of a layer and the like are **parameters**. The script computes them i
 
 ## Native generators
 
-The SDK's generators and operators are serialised by the script layer into a small expression IR and compiled into engine evaluators:
+The script layer describes each of the SDK's generators to the engine once: its shape, its clock, what operators do to its phase and its range, and the values that it goes between, which are those of one attribute. Setting a target to a generator then only takes its number and the target's place in the group. The engine evaluates it in every frame at `(t, b, index, count)`, so it carries on if the script is busy or stuck.
 
-```
-Fan(Offset(Sine{ period: Beats(2) }, 0.25), ordering=[...])
-```
+As long as its speed is fixed, where a generator is in its cycle only depends on the time or the beat. It does not matter when it was started, so it does not jump when the code is loaded again.
 
-Signals referenced by generators (e.g. `bpm: speedFader`) become **slots** that the engine reads every frame. Only custom `gen(fn)` generators and `() => ...` callbacks run in JS.
+Signals that generators use (e.g. `bpm: speedFader`) become **slots**. These are parameters, which the engine reads in every frame. A generator whose speed is a signal has the engine count its cycles instead. It is recognised across reloads by the first target that it sets.
+
+Only custom `gen(fn)` generators and `() => ...` callbacks run in JS.
 
 ## Cue stacks
 

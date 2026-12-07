@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::{
     Location, Surfaces,
+    generator::Generated,
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
 };
@@ -105,6 +106,9 @@ pub enum Target {
         number: usize,
         /// Describes it, such as "the level of layer 'fx'".
         what: String,
+        /// What it is a value of, if it is not just a number.
+        #[serde(default)]
+        attribute: Option<Attribute>,
     },
 }
 
@@ -162,14 +166,16 @@ impl fmt::Display for Target {
 }
 
 /// The value of a [`Target`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Attribute(AttributeValue),
     Channel(u8),
+    /// An attribute that changes by itself.
+    Generated(Generated),
 }
 
 /// A value, until it is released.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
     pub value: Value,
     pub released: Option<Release>,
