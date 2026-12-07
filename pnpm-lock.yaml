@@ -286,6 +286,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
 
+  examples/timecoded-show:
+    devDependencies:
+      '@iridian/fixtures-generic':
+        specifier: workspace:*
+        version: link:../../packages/fixtures-generic
+      '@iridian/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   packages/create: {}
 
   packages/fixtures-generic:
