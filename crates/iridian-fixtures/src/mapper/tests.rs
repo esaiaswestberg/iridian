@@ -325,3 +325,112 @@ fn a_stronger_emitter_is_used_less() {
     let (weak, strong) = (ratio(with(60)), ratio(with(120)));
     assert!((weak / strong - 2.0).abs() < 0.1, "{weak} {strong}");
 }
+
+#[test]
+fn cmy_takes_away_what_is_not_in_the_colour() {
+    let mut fixture = Fixture::new(channels(&[
+        "dimmer",
+        "color.cyan",
+        "color.magenta",
+        "color.yellow",
+    ]));
+    assert_eq!(fixture.slots(), [0, 0, 0, 0]);
+    assert_eq!(fixture.color(WHITE).slots(), [0, 0, 0, 0]);
+    assert_eq!(fixture.color(RED).slots(), [0, 0, 255, 255]);
+    assert_eq!(fixture.color([1.0, 0.5, 0.0]).slots(), [0, 0, 128, 255]);
+}
+
+fn wheel(more: Value) -> Fixture {
+    let wheels = json!({ "colors": [
+        { "name": "Open" },
+        { "name": "Red", "color": "#ff0000" },
+        { "name": "Deep blue", "color": "#0000c0" },
+        { "name": "Yellow", "color": "#ffff00" },
+        { "name": "Pink", "color": "#ff80c0" },
+        { "name": "Missing", "color": "#00ff00" },
+        { "name": "Rainbow" },
+    ] });
+    let mut channels = vec![
+        json!({ "name": "Wheel", "attribute": "color.wheel", "wheel": "colors",
+            "ranges": [
+                { "range": [0, 9], "value": "Open" },
+                { "range": [10, 19], "value": "Red" },
+                { "range": [20, 29], "value": "Deep blue" },
+                { "range": [30, 39], "value": "Yellow" },
+                { "range": [40, 49], "value": "Pink" },
+                { "range": [50, 255], "value": "Rainbow" },
+            ]
+        }),
+    ];
+    channels.extend(more.as_array().unwrap().clone());
+    Fixture::with(json!({ "wheels": wheels }), channels.into())
+}
+
+#[test]
+fn the_wheel_turns_to_the_closest_colour() {
+    let mut fixture = wheel(json!([]));
+    assert_eq!(fixture.slots(), [4]);
+    for (color, expected) in [
+        (WHITE, 4),
+        ([0.9, 0.95, 1.0], 4),
+        (GREY, 4),
+        ([0.0; 3], 4),
+        (RED, 14),
+        // Dark red is still red.
+        ([0.1, 0.0, 0.0], 14),
+        ([1.0, 0.1, 0.0], 14),
+        ([0.0, 0.0, 1.0], 24),
+        ([0.1, 0.0, 1.0], 24),
+        ([0.8, 1.0, 0.0], 34),
+        ([1.0, 0.3, 0.5], 44),
+    ] {
+        assert_eq!(fixture.color(color).slots(), [expected], "{color:?}");
+    }
+}
+
+#[test]
+fn the_wheel_stays_open_if_colours_can_be_mixed() {
+    for mix in [
+        ["color.red", "color.green"],
+        ["color.cyan", "color.magenta"],
+    ] {
+        let mut fixture = wheel(channels(&mix));
+        assert_eq!(fixture.dimmer(1.0).color(RED).slots()[0], 4);
+    }
+    let mut fixture = wheel(channels(&["color.white"]));
+    assert_eq!(fixture.dimmer(1.0).color(RED).slots(), [14, 255]);
+}
+
+#[test]
+fn white_light_is_made_warmer_or_cooler() {
+    let mut fixture = Fixture::new(channels(&["color.cto", "color.ctb"]));
+    assert_eq!(fixture.slots(), [0, 0]);
+    let mut at = |kelvin| fixture.color(Color::kelvin(kelvin).rgb).slots();
+    assert!(matches!(at(6500.0)[..], [0..4, 0..4]), "{:?}", at(6500.0));
+    assert!(matches!(at(3200.0)[..], [250..=255, 0]));
+    assert!(matches!(at(2000.0)[..], [255, 0]));
+    // Halfway in mired.
+    assert!(matches!(at(4289.0)[..], [120..136, 0]), "{:?}", at(4289.0));
+    assert!(matches!(at(15000.0)[..], [0, 255]));
+    assert_eq!(fixture.color(RED).slots(), [0, 0]);
+
+    let mut fixture = Fixture::new(
+        json!([{ "name": "CTO", "attribute": "color.cto", "ranges": [
+        { "range": [0, 9], "value": 7000 },
+        { "range": [10, 99], "value": [7000, 4000] },
+        { "range": [100, 255], "value": 2800 },
+    ] }]),
+    );
+    let mut at = |kelvin| fixture.color(Color::kelvin(kelvin).rgb).slots()[0];
+    assert_eq!(at(9000.0), 0);
+    assert!(matches!(at(4000.0), 96..=99));
+    assert_eq!(at(2800.0), 100);
+}
+
+#[test]
+fn warm_light_does_not_need_the_wheel() {
+    let mut fixture = wheel(channels(&["color.cto"]));
+    let warm = fixture.color(Color::kelvin(3200.0).rgb).slots();
+    assert!(matches!(warm[..], [4, 250..=255]), "{warm:?}");
+    assert_eq!(fixture.color(RED).slots(), [14, 0]);
+}

@@ -49,6 +49,58 @@ impl Color {
         }))
     }
 
+    /// White light of a colour temperature, in kelvin.
+    pub fn kelvin(kelvin: f32) -> Self {
+        // A fit of the colours of black bodies by Kim et al., as in packages/sdk/src/color.ts.
+        let t = f64::from(kelvin.clamp(1667.0, 25_000.0));
+        let x = if t <= 4000.0 {
+            -0.266_123_9e9 / t.powi(3) - 0.234_358_9e6 / t.powi(2) + 0.877_695_6e3 / t + 0.179_91
+        } else {
+            -3.025_846_9e9 / t.powi(3) + 2.107_037_9e6 / t.powi(2) + 0.222_634_7e3 / t + 0.240_39
+        };
+        let y = if t <= 2222.0 {
+            -1.106_381_4 * x.powi(3) - 1.348_110_2 * x.powi(2) + 2.185_558_32 * x - 0.202_196_83
+        } else if t <= 4000.0 {
+            -0.954_947_6 * x.powi(3) - 1.374_185_93 * x.powi(2) + 2.091_370_15 * x - 0.167_488_67
+        } else {
+            3.081_758 * x.powi(3) - 5.873_386_7 * x.powi(2) + 3.751_129_97 * x - 0.370_014_83
+        };
+        let (x, z) = (x / y, (1.0 - x - y) / y);
+        let rgb = [
+            3.240_454_2 * x - 1.537_138_5 - 0.498_531_4 * z,
+            -0.969_266 * x + 1.876_010_8 + 0.041_556 * z,
+            0.055_643_4 * x - 0.204_025_9 + 1.057_225_2 * z,
+        ];
+        let max = rgb.into_iter().fold(0.0, f64::max);
+        Self::new(rgb.map(|part| (part / max).clamp(0.0, 1.0) as f32))
+    }
+
+    /// The colour temperature, in kelvin, if it is white light of some kind.
+    pub fn temperature(&self) -> Option<f32> {
+        let max = self.max();
+        if max <= 0.0 {
+            return None;
+        }
+        let bright = Self::new(self.rgb.map(|part| part / max));
+        let [r, g, b] = bright.rgb;
+        let x = 0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b;
+        let y = 0.212_672_9 * r + 0.715_152_2 * g + 0.072_175 * b;
+        let z = 0.019_333_9 * r + 0.119_192 * g + 0.950_304_1 * b;
+        let (x, y) = (x / (x + y + z), y / (x + y + z));
+        // McCamy's approximation. It gives a number for any colour, so that is checked after.
+        let n = (x - 0.332) / (0.1858 - y);
+        let kelvin = 449.0 * n.powi(3) + 3525.0 * n.powi(2) + 6823.3 * n + 5520.33;
+        let valid = (1667.0..=25_000.0).contains(&kelvin);
+        (valid && bright.difference(&Self::kelvin(kelvin)) < 0.04).then_some(kelvin)
+    }
+
+    /// How different two colours look.
+    pub fn difference(&self, other: &Self) -> f32 {
+        let (a, b) = (self.oklab(), other.oklab());
+        let squares = a.into_iter().zip(b).map(|(a, b)| (a - b) * (a - b));
+        squares.sum::<f32>().sqrt()
+    }
+
     /// The brightest of the three.
     pub fn max(&self) -> f32 {
         self.rgb.into_iter().fold(0.0, f32::max)
@@ -151,6 +203,31 @@ mod tests {
     #[test]
     fn screen_colours_become_amounts_of_light() {
         assert_close(Color::from_srgb([255, 0, 128]), [1.0, 0.0, 0.216]);
+    }
+
+    #[test]
+    fn white_light_has_a_temperature() {
+        for kelvin in [2700.0, 3200.0, 4000.0, 5600.0, 6500.0, 9000.0] {
+            let found = Color::kelvin(kelvin).temperature().unwrap();
+            assert!((found / kelvin - 1.0).abs() < 0.04, "{kelvin} K: {found} K");
+        }
+        // However bright it is.
+        let dim = Color::new(Color::kelvin(3200.0).rgb.map(|part| part * 0.1));
+        assert!((dim.temperature().unwrap() - 3200.0).abs() < 100.0);
+        let white = Color::WHITE.temperature().unwrap();
+        assert!((white - 6500.0).abs() < 50.0, "{white}");
+        let green = Color::new([0.0, 1.0, 0.0]);
+        let magenta = Color::new([1.0, 0.0, 1.0]);
+        for color in [
+            RED,
+            green,
+            BLUE,
+            magenta,
+            Color::new([1.0, 0.6, 1.0]),
+            Color::BLACK,
+        ] {
+            assert_eq!(color.temperature(), None, "{color:?}");
+        }
     }
 
     #[test]

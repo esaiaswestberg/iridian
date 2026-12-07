@@ -74,6 +74,8 @@ A value that nothing has set is the channel's `default`. Without one, the dimmer
 
 **Colour solving** for additive emitters uses a least-squares fit against the emitters' chromaticities when they are known, and otherwise falls back to naive RGB/W extraction. Solving needs the chromaticity of every emitter in the mode except UV and white, for which it assumes the usual ones. Emitters without a `luminance` count as equally powerful.
 
+A colour wheel turns to the slot that looks closest, however bright the colour is, if its slots have a `color`. The first slot without one counts as open. CTO and CTB follow colours that are white light of some temperature, such as `kelvin(3200)`. Their ranges are in kelvin. Fixtures that can mix colours leave their wheels open and their CTO and CTB out.
+
 White is extracted as `min(r, g, b)`, or what `fixture()` says: `white: 'add'` leaves red, green and blue as they are, and `'off'` does not use it. Amber and lime are extracted likewise. UV is only used when set with `color.with({ uv: 1 })`.
 
 ## Groups and intersections

@@ -60,6 +60,12 @@ impl Additive {
         }
     }
 
+    /// Whether it can make other colours than white.
+    pub fn is_coloured(&self) -> bool {
+        let coloured = |e: &EmitterKind| !e.is_white() && *e != EmitterKind::Uv;
+        self.emitters.iter().any(coloured)
+    }
+
     /// The levels that make up a colour.
     pub fn levels(&self, color: &Color) -> Levels {
         let mut levels = match &self.exact {

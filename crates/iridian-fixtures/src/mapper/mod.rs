@@ -1,6 +1,7 @@
 //! Turns the values of attributes into those of channels. See docs/architecture/fixture-model.md.
 
 mod additive;
+mod filters;
 mod output;
 mod solve;
 #[cfg(test)]
@@ -12,6 +13,7 @@ use crate::{
 };
 use additive::Additive;
 pub use additive::WhiteStrategy;
+use filters::{CTB, CTO, Temperature, Wheel};
 use output::{Output, Ranged};
 use serde::{Deserialize, Serialize};
 
@@ -31,10 +33,17 @@ pub struct Mapper {
     emitters: Vec<(EmitterKind, Output)>,
     /// How colours are mixed from the emitters.
     additive: Option<Additive>,
+    /// Cyan, magenta and yellow, by the colour that each takes away: red, green or blue.
+    subtractive: Vec<(usize, Output)>,
+    wheels: Vec<Wheel>,
+    temperatures: Vec<Temperature>,
     shutters: Vec<Ranged>,
     /// What dims the fixture.
     dimming: Dimming,
 }
+
+/// The colour temperature of white light without a filter, in kelvin.
+const NEUTRAL: f32 = 6500.0;
 
 /// What an attribute called `dimmer` controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -65,6 +74,28 @@ impl Mapper {
                 Some(AttributePath::Dimmer) => mapper.dimmers.push(output),
                 Some(AttributePath::Color(ColorChannel::Emitter(emitter))) => {
                     mapper.emitters.push((emitter, output));
+                }
+                Some(AttributePath::Color(ColorChannel::Cyan)) => {
+                    mapper.subtractive.push((0, output));
+                }
+                Some(AttributePath::Color(ColorChannel::Magenta)) => {
+                    mapper.subtractive.push((1, output));
+                }
+                Some(AttributePath::Color(ColorChannel::Yellow)) => {
+                    mapper.subtractive.push((2, output));
+                }
+                Some(AttributePath::Color(ColorChannel::Wheel)) => {
+                    mapper.wheels.push(Wheel::new(output, channel, definition));
+                }
+                Some(AttributePath::Color(ColorChannel::Cto)) => {
+                    mapper
+                        .temperatures
+                        .push(Temperature::new(output, channel, CTO));
+                }
+                Some(AttributePath::Color(ColorChannel::Ctb)) => {
+                    mapper
+                        .temperatures
+                        .push(Temperature::new(output, channel, CTB));
                 }
                 Some(AttributePath::Strobe) => {
                     mapper.shutters.push(Ranged::new(output, channel));
@@ -111,13 +142,19 @@ impl Mapper {
             Some(AttributeValue::Color(color)) => Some(color),
             _ => None,
         };
+        self.mix(color, dimmer, slots);
+        self.filter(color, slots);
+    }
+
+    /// Makes a colour by adding light.
+    fn mix(&self, color: Option<Color>, dimmer: Option<f32>, slots: &mut [u8]) {
+        let Some(additive) = &self.additive else {
+            return;
+        };
         let level = match self.dimming {
             // The defaults must not light it up, as nothing could turn that off.
             Dimming::Emitters => dimmer.unwrap_or(0.0).clamp(0.0, 1.0),
             _ => 1.0,
-        };
-        let Some(additive) = &self.additive else {
-            return;
         };
         let levels = additive.levels(&color.unwrap_or(Color::WHITE));
         for (emitter, output) in &self.emitters {
@@ -126,6 +163,38 @@ impl Mapper {
                 continue;
             }
             output.set(slots, levels[*emitter as usize] * level);
+        }
+    }
+
+    /// Makes a colour by taking light away.
+    fn filter(&self, color: Option<Color>, slots: &mut [u8]) {
+        if let Some(color) = color {
+            for (part, output) in &self.subtractive {
+                output.set(slots, 1.0 - color.rgb[*part]);
+            }
+        }
+        let is_set = color.is_some();
+        // What can mix any colour does not need filters of just some.
+        let mixes = !self.subtractive.is_empty()
+            || self.additive.as_ref().is_some_and(Additive::is_coloured);
+        let color = color.filter(|_| !mixes).unwrap_or(Color::WHITE);
+        let temperature = color.temperature();
+        for filter in &self.temperatures {
+            if is_set || !filter.has_default {
+                // Anything else is neither warm nor cool.
+                filter.set(slots, temperature.unwrap_or(NEUTRAL));
+            }
+        }
+        // Both at once would be too much.
+        let wheel_is_free = temperature.is_none() || self.temperatures.is_empty();
+        for wheel in &self.wheels {
+            if !is_set && wheel.has_default() {
+                continue;
+            }
+            match mixes || !wheel_is_free {
+                true => wheel.set_open(slots),
+                false => wheel.set(slots, &color),
+            }
         }
     }
 
