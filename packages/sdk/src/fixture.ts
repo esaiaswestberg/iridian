@@ -1,12 +1,16 @@
 import {
+  allAttributes,
   attributeNames,
-  FixtureAttribute,
+  CellsAttribute,
+  OwnAttribute,
   type AttributeName,
   type Attributes,
   type AttributesOf,
+  type SettableAttribute,
 } from './attribute'
 import { bridge, checkInteger, checkNumber } from './bridge'
 import {
+  cellPositions,
   definitionNumber,
   type ChannelSpec,
   type FixtureDefinition,
@@ -30,6 +34,8 @@ export interface AnyFixture {
   /** In degrees, around its own Y axis, then X, then Z. */
   readonly rotation: Vector
   readonly tags: readonly string[]
+  /** The parts of it that are controlled separately, such as the pixels of a bar. */
+  readonly cells: readonly AnyFixture[]
   /**
    * Where a point of the fixture is on the stage.
    *
@@ -64,7 +70,15 @@ export type Fixture<
    * @param channel Its number within the fixture, from 1, or its name.
    */
   raw(channel: number | ChannelOf<D, M>['name']): RawChannel
+  readonly cells: CellsOf<CellChannel<ChannelOf<D, M>>>
 } & AttributesOf<ChannelOf<D, M>>
+
+/** A part of a fixture that is controlled separately. It can be used like a fixture. */
+export type Cell<Channel> = AnyFixture & AttributesOf<Channel>
+
+type CellChannel<Channel> = Channel extends { readonly cell: number } ? Channel : never
+
+type CellsOf<Channel> = [Channel] extends [never] ? readonly [] : readonly Cell<Channel>[]
 
 /** What a mode is if none is given: the only one there is. */
 type DefaultMode<D extends FixtureDefinition> = IsUnion<ModeOf<D>> extends true ? never : ModeOf<D>
@@ -170,28 +184,101 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   })
 
   const channels = definition.modes[mode] ?? []
-  const names = attributeNames(channels)
-  const result: AnyFixture = {
+  const about = { definition, mode, universe, rotation, tags: [...tags] }
+  const place = (point: Vector) => add(position, rotate(point, rotation))
+
+  const cells: AnyFixture[] = []
+  const positions = cellPositions(definition)
+  const hasDimmer = attributeNames(channels.filter((c) => c.cell === undefined)).has('dimmer')
+  for (const cell of new Set(channels.map((channel) => channel.cell).sort(byNumber))) {
+    if (cell === undefined) continue
+    cells.push(
+      makePart({
+        ...about,
+        id: `${id}.cells[${cell}]`,
+        name: `${name} ${cell + 1}`,
+        address: address + channels.findIndex((channel) => channel.cell === cell),
+        position: place(positions[cell] ?? ORIGIN),
+        cells: [],
+        fixture: id,
+        cell,
+        channels,
+        // They are lit, so that the fixture's own dimmer is all that is needed.
+        dimmer: hasDimmer ? 1 : 0,
+      }),
+    )
+  }
+  const result = makePart({
+    ...about,
     id,
     name,
-    definition,
-    mode,
-    universe,
     address,
     position,
-    rotation,
-    tags: [...tags],
+    cells,
+    fixture: id,
+    channels,
+    dimmer: 0,
+  })
+  return result as unknown as Fixture<D, M>
+}
+
+const ORIGIN: Vector = { x: 0, y: 0, z: 0 }
+
+const byNumber = (a: number | undefined, b: number | undefined) => (a ?? -1) - (b ?? -1)
+
+type PartOptions = Omit<AnyFixture, 'toWorld' | 'has' | 'raw'> & {
+  /** The id of the fixture that it is or belongs to. */
+  fixture: string
+  cell?: number
+  /** Those of the whole fixture. */
+  channels: readonly ChannelSpec[]
+  /** The level of the dimmer if nothing sets it. */
+  dimmer: number
+}
+
+/** Makes a fixture or a cell. */
+function makePart({ fixture, cell, channels, dimmer, ...about }: PartOptions): AnyFixture {
+  const { id, position, rotation, cells } = about
+  const own = channels.filter((channel) => channel.cell === cell)
+  // All of a fixture's channels can be reached through it.
+  const reachable = cell === undefined ? channels : own
+  const ownNames = attributeNames(own)
+  const names = new Set(ownNames)
+  if (cells.length > 0) {
+    for (const name of allAttributes) if (cells.some((cell) => cell.has(name))) names.add(name)
+  }
+  const part: AnyFixture = {
+    ...about,
     toWorld: (point) => add(position, rotate(vector(point, 'A point'), rotation)),
     has: (attribute): this is never => names.has(attribute),
     raw(channel: number | string) {
-      const number = typeof channel === 'string' ? channelNumber(id, channels, channel) : channel
-      checkInteger(number, `A channel of fixture '${id}'`, 1, channels.length)
-      return rawChannel({ type: 'fixtureChannel', fixture: id, channel: number })
+      const number = typeof channel === 'string' ? channelNumber(id, reachable, channel) : channel
+      checkInteger(number, `A channel of fixture '${id}'`, 1, reachable.length)
+      const index = channels.indexOf(reachable[number - 1] as ChannelSpec)
+      return rawChannel({ type: 'fixtureChannel', fixture, channel: index + 1 })
     },
   }
-  const attributes: { [A in AttributeName]?: FixtureAttribute } = {}
-  for (const name of names) attributes[name] = new FixtureAttribute(result, name, channels)
-  return Object.assign(result, attributes) as unknown as Fixture<D, M>
+
+  const attributes: { [A in AttributeName]?: SettableAttribute } = {}
+  for (const name of names) {
+    const parts: SettableAttribute[] = []
+    if (ownNames.has(name)) {
+      const address = { fixture, ...(cell !== undefined && { cell }), attribute: name }
+      const initial = name === 'dimmer' ? dimmer : undefined
+      parts.push(new OwnAttribute(part, address, own, initial))
+    }
+    // The fixture's own dimmer is enough.
+    if (name !== 'dimmer' || parts.length === 0) {
+      for (const cell of cells) {
+        if (cell.has(name)) parts.push(cell[name] as SettableAttribute)
+      }
+    }
+    attributes[name] =
+      parts.length === 1 && parts[0] && cells.length === 0
+        ? parts[0]
+        : new CellsAttribute(part, parts)
+  }
+  return Object.assign(part, attributes)
 }
 
 function patchOf(id: string, options: PatchOptions): { universe: number; address: number } {

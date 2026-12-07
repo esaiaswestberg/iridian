@@ -28,11 +28,12 @@ impl AttributeValues {
     }
 }
 
-/// The attributes that a fixture with these channels has.
-pub fn attributes(channels: &[ChannelSpec]) -> BTreeSet<Attribute> {
-    let paths = channels.iter().filter_map(|channel| channel.attribute);
+/// The attributes of a cell of a fixture with these channels, or of what belongs to no cell.
+pub fn attributes(channels: &[ChannelSpec], cell: Option<usize>) -> BTreeSet<Attribute> {
+    let channels = || channels.iter().filter(|channel| channel.cell == cell);
+    let paths = channels().filter_map(|channel| channel.attribute);
     let mut attributes: BTreeSet<_> = paths.map(AttributePath::attribute).collect();
-    if channels.iter().any(can_dim) {
+    if channels().any(can_dim) {
         attributes.insert(Attribute::Dimmer);
     }
     attributes

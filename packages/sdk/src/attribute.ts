@@ -2,7 +2,7 @@ import { bridge, checkNumber, clamp } from './bridge'
 import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
-import { assign } from './frame'
+import { assign, once, Source } from './frame'
 
 /** What a function that sets an attribute in every frame can use. */
 export interface FrameContext {
@@ -80,6 +80,24 @@ export interface Attributes<
 }
 
 export type AttributeName = keyof Attributes
+
+export const allAttributes: readonly AttributeName[] = [
+  'dimmer',
+  'color',
+  'pan',
+  'tilt',
+  'zoom',
+  'focus',
+  'iris',
+  'frost',
+  'strobe',
+  'gobo',
+  'prism',
+  'prismRotation',
+  'fog',
+  'fan',
+  'control',
+]
 
 /** The names that a channel's ranges have. */
 type NameOf<C, A extends AttributeName> = C extends {
@@ -280,51 +298,89 @@ export function attributeNames(channels: readonly ChannelSpec[]): Set<AttributeN
   return names
 }
 
-/** An attribute of a fixture. */
-export class FixtureAttribute implements Attribute<unknown> {
+/** The place of a fixture in what is being set. */
+export interface GroupPlace {
+  readonly index: number
+  readonly count: number
+}
+
+/** A value, or a function that returns one. */
+export type AttributeSource = Source<unknown, FrameContext>
+
+/** An attribute that can be set as part of a group. */
+export interface SettableAttribute extends Attribute<unknown> {
+  setAt(source: AttributeSource, place: GroupPlace, fixture?: AnyFixture): void
+}
+
+const ALONE: GroupPlace = { index: 0, count: 1 }
+
+/** An attribute of a fixture or of a cell. */
+export class OwnAttribute implements SettableAttribute {
   readonly #fixture: AnyFixture
-  readonly #name: AttributeName
+  readonly #address: { fixture: string; cell?: number; attribute: AttributeName }
   readonly #codec: Codec<never, unknown>
   #target: number | undefined
 
-  constructor(fixture: AnyFixture, name: AttributeName, channels: readonly ChannelSpec[]) {
+  constructor(
+    fixture: AnyFixture,
+    address: { fixture: string; cell?: number; attribute: AttributeName },
+    channels: readonly ChannelSpec[],
+    initial?: unknown,
+  ) {
     this.#fixture = fixture
-    this.#name = name
-    this.#codec = codecFor(name, channels, fixture.definition)
+    this.#address = address
+    this.#codec = codecFor(address.attribute, channels, fixture.definition)
+    if (initial !== undefined) this.#codec = { ...this.#codec, initial }
   }
 
   // Only when needed, as most attributes are never used.
   #number(): number {
-    this.#target ??= bridge().target({
-      type: 'attribute',
-      fixture: this.#fixture.id,
-      attribute: this.#name,
-    })
+    this.#target ??= bridge().target({ type: 'attribute', ...this.#address })
     return this.#target
   }
 
   set(value: unknown): void {
-    this.setIn(value, () => [0, 1])
+    this.setAt(new Source(value), ALONE)
   }
 
-  /** Sets it as a member of a group. `place` tells its index and how many there are. */
-  setIn(value: unknown, place: () => readonly [index: number, count: number]): void {
+  setAt(source: AttributeSource, { index, count }: GroupPlace, fixture = this.#fixture): void {
     const target = this.#number()
-    const fixture = this.#fixture
-    const what = `The ${this.#name} of fixture '${fixture.id}'`
+    const what = `The ${this.#address.attribute} of fixture '${this.#fixture.id}'`
     assign<unknown, FrameContext>(
       target,
-      value,
+      source,
       (value) => this.#codec.write(target, value as never, what),
-      (time) => {
-        const [index, count] = place()
-        return { time, index, count, fixture }
-      },
+      (time) => ({ time, index, count, fixture }),
     )
   }
 
   get output(): unknown {
     const numbers = bridge().output(this.#number())
     return numbers.length === 0 ? this.#codec.initial : this.#codec.read(numbers)
+  }
+}
+
+/** An attribute of a fixture that its cells have, too, or instead. */
+export class CellsAttribute implements SettableAttribute {
+  readonly #fixture: AnyFixture
+  /** There is at least one. */
+  readonly #parts: readonly SettableAttribute[]
+
+  constructor(fixture: AnyFixture, parts: readonly SettableAttribute[]) {
+    this.#fixture = fixture
+    this.#parts = parts
+  }
+
+  set(value: unknown): void {
+    this.setAt(new Source(value), ALONE)
+  }
+
+  setAt(source: AttributeSource, place: GroupPlace, fixture = this.#fixture): void {
+    const shared = once(source)
+    for (const part of this.#parts) part.setAt(shared, place, fixture)
+  }
+
+  get output(): unknown {
+    return this.#parts[0]?.output
   }
 }

@@ -1,6 +1,10 @@
 //! A show that has been checked, ready for the engine.
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, iter,
+    sync::Arc,
+};
 
 use iridian_fixtures::{
     Attribute, AttributeValues, ChannelSpec, FixtureDefinition, Mapper, attributes,
@@ -8,7 +12,7 @@ use iridian_fixtures::{
 
 use crate::{
     Location, UNIVERSE_SIZE, UniverseId,
-    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Value},
+    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Value, part_name},
 };
 
 /// Something wrong with what a script declared.
@@ -39,14 +43,24 @@ pub struct Fixture {
     pub address: u16,
     /// Those of its mode.
     pub channels: Vec<ChannelSpec>,
-    /// How its attributes set its channels.
-    pub mapper: Mapper,
+    /// Itself, followed by its cells.
+    pub parts: Vec<Part>,
+    /// The position of its first part in the show.
+    pub first_part: usize,
     /// In metres.
     pub position: [f64; 3],
     /// In degrees, around its own Y axis, then X, then Z.
     pub rotation: [f64; 3],
     pub tags: Vec<String>,
     pub declared_at: Option<Location>,
+}
+
+/// Something that has attributes: a fixture or one of its cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub cell: Option<usize>,
+    /// How its attributes set its channels.
+    pub mapper: Mapper,
 }
 
 impl Fixture {
@@ -59,7 +73,7 @@ impl Fixture {
 /// The values that top-level code has set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BaseLayer {
-    /// The values of each fixture's attributes, in the order of the show.
+    /// The values of the attributes of each part of each fixture, in the order of the show.
     pub attributes: Vec<AttributeValues>,
     /// Channel values by index, from 0. These win over attributes.
     pub raw: BTreeMap<UniverseId, BTreeMap<usize, u8>>,
@@ -77,15 +91,18 @@ impl ShowGraph {
     pub fn build(declarations: &Declarations) -> Result<Self, Vec<Problem>> {
         let mut problems = Vec::new();
         let mut fixtures: Vec<Fixture> = Vec::new();
+        let mut parts = 0;
         for declaration in &declarations.fixtures {
             match check_fixture(declaration) {
-                Ok(fixture) => {
+                Ok(mut fixture) => {
                     if let Some(message) = conflict(&fixture, &fixtures) {
                         problems.push(Problem {
                             message,
                             location: fixture.declared_at.clone(),
                         });
                     }
+                    fixture.first_part = parts;
+                    parts += fixture.parts.len();
                     fixtures.push(fixture);
                 }
                 Err(message) => problems.push(Problem {
@@ -97,7 +114,7 @@ impl ShowGraph {
 
         let mut show = Self {
             base: BaseLayer {
-                attributes: vec![AttributeValues::default(); fixtures.len()],
+                attributes: vec![AttributeValues::default(); parts],
                 ..Default::default()
             },
             fixtures,
@@ -228,6 +245,8 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
             channels.len()
         ));
     }
+    let cells: BTreeSet<_> = channels.iter().filter_map(|c| c.cell).collect();
+    let cells = iter::once(None).chain(cells.into_iter().map(Some));
     Ok(Fixture {
         id: id.clone(),
         universe: UniverseId::new(patch.universe as u32).map_err(|e| e.to_string())?,
@@ -239,7 +258,13 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
         definition: definition.clone(),
         mode: mode.clone(),
         channels: channels.clone(),
-        mapper: Mapper::new(definition, channels, patch.options),
+        parts: cells
+            .map(|cell| Part {
+                cell,
+                mapper: Mapper::new(definition, channels, patch.options, cell),
+            })
+            .collect(),
+        first_part: 0,
         declared_at: declaration.declared_at.clone(),
     })
 }
@@ -282,12 +307,21 @@ impl ShowGraph {
             position.ok_or_else(|| format!("There is no fixture with the id '{id}'"))
         };
         let (universe, channel) = match target {
-            Target::Attribute { fixture, attribute } => {
-                let i = find(fixture)?;
-                if !attributes(&self.fixtures[i].channels).contains(attribute) {
-                    return Err(format!("Fixture '{fixture}' has no {attribute}"));
-                }
-                return Ok(Place::Attribute(i, *attribute));
+            Target::Attribute {
+                fixture,
+                cell,
+                attribute,
+            } => {
+                let found = &self.fixtures[find(fixture)?];
+                let part = found.parts.iter().position(|part| part.cell == *cell);
+                let has = attributes(&found.channels, *cell).contains(attribute);
+                return match part {
+                    Some(part) if has => Ok(Place::Attribute(found.first_part + part, *attribute)),
+                    _ => Err(format!(
+                        "Fixture '{}' has no {attribute}",
+                        part_name(fixture, *cell)
+                    )),
+                };
             }
             Target::FixtureChannel { fixture, channel } => {
                 let fixture = &self.fixtures[find(fixture)?];
@@ -316,7 +350,7 @@ impl ShowGraph {
 /// Where a value goes in a show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// An attribute of the fixture at a position in the show.
+    /// An attribute of the part of a fixture at a position in the show.
     Attribute(usize, Attribute),
     /// A channel by its index, from 0.
     Channel(UniverseId, usize),
@@ -325,8 +359,8 @@ pub enum Place {
 impl BaseLayer {
     fn set(&mut self, place: Place, value: Value) {
         match (place, value) {
-            (Place::Attribute(fixture, attribute), Value::Attribute(value)) => {
-                self.attributes[fixture].set(attribute, value);
+            (Place::Attribute(part, attribute), Value::Attribute(value)) => {
+                self.attributes[part].set(attribute, value);
             }
             (Place::Channel(universe, index), Value::Channel(value)) => {
                 self.raw.entry(universe).or_default().insert(index, value);
@@ -451,6 +485,7 @@ mod tests {
         };
         let attribute = |fixture: &str, attribute: &str| Target::Attribute {
             fixture: fixture.into(),
+            cell: None,
             attribute: attribute.parse().unwrap(),
         };
         let raw = |channel| Target::FixtureChannel {

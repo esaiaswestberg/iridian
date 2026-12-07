@@ -1,4 +1,5 @@
 import { bridge, insideIridian } from './bridge'
+import type { Vector } from './vector'
 
 /**
  * A type of fixture. Create one with {@link defineFixture}.
@@ -165,4 +166,17 @@ export function definitionNumber(definition: FixtureDefinition): number {
     numbers.set(definition, number)
   }
   return number
+}
+
+/** Where the cells of a fixture are, in metres from its centre. */
+export function cellPositions({ cells }: FixtureDefinition): Vector[] {
+  if (!cells) return []
+  if ('positions' in cells) return cells.positions.map(([x, y, z]) => ({ x, y, z }))
+  const { columns, rows = 1, spacing } = cells
+  return Array.from({ length: columns * rows }, (_, i) => ({
+    x: ((i % columns) - (columns - 1) / 2) * spacing,
+    y: 0,
+    // The top is what is up once the fixture is tilted to face the audience.
+    z: ((rows - 1) / 2 - Math.floor(i / columns)) * spacing,
+  }))
 }

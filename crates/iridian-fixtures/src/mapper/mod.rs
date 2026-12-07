@@ -9,7 +9,7 @@ mod tests;
 
 use crate::{
     Attribute, AttributePath, AttributeValue, AttributeValues, BeamAngle, ChannelSpec, Color,
-    ColorChannel, EmitterKind, FixtureDefinition, Slot, Strobe,
+    ColorChannel, EmitterKind, FixtureDefinition, Slot, Strobe, attributes,
 };
 use additive::Additive;
 pub use additive::WhiteStrategy;
@@ -29,10 +29,10 @@ pub struct MapperOptions {
 /// How a fixture's attributes set its channels. This is worked out once, when the code loads.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mapper {
-    /// The value of each channel if nothing sets it.
+    /// The value of each channel if nothing sets it. Empty for a cell, as its fixture has them.
     defaults: Vec<u8>,
     dimmers: Vec<Ranged>,
-    emitters: Vec<(EmitterKind, Output)>,
+    emitters: Vec<EmitterChannel>,
     /// How colours are mixed from the emitters.
     additive: Option<Additive>,
     /// Cyan, magenta and yellow, by the colour that each takes away: red, green or blue.
@@ -47,6 +47,8 @@ pub struct Mapper {
     controls: Choice,
     /// What dims the fixture.
     dimming: Dimming,
+    /// The level of a dimmer without a channel of its own, if nothing sets it.
+    level: f32,
 }
 
 /// A channel that turns the fixture.
@@ -56,6 +58,14 @@ struct Angle {
     output: Output,
     /// From one end to the other, in degrees. Negative if it is inverted.
     range: f32,
+    has_default: bool,
+}
+
+/// A channel for a light source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EmitterChannel {
+    kind: EmitterKind,
+    output: Output,
     has_default: bool,
 }
 
@@ -131,22 +141,34 @@ enum Dimming {
 }
 
 impl Mapper {
-    /// The channels must be those of one of the definition's modes.
+    /// How the channels that belong to a cell are set, or those that belong to none. `channels` must be
+    /// all those of one of the definition's modes.
     pub fn new(
         definition: &FixtureDefinition,
         channels: &[ChannelSpec],
         options: MapperOptions,
+        cell: Option<usize>,
     ) -> Self {
-        let mut mapper = Self {
-            defaults: channels.iter().map(|c| c.default.unwrap_or(0)).collect(),
-            ..Self::default()
-        };
+        let mut mapper = Self::default();
+        if cell.is_none() {
+            mapper.defaults = channels.iter().map(|c| c.default.unwrap_or(0)).collect();
+        } else if attributes(channels, None).contains(&Attribute::Dimmer) {
+            // Cells are lit, so that the dimmer of the whole fixture is all that is needed.
+            mapper.level = 1.0;
+        }
         for (i, channel) in channels.iter().enumerate() {
+            if channel.cell != cell {
+                continue;
+            }
             let output = Output::new(i, channels);
             match channel.attribute {
                 Some(AttributePath::Dimmer) => mapper.dimmers.push(Ranged::new(output, channel)),
                 Some(AttributePath::Color(ColorChannel::Emitter(emitter))) => {
-                    mapper.emitters.push((emitter, output));
+                    mapper.emitters.push(EmitterChannel {
+                        kind: emitter,
+                        output,
+                        has_default: channel.default.is_some(),
+                    });
                 }
                 Some(AttributePath::Color(ColorChannel::Cyan)) => {
                     mapper.subtractive.push((0, output));
@@ -221,11 +243,11 @@ impl Mapper {
             }
         }
         if !mapper.emitters.is_empty() {
-            let kinds = mapper.emitters.iter().map(|(emitter, _)| *emitter);
+            let kinds = mapper.emitters.iter().map(|emitter| emitter.kind);
             let additive = Additive::new(kinds.collect(), &definition.physical, options.white);
             mapper.additive = Some(additive);
         }
-        let visible = |(emitter, _): &(EmitterKind, Output)| *emitter != EmitterKind::Uv;
+        let visible = |emitter: &EmitterChannel| emitter.kind != EmitterKind::Uv;
         mapper.dimming = if !mapper.dimmers.is_empty() {
             Dimming::Channels
         } else if mapper.emitters.iter().any(visible) {
@@ -304,16 +326,16 @@ impl Mapper {
         };
         let level = match self.dimming {
             // The defaults must not light it up, as nothing could turn that off.
-            Dimming::Emitters => dimmer.unwrap_or(0.0).clamp(0.0, 1.0),
+            Dimming::Emitters => dimmer.unwrap_or(self.level).clamp(0.0, 1.0),
             _ => 1.0,
         };
         let levels = additive.levels(&color.unwrap_or(Color::WHITE));
-        for (emitter, output) in &self.emitters {
-            let has_default = output.default(&self.defaults) != 0;
-            if color.is_none() && has_default && self.dimming != Dimming::Emitters {
+        for emitter in &self.emitters {
+            if color.is_none() && emitter.has_default && self.dimming != Dimming::Emitters {
                 continue;
             }
-            output.set(slots, levels[*emitter as usize] * level);
+            let amount = levels[emitter.kind as usize] * level;
+            emitter.output.set(slots, amount);
         }
     }
 
@@ -350,7 +372,7 @@ impl Mapper {
     }
 
     fn map_shutter(&self, values: &AttributeValues, dimmer: Option<f32>, slots: &mut [u8]) {
-        let dark = self.dimming == Dimming::Shutter && dimmer.unwrap_or(0.0) <= 0.0;
+        let dark = self.dimming == Dimming::Shutter && dimmer.unwrap_or(self.level) <= 0.0;
         let strobe = match values.get(Attribute::Strobe) {
             Some(AttributeValue::Strobe(strobe)) => Some(strobe),
             _ => None,

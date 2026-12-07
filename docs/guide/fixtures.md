@@ -112,9 +112,12 @@ wash1.raw('Macro').set(40)       // by channel name from the definition
 
 ```ts
 const bar = fixture(LedBar16, { id: 'bar', patch: '2.1', mode: '48ch' })
-bar.cells             // Fixture[]: one per pixel, each with its own color/dimmer
+bar.cells             // one per pixel, each with its own color and dimmer
 bar.cells[0].color.set('red')
+bar.color.set('blue')   // all of them
 ```
+
+A fixture has the attributes of its cells as well as its own. Setting one sets it for every cell, and the last call wins. If the fixture has a dimmer for all of it, `bar.dimmer` is just that, and the cells' own dimmers start at full.
 
 Cells have positions derived from the definition's physical layout, so spatial effects treat them like individual fixtures.
 

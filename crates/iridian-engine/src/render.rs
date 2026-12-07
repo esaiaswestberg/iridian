@@ -15,7 +15,7 @@ pub type Overlay = Vec<(Place, Value)>;
 pub struct Renderer {
     universes: Universes,
     blackout: bool,
-    /// Of each fixture. Kept to avoid allocating them for every frame.
+    /// Of each part of each fixture. Kept to avoid allocating them for every frame.
     attributes: Vec<AttributeValues>,
     /// What each fixture was last told to do, and when, by its id.
     actions: HashMap<String, (String, Duration)>,
@@ -35,18 +35,21 @@ impl Renderer {
         self.universes.clear();
         self.attributes.clone_from(&show.base.attributes);
         for (place, value) in overlay {
-            if let (Place::Attribute(fixture, attribute), Value::Attribute(value)) = (place, value)
-                && let Some(attributes) = self.attributes.get_mut(*fixture)
+            if let (Place::Attribute(part, attribute), Value::Attribute(value)) = (place, value)
+                && let Some(attributes) = self.attributes.get_mut(*part)
             {
                 attributes.set(*attribute, *value);
             }
         }
-        for (fixture, values) in show.fixtures.iter().zip(&mut self.attributes) {
-            trigger(&mut self.actions, fixture, values, tick);
+        for fixture in &show.fixtures {
+            let values = &mut self.attributes[fixture.first_part..][..fixture.parts.len()];
+            trigger(&mut self.actions, fixture, &mut values[0], tick);
             let slots: &mut Slots = self.universes.slots_mut(fixture.universe, tick);
             let first = usize::from(fixture.address) - 1;
             let slots = &mut slots[first..first + fixture.channels.len()];
-            fixture.mapper.map(values, slots);
+            for (part, values) in fixture.parts.iter().zip(values) {
+                part.mapper.map(values, slots);
+            }
         }
         for (universe, channels) in &show.base.raw {
             let slots = self.universes.slots_mut(*universe, tick);
@@ -75,8 +78,9 @@ fn trigger(
     values: &mut AttributeValues,
     tick: Tick,
 ) {
+    let mapper = &fixture.parts[0].mapper;
     let action = match values.get(Attribute::Control) {
-        Some(AttributeValue::Action(Some(index))) => fixture.mapper.action(index),
+        Some(AttributeValue::Action(Some(index))) => mapper.action(index),
         _ => None,
     };
     let Some(action) = action else {
@@ -91,7 +95,7 @@ fn trigger(
         }
     };
     let elapsed = tick.time.saturating_sub(started).as_secs_f64();
-    let hold = fixture.mapper.hold(action);
+    let hold = mapper.hold(action);
     if hold.is_some_and(|hold| elapsed >= hold) {
         values.set(Attribute::Control, AttributeValue::Action(None));
     }
@@ -151,6 +155,7 @@ mod tests {
     fn level(value: f32) -> (Target, Value) {
         let target = Target::Attribute {
             fixture: "a".into(),
+            cell: None,
             attribute: Attribute::Dimmer,
         };
         (target, Value::Attribute(AttributeValue::Scalar(value)))
@@ -245,10 +250,11 @@ mod tests {
         let mut show = dimmer(&[]);
         let fixture = &mut show.fixtures[0];
         fixture.channels = definition.as_ref().unwrap().modes["2ch"].clone();
-        fixture.mapper = Mapper::new(
+        fixture.parts[0].mapper = Mapper::new(
             &definition.unwrap(),
             &fixture.channels,
             MapperOptions::default(),
+            None,
         );
         let mut renderer = Renderer::new();
         let mut at = |seconds, action| {

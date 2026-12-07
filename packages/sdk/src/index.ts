@@ -34,6 +34,7 @@ export {
 export {
   fixture,
   type AnyFixture,
+  type Cell,
   type Fixture,
   type FixtureOptions,
   type PatchOptions,
