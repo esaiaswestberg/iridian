@@ -1,0 +1,9 @@
+{
+  "$schema": "../../packages/sdk/iridian.schema.json",
+  "name": "MIDI Controller",
+  "outputs": [{ "type": "artnet", "universe": 1, "host": "127.0.0.1" }],
+  "inputs": {
+    "midi": { "Controller": { "match": "nanoKONTROL2" } },
+    "osc": { "port": 9000, "host": "127.0.0.1" }
+  }
+}

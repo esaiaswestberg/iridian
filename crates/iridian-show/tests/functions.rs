@@ -38,6 +38,9 @@ impl Rig {
         let log = Arc::default();
         let rig = Self { dir, socket, log };
         rig.save(code);
+        // Otherwise, the system reports that they were created once the project is open, and the code
+        // is loaded again in the middle of a test.
+        std::thread::sleep(Duration::from_millis(500));
         rig
     }
 

@@ -1,5 +1,6 @@
 // Checks that the TypeScript in the guides compiles, as if each guide were one file. What a guide
-// needs but does not explain can go in an HTML comment.
+// needs but does not explain can go in an HTML comment. What does not work yet is marked with
+// ```ts not-yet.
 
 import console from 'node:console'
 import { readFileSync } from 'node:fs'
@@ -7,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { exit } from 'node:process'
 import ts from 'typescript'
 
-const guides = ['fixtures', 'groups']
+const guides = ['controls', 'fixtures', 'groups', 'inputs', 'show-lock']
 
 const root = dirname(import.meta.dirname)
 // A project that has all the packages.
@@ -52,7 +53,7 @@ const program = ts.createProgram([...files.keys()], options, host)
 const errors = ts.getPreEmitDiagnostics(program)
 for (const { file, start, messageText } of errors) {
   const line = file ? file.getLineAndCharacterOfPosition(start ?? 0).line + 1 : 0
-  const name = file?.fileName.replace(/.*\/(\w+)-guide\.ts$/, 'docs/guide/$1.md')
+  const name = file?.fileName.replace(/.*\/([\w-]+)-guide\.ts$/, 'docs/guide/$1.md')
   console.error(`${name}:${line}: ${ts.flattenDiagnosticMessageText(messageText, '\n')}`)
 }
 if (errors.length > 0) exit(1)

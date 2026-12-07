@@ -2,6 +2,16 @@
 
 Surfaces and their controls are **declared in code**. The UI renders them and lets you operate them. You cannot add or move controls by dragging in the UI. Change the code instead; with hot reload the change shows up as soon as you save.
 
+<!--
+```ts
+import { fixture, group } from '@iridian/sdk'
+import { MovingSpot, MovingWash } from '@iridian/fixtures-generic'
+
+const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
+const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.101', mode: '10ch' })])
+```
+-->
+
 ## Surfaces
 
 ```ts
@@ -69,7 +79,6 @@ Every control is a **signal**: a value that changes over time. Use signals where
 washes.dimmer.set(master)              // pass the signal itself
 spots.pan.set(() => pos.value.x)       // called in every frame
 spots.tilt.set(() => pos.value.y)
-chase.bpm = speed
 ```
 
 Make signals of your own, or derive them from others:
@@ -89,10 +98,10 @@ Call a function when something changes:
 ```ts
 import { onChange } from '@iridian/sdk'
 
-master.onChange((value, previous) => ...)
-onChange(() => master.value > 0.5, (loud) => ...)   // works for anything made of signals
-strobe.onPress(() => ...)
-strobe.onRelease(() => ...)
+master.onChange((value, previous) => console.log(previous, value))
+onChange(() => master.value > 0.5, (loud) => console.log(loud))   // anything made of signals
+strobe.onPress(() => console.log('pressed'))
+strobe.onRelease(() => console.log('released'))
 ```
 
 `onChange` returns a function that stops it.
