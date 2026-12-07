@@ -147,7 +147,8 @@ class Address extends State<number> implements OscSignal {
       this.#from = from
       for (const binding of this.#bindings.keys()) binding.refreshFeedback()
     }
-    const first = args.find((arg) => typeof arg === 'number' || typeof arg === 'boolean')
+    // Anyone can send anything, such as NaN.
+    const first = args.find((arg) => Number.isFinite(arg) || typeof arg === 'boolean')
     if (first !== undefined) this.put(Number(first))
     for (const [binding, range] of this.#bindings) {
       const level = toLevel(this.latest(), range)

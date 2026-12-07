@@ -793,6 +793,8 @@ front.dimmer.set(osc('/level'))",
     assert_eq!(show.logged(), ["level 0.5"]);
     send(&show, "/level", &[OscValue::Bool(true)], true);
     send(&show, "/level", &[OscValue::Text("x".into())], false);
+    send(&show, "/level", &number(f64::NAN), false);
+    send(&show, "/level", &number(f64::INFINITY), false);
     assert_eq!(dimmer(&show.next()), 1.0);
     show.logged();
     // However short a tap is, it is noticed in two frames.
