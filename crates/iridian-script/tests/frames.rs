@@ -256,3 +256,98 @@ fn a_handler_that_throws_or_hangs_does_not_affect_others() {
         ["Error: oops. This is in an onChange handler", hung, hung]
     );
 }
+
+#[test]
+fn timers_follow_the_time_of_frames() {
+    let mut show = Show::new(
+        "const log = (what: string) => () => console.log(what)
+        setTimeout(log('500'), 500)
+        setTimeout(log('b'), 200)
+        setTimeout(log('a'), 100)
+        setTimeout(log('next'))
+        const never = setTimeout(log('never'), 100)
+        clearTimeout(never)
+        clearTimeout(undefined)
+        clearTimeout(12345)
+        let n = 0
+        const id = setInterval(() => {
+            console.log('every 250')
+            if (++n === 3) clearInterval(id)
+        }, 250)
+        setTimeout(() => setTimeout(log('nested')), 600)",
+    );
+    let expected = [
+        (2, "a"),
+        (3, "b"),
+        (4, "every 250"),
+        (6, "500"),
+        (6, "every 250"),
+        (8, "nested"),
+        (9, "every 250"),
+    ];
+    // Delays count from the first frame, which is also the first chance to call anything.
+    show.next();
+    assert_eq!(show.logged(), ["next"]);
+    for frame in 2..15 {
+        show.next();
+        let now = expected.iter().filter(|(at, _)| *at == frame);
+        let now: Vec<_> = now.map(|(_, what)| *what).collect();
+        assert_eq!(show.logged(), now, "frame {frame}");
+    }
+}
+
+#[test]
+fn intervals_do_not_catch_up() {
+    let mut show = Show::new("setInterval(() => console.log('tick'), 10)");
+    show.next();
+    show.logged();
+    show.frame += 100;
+    show.next();
+    assert_eq!(show.logged(), ["tick"]);
+    show.next();
+    assert_eq!(show.logged(), ["tick"]);
+}
+
+#[test]
+fn timers_that_fail_do_not_affect_others() {
+    let mut show = Show::new(
+        "setTimeout(() => { throw new Error('oops') })
+        setInterval(() => { for (;;) {} })
+        setTimeout(() => console.log('fine'))
+        const tell = (f: () => unknown) => { try { f() } catch (e) { console.log((e as Error).message) } }
+        tell(() => setTimeout('code' as any))
+        tell(() => setTimeout(() => {}, '1' as any))",
+    );
+    for _ in 0..3 {
+        show.next();
+    }
+    assert_eq!(
+        show.logged(),
+        [
+            "This must be a function, not \"code\"",
+            "The delay of setTimeout must be a number, not \"1\"",
+            "Error: oops. This is in a setTimeout function",
+            "This took more than 250 ms, so it was stopped: a setInterval function. It is not called again until the code changes",
+            "fine",
+        ]
+    );
+}
+
+#[test]
+fn promises_can_wait_for_timers() {
+    let mut show = Show::new(
+        "const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+        const run = async () => { await wait(200); front.dimmer.set(0.5); await wait(200); console.log('done') }
+        void run()",
+    );
+    let mut lit = 0;
+    for frame in 1..=10 {
+        let update = show.next();
+        if lit == 0 && !update.values.is_empty() {
+            assert_eq!(dimmer(&update), 0.5);
+            lit = frame;
+        }
+    }
+    assert_eq!(lit, 3);
+    assert_eq!(show.logged(), ["done"]);
+}
