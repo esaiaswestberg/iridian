@@ -1,6 +1,7 @@
 import { allAttributes, type AttributeName, releaseLayer } from './attribute'
 import { bridge, checkNumber } from './bridge'
 import { type NumberInput, Parameter } from './parameter'
+import { onGo } from './recording'
 
 /** How a layer combines with those below it. */
 export type Blend = 'htp' | 'ltp' | 'override' | 'add' | 'multiply'
@@ -121,6 +122,7 @@ class OwnLayer implements Layer {
 
   release(fade = 0): void {
     checkNumber(fade, 'The fade time')
+    if (onGo(() => this.release(fade))) return
     releaseLayer(this.name, fade)
   }
 }

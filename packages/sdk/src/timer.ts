@@ -1,6 +1,7 @@
 import { checkNumber, insideIridian } from './bridge'
 import { Callback, frameTime } from './callback'
 import { onFrame } from './frame'
+import { onGo } from './recording'
 
 interface Timer {
   readonly callback: Callback<[]>
@@ -27,6 +28,7 @@ function start(
   delay: number | undefined,
 ): number {
   if (delay !== undefined) checkNumber(delay, `The delay of ${name}`)
+  if (onGo(() => void start(name, callback, delay))) return 0
   const seconds = Math.min(Math.max(delay ?? 0, 0), LONGEST) / 1000
   timers.set(++last, {
     callback: new Callback(callback, `a ${name} function`),

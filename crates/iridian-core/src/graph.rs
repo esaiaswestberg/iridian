@@ -17,9 +17,10 @@ use iridian_fixtures::{
 use crate::{
     Location, Surfaces, UNIVERSE_SIZE, UniverseId,
     layer::{BUILT_IN, Layer, LayerDeclaration, PROGRAMMER},
+    playback::PlaybackCommand,
     show::{
-        Declarations, EffectDeclaration, FixtureDeclaration, FixturePatch, GroupDeclaration, Owner,
-        Target, Value, part_name,
+        CueStackDeclaration, CueTiming, Declarations, EffectDeclaration, FixtureDeclaration,
+        FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
     },
 };
 
@@ -105,6 +106,26 @@ pub struct Effect {
     pub keep: bool,
 }
 
+/// A cue stack of a show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CueStack {
+    pub name: Arc<str>,
+    /// The position of its layer.
+    pub layer: usize,
+    pub tracking: bool,
+    pub cues: Vec<Cue>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cue {
+    pub name: Arc<str>,
+    pub timing: CueTiming,
+    /// What happens on GO.
+    pub actions: Vec<PlaybackCommand>,
+    /// Everything that is set in this cue, also by earlier ones. These are positions of writes.
+    pub state: BTreeMap<(usize, Attribute), usize>,
+}
+
 /// Tells shows apart that are otherwise the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphId(u64);
@@ -128,6 +149,7 @@ pub struct ShowGraph {
     /// From the lowest to the highest.
     pub layers: Vec<Layer>,
     pub effects: Vec<Effect>,
+    pub cue_stacks: Vec<CueStack>,
     pub writes: Vec<PlacedWrite>,
 }
 
@@ -168,11 +190,13 @@ impl ShowGraph {
 
         let layers = check_layers(&declarations.layers, &mut problems);
         let effects = check_effects(&declarations.effects, &layers, &mut problems);
+        let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
         let mut show = Self {
             id: GraphId::new(),
             parts,
             layers,
             effects,
+            cue_stacks,
             writes: Vec::new(),
             groups: declarations.groups.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
@@ -193,6 +217,7 @@ impl ShowGraph {
                     }),
                 }
             }
+            show.fill_cues(&declarations.cue_stacks);
         }
         if problems.is_empty() {
             Ok(show)
@@ -437,6 +462,35 @@ fn check_effects(
     effects
 }
 
+fn check_stacks(
+    declarations: &[CueStackDeclaration],
+    layers: &[Layer],
+    problems: &mut Vec<Problem>,
+) -> Vec<CueStack> {
+    let mut stacks = Vec::new();
+    for declaration in declarations {
+        let cues = declaration.cues.iter().map(|cue| Cue {
+            name: cue.timing.name.as_str().into(),
+            timing: cue.timing.clone(),
+            actions: cue.actions.clone(),
+            state: BTreeMap::new(),
+        });
+        match find_layer(layers, &declaration.layer) {
+            Ok(layer) => stacks.push(CueStack {
+                name: declaration.name.as_str().into(),
+                layer,
+                tracking: declaration.tracking,
+                cues: cues.collect(),
+            }),
+            Err(message) => problems.push(Problem {
+                message,
+                location: declaration.declared_at.clone(),
+            }),
+        }
+    }
+    stacks
+}
+
 /// The position of a layer.
 fn find_layer(layers: &[Layer], name: &str) -> Result<usize, String> {
     let position = layers.iter().position(|layer| layer.name == name);
@@ -500,6 +554,16 @@ impl ShowGraph {
                             effect.ok_or_else(|| format!("There is no effect '{name}'"))?;
                         (self.effects[effect].layer, PlaceOwner::Effect(effect))
                     }
+                    Owner::Cue { stack, cue } => {
+                        let missing = || format!("There is no cue '{cue}' in '{stack}'");
+                        let mut stacks = self.cue_stacks.iter();
+                        let stack = stacks.position(|other| *other.name == **stack);
+                        let stack = stack.ok_or_else(missing)?;
+                        let found = &self.cue_stacks[stack];
+                        let position = found.cues.iter().position(|other| *other.name == **cue);
+                        let cue = position.ok_or_else(missing)?;
+                        (found.layer, PlaceOwner::Cue { stack, cue })
+                    }
                 };
                 if let Some(only) = &self.layers[layer].attributes
                     && !only.contains(attribute)
@@ -545,6 +609,43 @@ impl ShowGraph {
         Ok(Place::Channel(universe, channel as usize - 1))
     }
 
+    /// Finds out what is set in each cue.
+    fn fill_cues(&mut self, declarations: &[CueStackDeclaration]) {
+        let mut states: Vec<Vec<BTreeMap<_, _>>> = self
+            .cue_stacks
+            .iter()
+            .map(|stack| vec![BTreeMap::new(); stack.cues.len()])
+            .collect();
+        for (i, write) in self.writes.iter().enumerate() {
+            if let Place::Attribute {
+                owner: PlaceOwner::Cue { stack, cue },
+                part,
+                attribute,
+            } = write.place
+            {
+                states[stack][cue].insert((part, attribute), i);
+            }
+        }
+        for ((i, declaration), states) in declarations.iter().enumerate().zip(states) {
+            let mut before = BTreeMap::new();
+            for ((j, cue), own) in declaration.cues.iter().enumerate().zip(states) {
+                if cue.timing.release || !declaration.tracking {
+                    before.clear();
+                }
+                for target in &cue.releases {
+                    if let Ok(Place::Attribute {
+                        part, attribute, ..
+                    }) = self.resolve(target)
+                    {
+                        before.remove(&(part, attribute));
+                    }
+                }
+                before.extend(own);
+                self.cue_stacks[i].cues[j].state = before.clone();
+            }
+        }
+    }
+
     /// The position of a layer.
     pub fn layer(&self, name: &str) -> Result<usize, String> {
         find_layer(&self.layers, name)
@@ -557,6 +658,11 @@ pub enum PlaceOwner {
     /// Code that writes to a layer.
     Layer(usize),
     Effect(usize),
+    /// A cue of a stack.
+    Cue {
+        stack: usize,
+        cue: usize,
+    },
 }
 
 /// Where a value goes in a show.

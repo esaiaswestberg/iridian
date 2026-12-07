@@ -24,6 +24,7 @@ pub struct Declarations {
     pub osc: bool,
     pub layers: Vec<LayerDeclaration>,
     pub effects: Vec<EffectDeclaration>,
+    pub cue_stacks: Vec<CueStackDeclaration>,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
@@ -49,6 +50,41 @@ pub struct EffectDeclaration {
     pub keep: bool,
     #[serde(skip)]
     pub declared_at: Option<Location>,
+}
+
+/// A call to `cueStack()`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CueStackDeclaration {
+    pub name: String,
+    pub layer: String,
+    /// Whether cues keep what earlier ones have set.
+    pub tracking: bool,
+    #[serde(skip)]
+    pub cues: Vec<CueDeclaration>,
+    #[serde(skip)]
+    pub declared_at: Option<Location>,
+}
+
+/// A call to `cue()`. What it sets is among [`Declarations::values`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct CueDeclaration {
+    pub timing: CueTiming,
+    /// What it releases.
+    pub releases: Vec<Target>,
+    /// What happens on GO.
+    pub actions: Vec<PlaybackCommand>,
+}
+
+/// What is said about a cue.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueTiming {
+    /// Different from those of the others in its stack.
+    pub name: String,
+    /// How long it takes to fade, in seconds.
+    pub fade: f64,
+    /// Whether it releases everything that was set before it.
+    pub release: bool,
 }
 
 /// A call to `midi()`.
@@ -150,6 +186,11 @@ pub enum Owner {
     Effect {
         name: String,
     },
+    Cue {
+        stack: String,
+        /// Its name.
+        cue: String,
+    },
 }
 
 impl Default for Owner {
@@ -180,6 +221,7 @@ impl fmt::Display for Target {
                     Owner::Layer { name } if name == BASE => Ok(()),
                     Owner::Layer { name } => write!(f, " in layer '{name}'"),
                     Owner::Effect { name } => write!(f, " in effect '{name}'"),
+                    Owner::Cue { stack, cue } => write!(f, " in cue '{cue}' of '{stack}'"),
                 }
             }
             Self::Parameter { what, .. } => f.write_str(what),

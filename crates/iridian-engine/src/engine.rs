@@ -111,7 +111,7 @@ impl Engine {
                 let before = show.attributes.swap(Some(Arc::new(attributes)));
                 spare = before.and_then(Arc::into_inner).unwrap_or_default();
                 shared.frame.store(frame.clone());
-                publish(frame, tick, renderer.moment(tick.next));
+                publish(frame, tick, renderer.moment(&show.graph, tick.next));
             }
         })?;
         Ok(Self {

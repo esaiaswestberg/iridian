@@ -6,6 +6,7 @@ import { assign, once, Source, unassign } from './frame'
 import { type Generator, OwnGenerator } from './generator'
 import type { Layer } from './layer'
 import { clockOf, isActive } from './playback'
+import { recording } from './recording'
 import type { Signal } from './signal'
 
 /** What a function that sets an attribute in every frame can use. */
@@ -353,8 +354,18 @@ const ALONE: GroupPlace = { index: 0, count: 1 }
 
 /** What sets an attribute that is set with these options. */
 export function ownerOf(options: SetOptions | undefined): Owner {
-  const layer = options?.layer ?? 'base'
-  const name = typeof layer === 'object' && layer !== null ? layer.name : layer
+  const cue = recording()
+  if (!cue) return layerOwner(options?.layer ?? 'base')
+  if (options?.layer !== undefined) {
+    throw new Error('A cue sets everything in the layer of its stack, so it cannot say which')
+  }
+  return cue.owner
+}
+
+export function layerOwner(
+  layer: NonNullable<SetOptions['layer']>,
+): Extract<Owner, { type: 'layer' }> {
+  const name = typeof layer === 'object' && (layer as unknown) !== null ? layer.name : layer
   if (typeof name !== 'string') {
     throw new TypeError(`A layer must be one or its name, not ${bridge().inspect(layer)}`)
   }
@@ -422,6 +433,7 @@ export class OwnAttribute implements SettableAttribute {
       if (!targets) layerTargets.set(owner.name, (targets = new Set()))
       targets.add(target)
     }
+    recording()?.releases.delete(target)
     const generator = source.value
     if (generator instanceof OwnGenerator) {
       const { fixture, cell, attribute } = this.#address
@@ -451,12 +463,15 @@ export class OwnAttribute implements SettableAttribute {
   }
 
   release(options?: ReleaseOptions): void {
-    const target = this.#targets.get(ownerKey(ownerOf(options)))
+    const owner = ownerOf(options)
+    const cue = recording()
+    if (cue) cue.releases.add(this.#target(owner))
+    const target = this.#targets.get(ownerKey(owner))
     if (target !== undefined) unassign(target, fadeOf(options))
   }
 
   get output(): unknown {
-    const numbers = bridge().output(this.#target(ownerOf(undefined)))
+    const numbers = bridge().output(this.#target(layerOwner('base')))
     return numbers.length === 0 ? this.#codec.initial : this.#codec.read(numbers)
   }
 }

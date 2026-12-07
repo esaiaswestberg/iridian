@@ -1,5 +1,6 @@
 import { bridge } from './bridge'
 import { Callback } from './callback'
+import { onGo } from './recording'
 
 /** A value that changes over time, such as that of a fader. */
 export interface Signal<T> {
@@ -85,6 +86,7 @@ export class State<T> extends Readable<T> implements WritableSignal<T> {
 
   /** Changes the value, on behalf of the project's code. */
   protected write(value: T): void {
+    if (onGo(() => this.write(value))) return
     if (active) throw new Error('A computed signal must not change other signals')
     if (frozen) pending.set(this, value)
     else this.put(value)

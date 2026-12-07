@@ -14,10 +14,11 @@ use iridian_core::{
     control::{ControlInput, ControlValue},
     generator::{Generated, Generator},
     layer::LayerDeclaration,
-    playback::Moment,
+    playback::{Moment, PlaybackCommand},
     show::{
-        Command, Declarations, EffectDeclaration, FixtureDeclaration, FixturePatch,
-        GroupDeclaration, MidiDeclaration, Release, Setting, Target, Value, Write,
+        Command, CueDeclaration, CueStackDeclaration, CueTiming, Declarations, EffectDeclaration,
+        FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration, Release, Setting,
+        Target, Value, Write,
     },
 };
 use iridian_fixtures::{
@@ -45,6 +46,7 @@ struct Context {
     groups: Vec<GroupDeclaration>,
     layers: Vec<LayerDeclaration>,
     effects: Vec<EffectDeclaration>,
+    cue_stacks: Vec<CueStackDeclaration>,
     surfaces: Surfaces,
     /// By the position of the control.
     controls: Vec<ControlState>,
@@ -124,6 +126,7 @@ pub fn set_up(
         groups: Vec::new(),
         layers: Vec::new(),
         effects: Vec::new(),
+        cue_stacks: Vec::new(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
         kept,
@@ -226,6 +229,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         groups: std::mem::take(&mut context.groups),
         layers: std::mem::take(&mut context.layers),
         effects: std::mem::take(&mut context.effects),
+        cue_stacks: std::mem::take(&mut context.cue_stacks),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
         osc: context.uses_osc,
@@ -376,6 +380,55 @@ fn op_declare_effect(
     effect.declared_at = locate(&context.project, url, line.into(), column.into());
     context.effects.push(effect);
     Ok(())
+}
+
+/// Returns a number for a cue stack, to add cues to it with.
+#[op2]
+#[smi]
+fn op_declare_cue_stack(
+    state: &mut OpState,
+    #[serde] mut stack: CueStackDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    let error = |message| Err(JsErrorBox::generic(message));
+    let name = &stack.name;
+    if context.loaded {
+        return error(format!(
+            "Cue stack '{name}' comes too late. Make cue stacks while the code loads"
+        ));
+    }
+    if let Some(other) = context.cue_stacks.iter().find(|other| other.name == *name) {
+        let at = other.declared_at.as_ref();
+        let at = at.map_or(String::new(), |location| format!(", at {location}"));
+        return error(format!("There is already a cue stack named '{name}'{at}"));
+    }
+    stack.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.cue_stacks.push(stack);
+    Ok(context.cue_stacks.len() as u32 - 1)
+}
+
+/// Adds a cue to a stack. `releases` are the numbers of targets.
+#[op2]
+fn op_add_cue(
+    state: &mut OpState,
+    #[smi] stack: u32,
+    #[serde] timing: CueTiming,
+    #[serde] releases: Vec<usize>,
+    #[serde] actions: Vec<PlaybackCommand>,
+) {
+    let context = state.borrow_mut::<Context>();
+    let releases = releases.into_iter().filter_map(|i| context.values.get(i));
+    let releases = releases.map(|value| value.target.clone()).collect();
+    if let Some(stack) = context.cue_stacks.get_mut(stack as usize) {
+        stack.cues.push(CueDeclaration {
+            timing,
+            releases,
+            actions,
+        });
+    }
 }
 
 /// Returns a number for a surface, to add controls to it with.
@@ -820,6 +873,16 @@ struct MomentInfo {
     declared_bpm: Option<f32>,
     applied: u64,
     effects: Vec<EffectInfo>,
+    stacks: Vec<StackInfo>,
+}
+
+#[derive(serde::Serialize)]
+struct StackInfo {
+    name: String,
+    current: Option<String>,
+    used: Vec<String>,
+    steps: u64,
+    recent: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -843,6 +906,13 @@ fn op_now(state: &mut OpState) -> MomentInfo {
         time: effect.time,
         beat: effect.beat,
     });
+    let stacks = now.playback.stacks.iter().map(|stack| StackInfo {
+        name: stack.name.to_string(),
+        current: stack.current.as_deref().map(Into::into),
+        used: stack.used.iter().map(|name| name.to_string()).collect(),
+        steps: stack.steps,
+        recent: stack.recent.iter().map(|name| name.to_string()).collect(),
+    });
     MomentInfo {
         time: now.time.as_secs_f64(),
         beat: now.beat,
@@ -850,6 +920,7 @@ fn op_now(state: &mut OpState) -> MomentInfo {
         declared_bpm: now.declared_bpm,
         applied: now.applied.seq,
         effects: effects.collect(),
+        stacks: stacks.collect(),
     }
 }
 
@@ -868,6 +939,8 @@ deno_core::extension!(
         op_add_to_group,
         op_declare_layer,
         op_declare_effect,
+        op_declare_cue_stack,
+        op_add_cue,
         op_declare_surface,
         op_declare_control,
         op_control_value,

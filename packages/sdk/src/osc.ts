@@ -3,6 +3,7 @@ import { bridge, checkNumber, clamp, type OscArg } from './bridge'
 import { Callback } from './callback'
 import type { Button, Encoder, Fader, TriggerButton } from './control'
 import { later, onInput } from './input'
+import { onGo } from './recording'
 import { type Signal, State } from './signal'
 
 /** What comes with an OSC message. `null` stands for what is not supported. */
@@ -125,6 +126,7 @@ export const osc: Osc = Object.assign(
       if (!Array.isArray(args)) {
         throw new TypeError(`The arguments must be a list, not ${bridge().inspect(args)}`)
       }
+      if (onGo(() => this.send(to, address, args))) return
       bridge().command({ type: 'osc', to, address, args: args.map(encode) })
     },
     float: (value: number): OscFloat => new Float(value),

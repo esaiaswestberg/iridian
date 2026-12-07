@@ -76,7 +76,9 @@ Only custom `gen(fn)` generators and `() => ...` callbacks run in JS.
 
 ## Cue stacks
 
-A cue stack is a state machine on the engine thread. Each cue stores recorded attribute values plus actions. GO computes a per-attribute crossfade from the current output of the stack to the target, with `fade`/`delay`/per-attribute timing. Tracking state is computed when the code loads.
+A cue stack is a state machine on the engine thread. Each cue stores recorded attribute values plus actions. GO computes a per-attribute crossfade from the current output of the stack to the target, with `fade`/`delay`/per-attribute timing. Attributes that stay with the cue that they already come from are not affected. Tracking state is computed when the code loads, as the position of a value for each attribute, so cues can have generators, signals and functions as well.
+
+Actions that the engine can do by itself (effects, the tempo and other stacks) happen on its thread. The script does the rest when it sees that the stack has gone to a cue.
 
 ## Transport and scheduling
 

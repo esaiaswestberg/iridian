@@ -1,0 +1,340 @@
+//! Cue stacks that are running.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
+
+use iridian_core::{
+    Place, ShowGraph,
+    graph::{Cue, CueStack, PlaceOwner},
+    playback::{PlaybackCommand, StackStatus},
+};
+use iridian_fixtures::{Attribute, AttributeValue};
+
+/// How many of the last cues are remembered.
+const RECENT: usize = 16;
+
+/// An attribute of a part of a fixture, by its position.
+type Spot = (usize, Attribute);
+
+/// A value, and how much of it there is, from 0 to 1.
+type Level = (AttributeValue, f32);
+
+pub struct StackState {
+    pub name: Arc<str>,
+    /// Whether it is new in this version of the code.
+    pub fresh: bool,
+    /// The position of the cue that it is at.
+    current: Option<usize>,
+    /// When it was last started. What was started later is on top.
+    pub activated: u64,
+    fades: HashMap<Spot, Fade>,
+    /// When the last fade started and ends, in seconds.
+    started: f64,
+    done: f64,
+    steps: u64,
+    recent: VecDeque<Arc<str>>,
+}
+
+/// How a value changes.
+struct Fade {
+    from: From,
+    /// The position of a write. Nothing if it is released.
+    to: Option<usize>,
+    /// In seconds.
+    start: f64,
+    length: f64,
+    /// What it was in the last frame.
+    last: Option<Level>,
+    /// What it fades from was, likewise.
+    last_from: Option<Level>,
+}
+
+#[derive(Clone, Copy)]
+enum From {
+    Nothing,
+    Fixed(AttributeValue, f32),
+    /// The position of a write, which may still change.
+    Write(usize),
+}
+
+impl Fade {
+    fn new(to: Option<usize>) -> Self {
+        Self {
+            from: From::Nothing,
+            to,
+            start: 0.0,
+            length: 0.0,
+            last: None,
+            last_from: None,
+        }
+    }
+
+    /// How much of it is over, from 0 to 1.
+    fn progress(&self, time: f64) -> f32 {
+        // The times of frames are not exact.
+        let elapsed = time - self.start;
+        if elapsed + 1e-9 >= self.length {
+            1.0
+        } else {
+            (elapsed / self.length).max(0.0) as f32
+        }
+    }
+
+    /// Starts to fade to something else.
+    fn redirect(&mut self, to: Option<usize>, at: f64, start: f64, length: f64) {
+        let progress = self.progress(at);
+        if progress >= 1.0 {
+            self.from = self.to.map_or(From::Nothing, From::Write);
+        } else if progress > 0.0 {
+            self.from = match self.last {
+                Some((value, weight)) => From::Fixed(value, weight),
+                None => From::Nothing,
+            };
+        }
+        self.to = to;
+        self.start = start;
+        self.length = length;
+    }
+
+    /// Computes what it is at a time.
+    fn advance(
+        &mut self,
+        time: f64,
+        value: &mut impl FnMut(usize) -> Option<AttributeValue>,
+    ) -> Option<Level> {
+        let progress = self.progress(time);
+        self.last = if progress >= 1.0 {
+            // The rest may use a lot of time, and is not needed again.
+            self.from = From::Nothing;
+            self.to.and_then(&mut *value).map(|value| (value, 1.0))
+        } else {
+            let from = match self.from {
+                From::Nothing => None,
+                From::Fixed(value, weight) => Some((value, weight)),
+                From::Write(i) => value(i).map(|value| (value, 1.0)),
+            };
+            self.last_from = from;
+            let to = match progress > 0.0 {
+                true => self.to.and_then(value),
+                false => None,
+            };
+            match (from, to) {
+                (None, None) => None,
+                (None, Some(to)) => Some((to, progress)),
+                (Some((from, weight)), None) => match progress > 0.0 {
+                    true => Some((from, weight * (1.0 - progress))),
+                    false => Some((from, weight)),
+                },
+                (Some((from, weight)), Some(to)) => {
+                    let mixed = from.mix(&to, progress);
+                    Some((mixed, weight + (1.0 - weight) * progress))
+                }
+            }
+        };
+        self.last
+    }
+
+    /// Whether nothing is left of it.
+    fn is_over(&self, time: f64) -> bool {
+        self.to.is_none() && self.progress(time) >= 1.0
+    }
+}
+
+impl StackState {
+    pub fn new(name: Arc<str>) -> Self {
+        Self {
+            name,
+            fresh: true,
+            current: None,
+            activated: 0,
+            fades: HashMap::new(),
+            started: 0.0,
+            done: 0.0,
+            steps: 0,
+            recent: VecDeque::new(),
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.current.is_some() || !self.fades.is_empty()
+    }
+
+    /// Carries on in another version of the show. `before` is the stack in the earlier one, by the
+    /// names of cues, and `moved` finds where an attribute is now.
+    pub fn adopt(
+        &mut self,
+        before: &[Arc<str>],
+        stack: &CueStack,
+        moved: impl Fn(Spot) -> Option<Spot>,
+    ) {
+        self.fresh = false;
+        self.current = self.current.and_then(|i| {
+            let name = before.get(i)?;
+            let same = stack.cues.iter().position(|cue| cue.name == *name);
+            same.or_else(|| Some(i.min(stack.cues.len().checked_sub(1)?)))
+        });
+        let state = self.current.map(|i| &stack.cues[i].state);
+        let fades = std::mem::take(&mut self.fades).into_iter();
+        let mut fades: HashMap<_, _> = fades
+            .filter_map(|(spot, fade)| Some((moved(spot)?, fade)))
+            .collect();
+        fades.retain(|spot, fade| {
+            let to = state.and_then(|state| state.get(spot)).copied();
+            match (fade.to, to) {
+                (None, None) => {}
+                (Some(_), Some(_)) => fade.to = to,
+                // Whether it is set is new, so it was not a part of the fade.
+                _ => *fade = Fade::new(to),
+            }
+            // The writes that it fades from may no longer be there.
+            fade.from = match fade.from {
+                From::Write(_) => match fade.last_from {
+                    Some((value, weight)) => From::Fixed(value, weight),
+                    None => From::Nothing,
+                },
+                from => from,
+            };
+            fade.to.is_some() || fade.length > 0.0
+        });
+        for (spot, write) in state.into_iter().flatten() {
+            fades
+                .entry(*spot)
+                .or_insert_with(|| Fade::new(Some(*write)));
+        }
+        self.fades = fades;
+    }
+
+    /// The cue that GO goes to.
+    fn next(&self, stack: &CueStack) -> Option<usize> {
+        let Some(current) = self.current else {
+            return (!stack.cues.is_empty()).then_some(0);
+        };
+        let is_last = current + 1 >= stack.cues.len();
+        match stack.cues[current].timing.release {
+            true if is_last => Some(0),
+            _ if is_last => None,
+            _ => Some(current + 1),
+        }
+    }
+
+    pub fn go(&mut self, stack: &CueStack, time: f64, activation: u64) -> Vec<PlaybackCommand> {
+        match self.next(stack) {
+            Some(cue) => self.go_to(stack, cue, time, activation),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn back(&mut self, stack: &CueStack, time: f64, activation: u64) -> Vec<PlaybackCommand> {
+        match self.current.and_then(|current| current.checked_sub(1)) {
+            Some(cue) => self.go_to(stack, cue, time, activation),
+            None => Vec::new(),
+        }
+    }
+
+    /// Goes to a cue. Returns what else is to be done then.
+    pub fn go_to(
+        &mut self,
+        stack: &CueStack,
+        position: usize,
+        time: f64,
+        activation: u64,
+    ) -> Vec<PlaybackCommand> {
+        let Some(cue) = stack.cues.get(position) else {
+            return Vec::new();
+        };
+        if !self.is_active() {
+            self.activated = activation;
+        }
+        self.current = Some(position);
+        self.steps += 1;
+        self.recent.push_back(cue.name.clone());
+        if self.recent.len() > RECENT {
+            self.recent.pop_front();
+        }
+        self.fade_to(Some(cue), time, cue.timing.fade);
+        cue.actions.clone()
+    }
+
+    pub fn release(&mut self, time: f64, fade: f64) {
+        self.current = None;
+        self.fade_to(None, time, fade);
+    }
+
+    /// Fades to what is set in a cue. What it has in common with the last one is not affected.
+    fn fade_to(&mut self, cue: Option<&Cue>, time: f64, length: f64) {
+        self.started = time;
+        self.done = time + length;
+        let state = cue.map(|cue| &cue.state);
+        for (spot, fade) in &mut self.fades {
+            let to = state.and_then(|state| state.get(spot)).copied();
+            if fade.to != to {
+                fade.redirect(to, time, time, length);
+            }
+        }
+        for (spot, write) in state.into_iter().flatten() {
+            self.fades.entry(*spot).or_insert_with(|| {
+                let mut fade = Fade::new(None);
+                fade.redirect(Some(*write), time, time, length);
+                fade
+            });
+        }
+    }
+
+    /// Moves on to the next frame. Calls `merge` with every value that it has.
+    pub fn advance(
+        &mut self,
+        time: f64,
+        mut value: impl FnMut(usize) -> Option<AttributeValue>,
+        merge: &mut Vec<(Spot, Level)>,
+    ) {
+        merge.clear();
+        self.fades.retain(|spot, fade| {
+            if let Some(level) = fade.advance(time, &mut value) {
+                merge.push((*spot, level));
+            }
+            !fade.is_over(time)
+        });
+    }
+
+    pub fn status(&self, show: &ShowGraph, stack: &CueStack, time: f64) -> StackStatus {
+        let next = self.next(stack);
+        let mut used = vec![false; stack.cues.len()];
+        for fade in self.fades.values() {
+            let from = match fade.from {
+                From::Write(i) => Some(i),
+                _ => None,
+            };
+            for write in from.into_iter().chain(fade.to) {
+                if let Place::Attribute {
+                    owner: PlaceOwner::Cue { cue, .. },
+                    ..
+                } = show.writes[write].place
+                {
+                    used[cue] = true;
+                }
+            }
+        }
+        // So that they are ready when it goes there.
+        let before = self.current.and_then(|current| current.checked_sub(1));
+        for cue in next.into_iter().chain(before) {
+            used[cue] = true;
+        }
+        let name = |i: usize| stack.cues[i].name.clone();
+        let length = self.done - self.started;
+        let progress = (time - self.started) / length;
+        StackStatus {
+            name: self.name.clone(),
+            current: self.current.map(name),
+            next: next.map(name),
+            progress: match length > 0.0 {
+                true => progress.clamp(0.0, 1.0) as f32,
+                false => 1.0,
+            },
+            used: (0..used.len()).filter(|i| used[*i]).map(name).collect(),
+            steps: self.steps,
+            recent: self.recent.clone(),
+        }
+    }
+}

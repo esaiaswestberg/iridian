@@ -1,13 +1,16 @@
-//! Effects that are running.
+//! What is being played: effects and cue stacks.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use iridian_core::{
     ShowGraph,
     generator::Now,
-    graph::{Effect, GraphId},
+    graph::{CueStack, Effect, GraphId},
     playback::{EffectStatus, PlaybackCommand, PlaybackStatus},
 };
+use iridian_fixtures::Attribute;
+
+use crate::cues::StackState;
 
 /// Everything that is started and stopped. It outlasts the code.
 #[derive(Default)]
@@ -16,6 +19,11 @@ pub struct Playback {
     show: Option<GraphId>,
     /// In the order of the show.
     effects: Vec<EffectState>,
+    /// Likewise.
+    pub stacks: Vec<StackState>,
+    /// The fixture and the cell of each part, and the cues of each stack.
+    parts: Vec<(String, Option<usize>)>,
+    cues: Vec<Vec<Arc<str>>>,
     /// Goes up whenever something is started.
     activations: u64,
     /// The last frame.
@@ -112,11 +120,17 @@ impl EffectState {
     }
 }
 
+/// What a source is, by its position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SourceKind {
+    Effect(usize),
+    Stack(usize),
+}
+
 /// Something that sets values in a layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Source {
-    /// The position of the effect.
-    pub effect: usize,
+    pub kind: SourceKind,
     /// How much of it there is, from 0 to 1.
     pub weight: f32,
     /// Where it is, at its own speed.
@@ -143,13 +157,55 @@ impl Playback {
             }
         });
         self.effects = effects.collect();
+        self.adopt_stacks(show);
     }
 
-    pub fn execute(&mut self, command: &PlaybackCommand) {
+    fn adopt_stacks(&mut self, show: &ShowGraph) {
+        let parts = show.fixtures.iter().flat_map(|fixture| {
+            let parts = fixture.parts.iter();
+            parts.map(|part| (fixture.id.clone(), part.cell))
+        });
+        let parts_before = std::mem::replace(&mut self.parts, parts.collect());
+        let positions: HashMap<_, _> = self.parts.iter().zip(0..).collect();
+        let moved = |(part, attribute): (usize, Attribute)| {
+            let part = *positions.get(parts_before.get(part)?)?;
+            let initial = &show.part(part).initial;
+            initial.get(attribute).map(|_| (part, attribute))
+        };
+        let cues = show.cue_stacks.iter();
+        let cues = cues.map(|stack| stack.cues.iter().map(|cue| cue.name.clone()).collect());
+        let cues_before = std::mem::replace(&mut self.cues, cues.collect());
+        let mut before: Vec<_> = std::mem::take(&mut self.stacks)
+            .into_iter()
+            .zip(cues_before)
+            .collect();
+        let stacks = show.cue_stacks.iter().map(|stack| {
+            let known = before
+                .iter()
+                .position(|(state, _)| state.name == stack.name);
+            match known.map(|i| before.swap_remove(i)) {
+                Some((mut state, cues)) => {
+                    state.adopt(&cues, stack, moved);
+                    state
+                }
+                None => StackState::new(stack.name.clone()),
+            }
+        });
+        self.stacks = stacks.collect();
+    }
+
+    /// Follows a command, at a time in seconds. Returns what else is to be done.
+    pub fn execute(
+        &mut self,
+        show: &ShowGraph,
+        command: &PlaybackCommand,
+        time: f64,
+    ) -> Vec<PlaybackCommand> {
         let find = |effects: &'_ mut Vec<EffectState>, name: &str| {
             effects.iter().position(|state| *state.name == *name)
         };
         self.activations += 1;
+        let activation = self.activations;
         match command {
             PlaybackCommand::StartEffect { name, initial } => {
                 if let Some(i) = find(&mut self.effects, name) {
@@ -175,7 +231,46 @@ impl Playback {
                 }
             }
             PlaybackCommand::Bpm { .. } | PlaybackCommand::Tap { .. } => {}
+            PlaybackCommand::Go { stack, initial } => {
+                if let Some((state, stack)) = self.stack(show, stack)
+                    && (state.fresh || !initial)
+                {
+                    return state.go(stack, time, activation);
+                }
+            }
+            PlaybackCommand::Back { stack } => {
+                if let Some((state, stack)) = self.stack(show, stack) {
+                    return state.back(stack, time, activation);
+                }
+            }
+            PlaybackCommand::GoTo {
+                stack,
+                cue,
+                initial,
+            } => {
+                if let Some((state, stack)) = self.stack(show, stack)
+                    && (state.fresh || !initial)
+                    && let Some(cue) = stack.cues.iter().position(|other| *other.name == **cue)
+                {
+                    return state.go_to(stack, cue, time, activation);
+                }
+            }
+            PlaybackCommand::ReleaseStack { stack, fade } => {
+                if let Some((state, _)) = self.stack(show, stack) {
+                    state.release(time, *fade);
+                }
+            }
         }
+        Vec::new()
+    }
+
+    fn stack<'a>(
+        &mut self,
+        show: &'a ShowGraph,
+        name: &str,
+    ) -> Option<(&mut StackState, &'a CueStack)> {
+        let i = self.stacks.iter().position(|state| *state.name == *name)?;
+        Some((&mut self.stacks[i], &show.cue_stacks[i]))
     }
 
     /// Moves on to the next frame.
@@ -202,7 +297,7 @@ impl Playback {
         &self,
         show: &ShowGraph,
         layer: usize,
-        frame: u64,
+        now: Now,
         parameter: impl Fn(usize) -> Option<f32>,
         sources: &mut Vec<Source>,
     ) {
@@ -212,21 +307,31 @@ impl Playback {
                 continue;
             }
             sources.push(Source {
-                effect: i,
+                kind: SourceKind::Effect(i),
                 weight: state.level as f32 * parameter(effect.size).unwrap_or(1.0),
                 now: Now {
-                    frame,
+                    frame: now.frame,
                     time: state.time,
                     beat: state.beat,
                 },
                 activated: state.activated,
             });
         }
+        for (i, (state, stack)) in self.stacks.iter().zip(&show.cue_stacks).enumerate() {
+            if stack.layer == layer && state.is_active() {
+                sources.push(Source {
+                    kind: SourceKind::Stack(i),
+                    weight: 1.0,
+                    now,
+                    activated: state.activated,
+                });
+            }
+        }
         sources.sort_unstable_by_key(|source| source.activated);
     }
 
     /// How it is going to be at a time.
-    pub fn status(&self, time: Duration) -> PlaybackStatus {
+    pub fn status(&self, show: &ShowGraph, time: Duration) -> PlaybackStatus {
         let last = self.last.map_or(0.0, |last| last.time);
         let ahead = (time.as_secs_f64() - last).max(0.0);
         let effects = self.effects.iter().map(|state| EffectStatus {
@@ -236,8 +341,11 @@ impl Playback {
             time: state.time + state.speed.0 * ahead,
             beat: state.beat + state.speed.1 * ahead,
         });
+        let stacks = self.stacks.iter().zip(&show.cue_stacks);
+        let stacks = stacks.map(|(state, stack)| state.status(show, stack, time.as_secs_f64()));
         PlaybackStatus {
             effects: effects.collect(),
+            stacks: stacks.collect(),
         }
     }
 }

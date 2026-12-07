@@ -1,6 +1,7 @@
 //! Frame loop, layers, cue stacks, transport, scheduling.
 
 mod clock;
+mod cues;
 mod engine;
 mod frame_loop;
 mod playback;

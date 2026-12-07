@@ -34,6 +34,14 @@ export {
   type XYValue,
 } from './control'
 export {
+  cue,
+  cueStack,
+  type Cue,
+  type CueOptions,
+  type CueStack,
+  type CueStackOptions,
+} from './cue'
+export {
   defineFixture,
   type AttributePath,
   type CellLayout,

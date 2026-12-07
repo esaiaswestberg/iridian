@@ -1,6 +1,10 @@
 //! Turns a show into channel values.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 
 use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots,
@@ -14,7 +18,7 @@ use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
 use crate::{
     Tick, Universes,
-    playback::{Playback, Source},
+    playback::{Playback, Source, SourceKind},
     tempo::Tempo,
 };
 
@@ -37,6 +41,9 @@ enum ValueRef {
     /// By its position in the overlay.
     Overlay(usize),
 }
+
+/// How many commands can follow from a single one.
+const MOST_COMMANDS: usize = 1000;
 
 /// How often what is no longer used is forgotten, in frames.
 const FORGET_INTERVAL: u64 = 1000;
@@ -61,12 +68,13 @@ pub struct Renderer {
     attributes: Vec<AttributeValues>,
     /// How far each attribute of each part has been merged.
     merges: Vec<[Merge; Attribute::ALL.len()]>,
-    /// Whether the overlay has a value for a target, by its number.
-    replaced: Vec<bool>,
+    /// The position of a target's value in the overlay, by its number.
+    replaced: Vec<Option<usize>>,
     parameters: Vec<Option<AttributeValue>>,
     /// The values that each layer and then each effect has.
     buckets: Vec<Vec<ValueRef>>,
     sources: Vec<Source>,
+    cue_values: Vec<((usize, Attribute), (AttributeValue, f32))>,
 }
 
 impl Renderer {
@@ -93,11 +101,7 @@ impl Renderer {
         time: Duration,
     ) {
         self.playback.adopt(show);
-        match command {
-            PlaybackCommand::Bpm { bpm } => self.tempo.set_bpm(*bpm, time.as_secs_f64()),
-            PlaybackCommand::Tap { at } => self.tempo.tap(*at),
-            command => self.playback.execute(command),
-        }
+        self.follow(show, vec![command.clone()], time.as_secs_f64());
         // Code that is already replaced can still be running.
         if let Some(from) = from
             && from.generation >= self.applied.generation
@@ -106,15 +110,29 @@ impl Renderer {
         }
     }
 
+    /// Follows commands, and those that follow from them.
+    fn follow(&mut self, show: &ShowGraph, commands: Vec<PlaybackCommand>, time: f64) {
+        let mut queue = VecDeque::from(commands);
+        // Cues can make each other go, without end.
+        for _ in 0..MOST_COMMANDS {
+            match queue.pop_front() {
+                None => return,
+                Some(PlaybackCommand::Bpm { bpm }) => self.tempo.set_bpm(bpm, time),
+                Some(PlaybackCommand::Tap { at }) => self.tempo.tap(at),
+                Some(command) => queue.extend(self.playback.execute(show, &command, time)),
+            }
+        }
+    }
+
     /// What is known of a time.
-    pub fn moment(&self, time: Duration) -> Moment {
+    pub fn moment(&self, show: &ShowGraph, time: Duration) -> Moment {
         Moment {
             time,
             beat: self.tempo.beat(time.as_secs_f64()),
             bpm: self.tempo.bpm(),
             declared_bpm: self.declared_bpm,
             applied: self.applied,
-            playback: Arc::new(self.playback.status(time)),
+            playback: Arc::new(self.playback.status(show, time)),
         }
     }
 
@@ -183,11 +201,11 @@ impl Renderer {
         self.merges.resize_with(show.parts, Default::default);
         self.replaced.clear();
         self.parameters.clear();
-        for value in overlay {
+        for (i, value) in overlay.iter().enumerate() {
             if self.replaced.len() <= value.number {
-                self.replaced.resize(value.number + 1, false);
+                self.replaced.resize(value.number + 1, None);
             }
-            self.replaced[value.number] = true;
+            self.replaced[value.number] = Some(i);
         }
         let written = show.writes.iter().map(|write| (write.place, &write.value));
         let live = overlay
@@ -214,10 +232,12 @@ impl Renderer {
         self.buckets
             .resize_with(show.layers.len() + show.effects.len(), Vec::new);
         let bucket = |place: Place| match place {
-            Place::Attribute { owner, .. } => Some(match owner {
-                PlaceOwner::Layer(layer) => layer,
-                PlaceOwner::Effect(effect) => show.layers.len() + effect,
-            }),
+            Place::Attribute { owner, .. } => match owner {
+                PlaceOwner::Layer(layer) => Some(layer),
+                PlaceOwner::Effect(effect) => Some(show.layers.len() + effect),
+                // These are looked up when they are needed.
+                PlaceOwner::Cue { .. } => None,
+            },
             Place::Channel(..) | Place::Parameter(_) => None,
         };
         for (i, write) in show.writes.iter().enumerate() {
@@ -249,7 +269,12 @@ impl Renderer {
     }
 
     fn is_replaced(&self, target: usize) -> bool {
-        self.replaced.get(target).copied().unwrap_or(false)
+        self.replacement(target).is_some()
+    }
+
+    /// The position of a target's value in the overlay.
+    fn replacement(&self, target: usize) -> Option<usize> {
+        self.replaced.get(target).copied().flatten()
     }
 
     fn parameter(&self, number: usize) -> Option<f32> {
@@ -268,13 +293,47 @@ impl Renderer {
         let mut sources = std::mem::take(&mut self.sources);
         let parameter = |number| self.parameter(number);
         self.playback
-            .sources(show, layer, now.frame, parameter, &mut sources);
+            .sources(show, layer, now, parameter, &mut sources);
         for source in &sources {
-            let bucket = show.layers.len() + source.effect;
             let weight = source.weight * level;
+            let bucket = match source.kind {
+                SourceKind::Effect(effect) => show.layers.len() + effect,
+                SourceKind::Stack(stack) => {
+                    self.merge_stack(show, overlay, stack, layer, weight, now);
+                    continue;
+                }
+            };
             self.merge_values(show, overlay, bucket, layer, weight, source.now, now.time);
         }
         self.sources = sources;
+    }
+
+    /// Puts the values of a cue stack on top of those below.
+    fn merge_stack(
+        &mut self,
+        show: &ShowGraph,
+        overlay: &[OverlayValue],
+        stack: usize,
+        layer: usize,
+        level: f32,
+        now: Now,
+    ) {
+        let mut stacks = std::mem::take(&mut self.playback.stacks);
+        let mut values = std::mem::take(&mut self.cue_values);
+        let value = |i: usize| {
+            let write = &show.writes[i];
+            let value = match self.replacement(write.number) {
+                Some(i) => &overlay[i].setting.value,
+                None => &write.value,
+            };
+            self.evaluate(value, now)
+        };
+        stacks[stack].advance(now.time, value, &mut values);
+        for ((part, attribute), (value, weight)) in &values {
+            self.merge(show, layer, *part, *attribute, *value, weight * level);
+        }
+        self.cue_values = values;
+        self.playback.stacks = stacks;
     }
 
     /// Puts the values in a bucket on top of those below. `now` is for generators.
