@@ -55,7 +55,7 @@ Significant or hard-to-reverse choices get an [ADR](docs/adr/). Spikes end in on
 
 ## Building
 
-You need [rustup](https://rustup.rs), Node LTS, [pnpm](https://pnpm.io) and [cargo-nextest](https://nexte.st).
+You need [rustup](https://rustup.rs), Node LTS, [pnpm](https://pnpm.io) [cargo-nextest](https://nexte.st) and [CMake](https://cmake.org).
 
 ```sh
 pnpm install
