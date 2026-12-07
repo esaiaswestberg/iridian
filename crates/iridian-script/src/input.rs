@@ -71,7 +71,7 @@ impl OscState {
     /// Whether a button that sends this is pressed. Nothing if it is not that of a button.
     fn is_pressed(&self) -> Option<bool> {
         match self.args[..] {
-            [OscValue::Number(value)] => Some(value > 0.0),
+            [OscValue::Number(value)] if value.is_finite() => Some(value > 0.0),
             [OscValue::Bool(value)] => Some(value),
             _ => None,
         }
