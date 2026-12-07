@@ -1,5 +1,6 @@
 import { bridge, checkNumber, clamp } from './bridge'
 import { assign, hold, Source } from './frame'
+import { onGo } from './recording'
 import type { Signal } from './signal'
 
 /** A number, a signal, or a function that returns a number in every frame. */
@@ -38,6 +39,7 @@ export class Parameter {
   }
 
   set(input: NumberInput): void {
+    if (onGo(() => this.set(input))) return
     assign(
       this.#target,
       new Source<number, unknown>(input),

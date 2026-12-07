@@ -121,7 +121,15 @@ export function once<T, C>(source: Source<T, C>): Source<T, C> {
   }, source.health)
 }
 
-/** Called once all of the project's code has run. */
+/** Called once all of the project's code has run, before any functions are. */
+const recordListeners: (() => void)[] = []
+
+/** Calls a function once all of the project's code has run, to have it set more. */
+export function onRecord(listener: () => void): void {
+  recordListeners.push(listener)
+}
+
+/** Called when everything is set. */
 const loadedListeners: (() => void)[] = []
 
 let loading = true
@@ -180,6 +188,7 @@ function runFrame(time: number, stopped: number, whileLoading: boolean): void {
     for (const hook of hooks) hook(time)
     settle()
   }
+  if (whileLoading) for (const listener of recordListeners) listener()
   freeze()
   // A copy, as functions may set others. One that kept adding to the original would never end.
   for (const [target, entry] of [...functions]) {

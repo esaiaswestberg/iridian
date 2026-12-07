@@ -3,6 +3,7 @@ import { Callback, frameTime, now } from './callback'
 import { isLoading, onFrame } from './frame'
 import { type NumberInput, Parameter, TEMPO } from './parameter'
 import { play } from './playback'
+import { onGo, recording } from './recording'
 import { Readable, type Signal, State } from './signal'
 
 /** A beat of the music. */
@@ -79,14 +80,23 @@ class OwnTempo extends Readable<number> implements Tempo {
   set bpm(input: NumberInput) {
     const fixed = typeof input === 'number'
     // Otherwise, it is as if it had only now been loaded like this.
-    if (isLoading() || !fixed) {
+    const cue = recording()
+    if (cue && !fixed) {
+      onGo(() => (this.bpm = input))
+      return
+    }
+    if ((isLoading() && !cue) || !fixed) {
       if (this.#parameter) this.#parameter.set(input)
       else this.#parameter = new Parameter('The tempo', input, [SLOWEST, FASTEST], TEMPO)
-    } else this.#parameter?.hold()
+    } else if (!cue) this.#parameter?.hold()
     if (!fixed) return
     const bpm = clamp(input, SLOWEST, FASTEST)
     if (Number.isNaN(bpm)) {
       throw new TypeError(`The tempo must be a number, not ${bridge().inspect(input)}`)
+    }
+    if (cue) {
+      play({ type: 'bpm', bpm })
+      return
     }
     if (!isLoading()) this.#told = play({ type: 'bpm', bpm })
     // If it has only been loaded again, it may have been tapped since.
@@ -109,6 +119,7 @@ class OwnTempo extends Readable<number> implements Tempo {
   }
 
   tap(): void {
+    if (onGo(() => this.tap())) return
     this.#told = play({ type: 'tap', at: frameTime() })
   }
 

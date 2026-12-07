@@ -1,6 +1,7 @@
 import { frameTime } from './callback'
 import { bridge, checkInteger, checkNumber, clamp, type Target } from './bridge'
 import { assign, Source } from './frame'
+import { onGo } from './recording'
 import type { Signal } from './signal'
 
 /** One DMX channel, without any knowledge of what it does. */
@@ -39,6 +40,7 @@ export function rawChannel(channel: Target): RawChannel {
   }
   return {
     set(value) {
+      if (onGo(() => this.set(value))) return
       assign(target, new Source(value), write, () => ({ time: frameTime() }))
     },
   }

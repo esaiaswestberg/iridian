@@ -10,6 +10,7 @@ import {
   type TriggerButton,
 } from './control'
 import { later, onInput } from './input'
+import { onGo } from './recording'
 import { type Signal, State } from './signal'
 
 /** Something that a MIDI device sends, such as the place of a fader: from 0 to 1. */
@@ -207,6 +208,7 @@ class Device implements MidiDevice {
     }
     for (const byte of data) checkInteger(byte, 'A byte', 0, 255)
     checkInteger(data[0], 'The first byte of a message', 128, 255)
+    if (onGo(() => this.#sendData(data))) return
     bridge().command({ type: 'midi', device: this.#number, data })
   }
 

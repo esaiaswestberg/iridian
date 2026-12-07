@@ -1,7 +1,7 @@
 import {
   type AttributeName,
   type AttributeSource,
-  ownerOf,
+  layerOwner,
   type SetOptions,
   type SettableAttribute,
 } from './attribute'
@@ -12,6 +12,7 @@ import { isLoading, onFrame, Source } from './frame'
 import { type FixtureSet, Selection } from './group'
 import { type NumberInput, Parameter } from './parameter'
 import { play, runningEffects } from './playback'
+import { recording } from './recording'
 import { State } from './signal'
 
 /** What an effect can be for: a fixture, a cell, a group or a selection. */
@@ -94,7 +95,7 @@ export function effect<T extends EffectTarget>(name: string, options: EffectOpti
   const own = new OwnEffect(name, options)
   bridge().declareEffect({
     name,
-    layer: (ownerOf({ layer }) as Extract<Owner, { type: 'layer' }>).name,
+    layer: layerOwner(layer).name,
     fadeIn: seconds(fadeIn, `The fadeIn of effect '${name}'`),
     fadeOut: seconds(fadeOut, `The fadeOut of effect '${name}'`),
     size: own.parameters.size.number,
@@ -174,18 +175,23 @@ export class OwnEffect implements Effect {
   }
 
   start(): void {
-    const initial = isLoading()
-    this.#told = play({ type: 'startEffect', name: this.name, initial })
+    const initial = isLoading() && !recording()
+    const told = play({ type: 'startEffect', name: this.name, initial })
+    if (recording()) return
+    this.#told = told
     if (!initial || !this.known) this.state.value = true
   }
 
   stop(): void {
-    this.#told = play({ type: 'stopEffect', name: this.name })
+    const told = play({ type: 'stopEffect', name: this.name })
+    if (recording()) return
+    this.#told = told
     this.state.value = false
   }
 
   toggle(): void {
-    if (this.state.latest()) this.stop()
+    if (recording()) play({ type: 'toggleEffect', name: this.name })
+    else if (this.state.latest()) this.stop()
     else this.start()
   }
 

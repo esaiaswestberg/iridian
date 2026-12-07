@@ -1,5 +1,6 @@
 import { bridge } from './bridge'
 import { GRAND_MASTER, type NumberInput, Parameter } from './parameter'
+import { onGo } from './recording'
 
 export interface OutputControl {
   /**
@@ -24,6 +25,7 @@ let grandMaster: Parameter | undefined
 /** Controls what is sent to the lights as a whole. */
 export const output: OutputControl = {
   blackout(on = true) {
+    if (onGo(() => this.blackout(on))) return
     bridge().command({ type: 'blackout', on })
   },
   get grandMaster(): number {

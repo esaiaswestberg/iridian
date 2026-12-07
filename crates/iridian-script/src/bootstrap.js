@@ -125,6 +125,8 @@
     addToGroup: (group, fixture) => ops.op_add_to_group(group, fixture),
     declareLayer: (layer) => ops.op_declare_layer(layer, ...caller()),
     declareEffect: (effect) => ops.op_declare_effect(effect, ...caller()),
+    declareCueStack: (stack) => ops.op_declare_cue_stack(stack, ...caller()),
+    addCue: (stack, timing, releases, actions) => ops.op_add_cue(stack, timing, releases, actions),
     declareSurface: (name, columns, rows, color) =>
       ops.op_declare_surface(name, columns, rows, color, ...caller()),
     declareControl: (control) => ops.op_declare_control(control, ...caller()),

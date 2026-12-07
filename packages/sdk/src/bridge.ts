@@ -28,7 +28,10 @@ export type Target =
   | { type: 'universeChannel'; universe: number; channel: number }
 
 /** What sets an attribute. Matches `Owner` in crates/iridian-core/src/show.rs. */
-export type Owner = { type: 'layer'; name: string } | { type: 'effect'; name: string }
+export type Owner =
+  | { type: 'layer'; name: string }
+  | { type: 'effect'; name: string }
+  | { type: 'cue'; stack: string; cue: string }
 
 /** Matches `GeneratorSpec` in crates/iridian-script/src/generators.rs. */
 export interface GeneratorSpec {
@@ -88,6 +91,11 @@ export type PlaybackCommand =
   | { type: 'tap'; at: number }
   | { type: 'startEffect'; name: string; initial: boolean }
   | { type: 'stopEffect'; name: string }
+  | { type: 'toggleEffect'; name: string }
+  | { type: 'go'; stack: string; initial: boolean }
+  | { type: 'back'; stack: string }
+  | { type: 'goTo'; stack: string; cue: string; initial: boolean }
+  | { type: 'releaseStack'; stack: string; fade: number }
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
 export interface Moment {
@@ -107,6 +115,17 @@ export interface Moment {
     readonly time: number
     readonly beat: number
   }[]
+  readonly stacks: readonly {
+    readonly name: string
+    /** The name of the cue it is at, if any. */
+    readonly current: string | null
+    /** The names of cues whose values are used, or may be soon. */
+    readonly used: readonly string[]
+    /** How many times it has gone to a cue. */
+    readonly steps: number
+    /** The names of the last cues it has gone to, up to now. */
+    readonly recent: readonly string[]
+  }[]
 }
 
 /** Matches `EffectDeclaration` in crates/iridian-core/src/show.rs. */
@@ -120,6 +139,13 @@ export interface EffectDeclaration {
   speed: number
   bpm: number
   keep: boolean
+}
+
+/** Matches `CueTiming` in crates/iridian-core/src/show.rs. */
+export interface CueTiming {
+  name: string
+  fade: number
+  release: boolean
 }
 
 /** Matches `OscArg` in crates/iridian-core/src/show.rs. */
@@ -217,6 +243,15 @@ export interface Bridge {
   addToGroup(group: number, fixture: string): void
   declareLayer(layer: LayerDeclaration): void
   declareEffect(effect: EffectDeclaration): void
+  /** Returns a number that stands for the stack. */
+  declareCueStack(stack: { name: string; layer: string; tracking: boolean }): number
+  /** Adds a cue to a stack. It releases some targets, and does something on GO. */
+  addCue(
+    stack: number,
+    timing: CueTiming,
+    releases: readonly number[],
+    actions: readonly PlaybackCommand[],
+  ): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number
   /** Returns a number that stands for the control. */

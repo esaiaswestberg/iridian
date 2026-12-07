@@ -1,6 +1,6 @@
 //! What the engine plays by itself, so that it carries on whatever the script does.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use serde::Deserialize;
 
@@ -34,6 +34,29 @@ pub enum PlaybackCommand {
     ToggleEffect {
         name: String,
     },
+    /// Goes to the next cue of a stack.
+    Go {
+        stack: String,
+        /// As for effects.
+        #[serde(default)]
+        initial: bool,
+    },
+    /// Goes to the previous cue.
+    Back {
+        stack: String,
+    },
+    GoTo {
+        stack: String,
+        cue: String,
+        #[serde(default)]
+        initial: bool,
+    },
+    /// Takes back everything that a stack sets.
+    ReleaseStack {
+        stack: String,
+        /// How long it takes, in seconds.
+        fade: f64,
+    },
 }
 
 /// A point in time, and how the engine is doing.
@@ -56,6 +79,25 @@ pub struct Moment {
 pub struct PlaybackStatus {
     /// In the order of the show.
     pub effects: Vec<EffectStatus>,
+    /// In the order of the show.
+    pub stacks: Vec<StackStatus>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StackStatus {
+    pub name: Arc<str>,
+    /// The name of the cue it is at. Nothing if it has not started or is released.
+    pub current: Option<Arc<str>>,
+    /// The name of the cue that GO goes to, if any.
+    pub next: Option<Arc<str>>,
+    /// How much of the last fade is over, from 0 to 1.
+    pub progress: f32,
+    /// The names of cues whose values are used, or may be soon.
+    pub used: Vec<Arc<str>>,
+    /// How many times it has gone to a cue.
+    pub steps: u64,
+    /// The names of the last cues it has gone to, up to now.
+    pub recent: VecDeque<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -101,7 +101,7 @@ pub fn record(
         }
         // The values for the first frame are from when it was loaded.
         if number > 0 {
-            ticker.tick(renderer.moment(time));
+            ticker.tick(renderer.moment(&show, time));
             let update = updates
                 .recv()
                 .map_err(|_| problem("The script ended unexpectedly".into()))?
