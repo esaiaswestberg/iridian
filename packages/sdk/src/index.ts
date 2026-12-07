@@ -6,6 +6,8 @@ export {
   type Attributes,
   type FrameContext,
   type GoboInput,
+  type ReleaseOptions,
+  type SetOptions,
   type StrobeValue,
 } from './attribute'
 export {
@@ -55,6 +57,7 @@ export {
   type WhiteStrategy,
 } from './fixture'
 export { group, type FixtureSet, type Group, type GroupAttribute } from './group'
+export { layer, type Blend, type Layer, type LayerOptions } from './layer'
 export {
   midi,
   type MidiDevice,
@@ -74,6 +77,7 @@ export {
   type OscValue,
 } from './osc'
 export { output, type OutputControl } from './output'
+export { type NumberInput } from './parameter'
 export { select, type Query } from './select'
 export { computed, onChange, signal, type Signal, type WritableSignal } from './signal'
 export {

@@ -101,7 +101,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
 }
 
 fn dimmer(update: &FrameUpdate) -> f32 {
-    match update.values[0].1 {
+    match update.values[0].1.value {
         Value::Attribute(AttributeValue::Scalar(value)) => value,
         value => panic!("{value:?}"),
     }

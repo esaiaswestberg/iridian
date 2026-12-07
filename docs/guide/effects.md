@@ -96,21 +96,51 @@ Every write to an attribute goes into a layer. Layers are merged from lowest to 
 ```ts
 import { layer } from '@iridian/sdk'
 
-layer('base',   { priority: 0 })                     // implicit default
-layer('fx',     { priority: 10, blend: 'ltp' })
-layer('strobe', { priority: 50, blend: 'override' })
-layer('master', { priority: 90, blend: 'multiply', attributes: ['dimmer'] })
-// 'programmer' is built in at priority 100
+layer('fx', { blend: 'ltp' })
+const strobe = layer('strobe', { priority: 50, blend: 'override' })
+const dim = layer('dim', { priority: 90, blend: 'multiply', attributes: ['dimmer'] })
+```
+
+These layers always exist. `layer()` can change the first three:
+
+| Layer | Priority | What goes there |
+|---|---|---|
+| `base` | 0 | Whatever does not say otherwise |
+| `cues` | 5 | Cue stacks |
+| `fx` | 10 | Effects |
+| `programmer` | 100 | What is set by hand |
+
+Set something in another layer by naming it, and release it when it is no longer needed:
+
+```ts
+washes.dimmer.set(1, { layer: strobe })
+washes.dimmer.set(0.5, { layer: 'dim' })
+washes.dimmer.release({ layer: strobe, fade: 2 })     // fades to what is below, in seconds
+strobe.release()                                      // everything in it
 ```
 
 | Blend | Behaviour |
 |---|---|
-| `htp` | Highest value wins (numeric attributes) |
+| `htp` | Highest value wins (numbers, other values replace lower ones) |
 | `ltp` | This layer's value replaces lower ones where it is *active* |
-| `override` | Like `ltp`, but also replaces values from higher-priority `htp` merges |
+| `override` | Like `ltp`, but also keeps `htp` layers above from raising it |
 | `add` | Added to the value below, then clamped |
 | `multiply` | Scales the value below (useful for masters) |
 
-Default blend modes per attribute are **HTP for `dimmer`** and **LTP for everything else**, matching console conventions. A layer only affects attributes it currently writes, so a stopped effect releases its values.
+Default blend modes per attribute are **HTP for `dimmer`** and **LTP for everything else**, matching console conventions. So an effect on a dimmer that is already at full does nothing, unless its layer has `blend: 'ltp'`. A layer only affects attributes it currently writes, so a stopped effect releases its values.
 
-Layers have their own `level` (`0..1`, can be a signal) for fading the whole layer in or out.
+What cannot be added or multiplied, such as a gobo, is replaced. Raw channels are not part of any layer, and win over all of them.
+
+Layers have their own `level` (`0..1`, can be a signal) for fading the whole layer in or out:
+
+```ts
+dim.level = fader
+```
+
+The **grand master** dims everything, after all layers:
+
+```ts
+import { output } from '@iridian/sdk'
+
+output.grandMaster = master
+```

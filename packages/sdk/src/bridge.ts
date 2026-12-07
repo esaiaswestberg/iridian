@@ -22,9 +22,23 @@ export interface FixturePatch {
 }
 
 export type Target =
-  | { type: 'attribute'; fixture: string; cell?: number; attribute: string }
+  | { type: 'attribute'; owner: Owner; fixture: string; cell?: number; attribute: string }
+  | { type: 'parameter'; number: number; what: string }
   | { type: 'fixtureChannel'; fixture: string; channel: number }
   | { type: 'universeChannel'; universe: number; channel: number }
+
+/** What sets an attribute. Matches `Owner` in crates/iridian-core/src/show.rs. */
+export type Owner = { type: 'layer'; name: string }
+
+/** Matches `LayerDeclaration` in crates/iridian-core/src/layer.rs. */
+export interface LayerDeclaration {
+  name: string
+  priority: number
+  blend: string | null
+  attributes: readonly string[] | null
+  /** The number of a parameter. */
+  level: number
+}
 
 /** Matches `Command` in crates/iridian-core/src/show.rs. */
 export type Command =
@@ -126,6 +140,7 @@ export interface Bridge {
   /** Returns a number that stands for the group. */
   declareGroup(name: string): number
   addToGroup(group: number, fixture: string): void
+  declareLayer(layer: LayerDeclaration): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number
   /** Returns a number that stands for the control. */
@@ -155,6 +170,8 @@ export interface Bridge {
   setColor(target: number, red: number, green: number, blue: number): void
   /** Adds the level of an emitter to a colour that has just been set. */
   setEmitter(target: number, emitter: number, level: number): void
+  /** Says that nothing sets a target any more, from a time on. Both times are in seconds. */
+  release(target: number, at: number, fade: number): void
   /** The value that a target was last sent with, as numbers. Empty if it has none. */
   output(target: number): number[]
   /** Has a function called in every frame. See `runFrame` in frame.ts. */

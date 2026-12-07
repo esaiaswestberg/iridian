@@ -1,8 +1,9 @@
-import { bridge, checkNumber, clamp } from './bridge'
+import { bridge, checkNumber, clamp, type Owner } from './bridge'
 import { color, Color, emitterNames, type ColorInput } from './color'
 import type { ChannelSpec, EmitterName, FixtureDefinition } from './definition'
 import type { AnyFixture } from './fixture'
-import { assign, once, Source } from './frame'
+import { assign, once, Source, unassign } from './frame'
+import type { Layer } from './layer'
 import type { Signal } from './signal'
 
 /** What a function that sets an attribute in every frame can use. */
@@ -17,6 +18,18 @@ export interface FrameContext {
   readonly fixture: AnyFixture
 }
 
+/** Where a value is set. */
+export interface SetOptions {
+  /** The layer, or its name. Defaults to `'base'`. */
+  layer?: Layer | string
+}
+
+/** How a value is released. */
+export interface ReleaseOptions extends SetOptions {
+  /** How long the value takes to fade out, in seconds. Defaults to 0. */
+  fade?: number
+}
+
 /** Something about a fixture that can be changed, such as its intensity. */
 export interface Attribute<In, Out = In> {
   /**
@@ -27,9 +40,12 @@ export interface Attribute<In, Out = In> {
    * wash.dimmer.set(0.5)
    * wash.dimmer.set(({ time }) => Math.sin(time) / 2 + 0.5)
    * wash.dimmer.set(master)
+   * wash.dimmer.set(1, { layer: 'fx' })
    * ```
    */
-  set(value: In | Signal<In> | ((frame: FrameContext) => In)): void
+  set(value: In | Signal<In> | ((frame: FrameContext) => In), options?: SetOptions): void
+  /** Takes back what was set in a layer, so that what is below shows. */
+  release(options?: ReleaseOptions): void
   /** The value that is being sent. */
   readonly output: Out
 }
@@ -312,17 +328,46 @@ export type AttributeSource = Source<unknown, FrameContext>
 
 /** An attribute that can be set as part of a group. */
 export interface SettableAttribute extends Attribute<unknown> {
-  setAt(source: AttributeSource, place: GroupPlace, fixture?: AnyFixture): void
+  setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture?: AnyFixture): void
 }
 
 const ALONE: GroupPlace = { index: 0, count: 1 }
+
+/** What sets an attribute that is set with these options. */
+export function ownerOf(options: SetOptions | undefined): Owner {
+  const layer = options?.layer ?? 'base'
+  const name = typeof layer === 'object' && layer !== null ? layer.name : layer
+  if (typeof name !== 'string') {
+    throw new TypeError(`A layer must be one or its name, not ${bridge().inspect(layer)}`)
+  }
+  return { type: 'layer', name }
+}
+
+/** How long to fade, in seconds. */
+export function fadeOf(options: ReleaseOptions | undefined): number {
+  const fade = options?.fade ?? 0
+  checkNumber(fade, 'The fade time')
+  return Math.max(fade, 0)
+}
+
+const ownerKey = (owner: Owner) => JSON.stringify(owner)
+
+/** What has been set in each layer, as the numbers of targets. */
+const layerTargets = new Map<string, Set<number>>()
+
+/** Releases everything that code has set in a layer. */
+export function releaseLayer(name: string, fade: number): void {
+  for (const target of layerTargets.get(name) ?? []) unassign(target, Math.max(fade, 0))
+  layerTargets.delete(name)
+}
 
 /** An attribute of a fixture or of a cell. */
 export class OwnAttribute implements SettableAttribute {
   readonly #fixture: AnyFixture
   readonly #address: { fixture: string; cell?: number; attribute: AttributeName }
   readonly #codec: Codec<never, unknown>
-  #target: number | undefined
+  /** The numbers of its targets, by what sets them. */
+  readonly #targets = new Map<string, number>()
 
   constructor(
     fixture: AnyFixture,
@@ -337,18 +382,26 @@ export class OwnAttribute implements SettableAttribute {
   }
 
   // Only when needed, as most attributes are never used.
-  #number(): number {
-    this.#target ??= bridge().target({ type: 'attribute', ...this.#address })
-    return this.#target
+  #target(owner: Owner): number {
+    const key = ownerKey(owner)
+    let target = this.#targets.get(key)
+    if (target === undefined) {
+      target = bridge().target({ type: 'attribute', owner, ...this.#address })
+      this.#targets.set(key, target)
+    }
+    return target
   }
 
-  set(value: unknown): void {
-    this.setAt(new Source(value), ALONE)
+  set(value: unknown, options?: SetOptions): void {
+    this.setAt(new Source(value), ALONE, ownerOf(options))
   }
 
-  setAt(source: AttributeSource, place: GroupPlace, fixture = this.#fixture): void {
-    const target = this.#number()
+  setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture = this.#fixture): void {
+    const target = this.#target(owner)
     const what = `The ${this.#address.attribute} of fixture '${this.#fixture.id}'`
+    let targets = layerTargets.get(owner.name)
+    if (!targets) layerTargets.set(owner.name, (targets = new Set()))
+    targets.add(target)
     assign<unknown, FrameContext>(
       target,
       source,
@@ -358,8 +411,13 @@ export class OwnAttribute implements SettableAttribute {
     )
   }
 
+  release(options?: ReleaseOptions): void {
+    const target = this.#targets.get(ownerKey(ownerOf(options)))
+    if (target !== undefined) unassign(target, fadeOf(options))
+  }
+
   get output(): unknown {
-    const numbers = bridge().output(this.#number())
+    const numbers = bridge().output(this.#target(ownerOf(undefined)))
     return numbers.length === 0 ? this.#codec.initial : this.#codec.read(numbers)
   }
 }
@@ -375,13 +433,17 @@ export class CellsAttribute implements SettableAttribute {
     this.#parts = parts
   }
 
-  set(value: unknown): void {
-    this.setAt(new Source(value), ALONE)
+  set(value: unknown, options?: SetOptions): void {
+    this.setAt(new Source(value), ALONE, ownerOf(options))
   }
 
-  setAt(source: AttributeSource, place: GroupPlace, fixture = this.#fixture): void {
+  setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture = this.#fixture): void {
     const shared = once(source)
-    for (const part of this.#parts) part.setAt(shared, place, fixture)
+    for (const part of this.#parts) part.setAt(shared, place, owner, fixture)
+  }
+
+  release(options?: ReleaseOptions): void {
+    for (const part of this.#parts) part.release(options)
   }
 
   get output(): unknown {

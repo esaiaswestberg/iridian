@@ -1,5 +1,12 @@
 import { bridge, insideIridian } from './bridge'
-import { type Health, healthy, reportFailure, setFrameTime, stopCallback } from './callback'
+import {
+  frameTime,
+  type Health,
+  healthy,
+  reportFailure,
+  setFrameTime,
+  stopCallback,
+} from './callback'
 import { freeze, Readable, recover, settle, type Signal, thaw } from './signal'
 
 /** What something can be set to: a value, a signal, or a function that returns a value in every frame. */
@@ -55,6 +62,12 @@ export function assign<T, C>(
     write(source.value as T)
     functions.delete(target)
   }
+}
+
+/** Has nothing set a target any more. Its value fades out, in seconds. */
+export function unassign(target: number, fade: number): void {
+  functions.delete(target)
+  bridge().release(target, frameTime(), fade)
 }
 
 /** A source whose function is only called once per frame, however many targets it sets. */

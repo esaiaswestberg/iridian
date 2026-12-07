@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use iridian_core::{Place, ShowGraph, show::Target};
-use iridian_engine::Overlay;
+use iridian_engine::{Overlay, OverlayValue};
 use iridian_script::FrameUpdate;
 
 /// Where a script's values go in a show.
@@ -29,13 +29,22 @@ impl Places {
         self.places.extend(new.map(|place| place.map_err(Some)));
     }
 
+    /// Where a target's value goes, by its number.
+    pub fn get(&self, target: usize) -> Option<Place> {
+        self.places.get(target)?.as_ref().ok().copied()
+    }
+
     /// The values that replace the show's own. Calls `problem` about those that go nowhere, once.
     pub fn overlay(&mut self, update: &FrameUpdate, mut problem: impl FnMut(String)) -> Overlay {
         self.add(&update.new_targets);
         let mut overlay = Vec::with_capacity(update.values.len());
-        for (target, value) in &update.values {
+        for (target, setting) in &update.values {
             match &mut self.places[*target] {
-                Ok(place) => overlay.push((*place, *value)),
+                Ok(place) => overlay.push(OverlayValue {
+                    number: *target,
+                    place: *place,
+                    setting: *setting,
+                }),
                 Err(error) => {
                     if let Some(error) = error.take() {
                         problem(error);

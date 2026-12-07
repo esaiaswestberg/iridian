@@ -44,22 +44,25 @@ Internally all attributes are `f32`-based value types:
 
 ```
 for each fixture attribute:
-  value = attribute.default
-  active = false
+  value = none
   for layer in layers sorted by priority ascending:
     if layer writes attribute for this fixture:
       v = layer.evaluate(fixture, attribute, t, b)
-      value = blend(layer.blend, value, v, layer.level)
-      active = true
+      value = blend(layer.blend, value or initial, v, layer.level)
   output[fixture][attribute] = value
 ```
 
+`initial` is what the attribute is if nothing sets it: a dimmer is dark, a colour is white, and a head points straight ahead.
+
 - **HTP** is only defined for scalars. For other kinds an `htp` layer falls back to `ltp`.
 - **Layer level:** for HTP and scalar blends the contribution is scaled. For LTP the result is interpolated from the value below toward the layer's value.
+- **Override** also marks the value, so that HTP layers above leave it alone. An LTP layer above replaces it, and the mark.
 - **Release:** when a source stops writing (effect stopped, cue released), it may fade out. During the fade the layer interpolates toward "not writing", i.e. toward the value below.
 - The **programmer** layer is built in at priority 100, LTP, and is cleared with "Clear programmer".
-- A **grand master** is applied after the merge, to dimmer-class attributes only.
+- A **grand master** is applied after the merge, to dimmer-class attributes only. If a fixture has both a dimmer of its own and cells with dimmers, it is applied to the former.
 - **Blackout** comes last and sets every channel to zero, whatever wrote it, so that it can be relied on when something is wrong.
+
+The level of a layer and the like are **parameters**. The script computes them in every frame, and publishes them along with its values.
 
 ## Native generators
 

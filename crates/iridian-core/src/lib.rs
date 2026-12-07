@@ -3,6 +3,7 @@
 pub mod control;
 mod frame;
 pub mod graph;
+pub mod layer;
 mod location;
 pub mod show;
 

@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -12,9 +12,10 @@ use deno_error::JsErrorBox;
 use iridian_core::{
     ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
     control::{ControlInput, ControlValue},
+    layer::LayerDeclaration,
     show::{
         Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration,
-        Target, Value, Write,
+        Release, Setting, Target, Value, Write,
     },
 };
 use iridian_fixtures::{
@@ -38,6 +39,7 @@ struct Context {
     definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
+    layers: Vec<LayerDeclaration>,
     surfaces: Surfaces,
     /// By the position of the control.
     controls: Vec<ControlState>,
@@ -56,7 +58,11 @@ struct Context {
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
     values: Vec<TargetValue>,
+    sent: Arc<SentValues>,
 }
+
+/// Finds what a target was last sent with, by its number. Nothing until the show runs.
+pub type SentValues = Mutex<Option<Box<dyn Fn(usize) -> Option<AttributeValue> + Send>>>;
 
 /// The value that a control had before, if any.
 pub type KeptValues =
@@ -78,6 +84,8 @@ struct TargetValue {
     target: Target,
     /// Nothing until it is set.
     value: Option<Value>,
+    /// When it was released, if it has not been set since.
+    released: Option<Release>,
     /// The value when the engine was last told.
     sent: Option<Value>,
     /// Whether it has been set since the show was declared.
@@ -95,6 +103,7 @@ pub fn set_up(
     midi: Arc<KnownMidi>,
     osc: Arc<KnownOsc>,
     inbox: Inbox,
+    sent: Arc<SentValues>,
 ) {
     state.put(Context {
         project: project.into(),
@@ -105,6 +114,7 @@ pub fn set_up(
         definitions: Vec::new(),
         fixtures: Vec::new(),
         groups: Vec::new(),
+        layers: Vec::new(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
         kept,
@@ -118,6 +128,7 @@ pub fn set_up(
         commands: Vec::new(),
         targets: HashMap::new(),
         values: Vec::new(),
+        sent,
     });
 }
 
@@ -142,7 +153,11 @@ pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -
             && let Some(current) = value.value
         {
             value.sent = value.value;
-            values.push((i, current));
+            let setting = Setting {
+                value: current,
+                released: value.released,
+            };
+            values.push((i, setting));
         }
     }
     let controls = context.controls.iter_mut().enumerate();
@@ -181,8 +196,10 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
     for value in &mut context.values {
         value.sent = value.value;
     }
-    let values = context.values.iter().filter_map(|value| {
+    let values = context.values.iter().enumerate();
+    let values = values.filter_map(|(number, value)| {
         Some(Write {
+            number,
             target: value.target.clone(),
             value: value.value?,
             written_at: value.first_used_at.clone(),
@@ -192,6 +209,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         values: values.collect(),
         fixtures: std::mem::take(&mut context.fixtures),
         groups: std::mem::take(&mut context.groups),
+        layers: std::mem::take(&mut context.layers),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
         osc: context.uses_osc,
@@ -296,6 +314,26 @@ fn op_add_to_group(state: &mut OpState, #[smi] group: u32, #[string] fixture: St
     if let Some(group) = groups.get_mut(group as usize) {
         group.members.push(fixture);
     }
+}
+
+#[op2]
+fn op_declare_layer(
+    state: &mut OpState,
+    #[serde] mut layer: LayerDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<(), JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.loaded {
+        return Err(JsErrorBox::generic(format!(
+            "Layer '{}' comes too late. Make layers while the code loads",
+            layer.name
+        )));
+    }
+    layer.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.layers.push(layer);
+    Ok(())
 }
 
 /// Returns a number for a surface, to add controls to it with.
@@ -487,6 +525,7 @@ fn op_target(
     context.values.push(TargetValue {
         target,
         value: None,
+        released: None,
         sent: None,
         dynamic: false,
         first_used_at: locate(&context.project, url, line.into(), column.into()),
@@ -499,12 +538,16 @@ fn op_target(
 #[op2(fast)]
 fn op_set_value(state: &mut OpState, #[smi] target: u32, a: f64, b: f64) {
     set(state, target, |target| {
-        let Target::Attribute { attribute, .. } = target else {
-            // `as` clamps.
-            return Value::Channel(a.round() as u8);
-        };
         let number = a as f32;
-        Value::Attribute(match attribute.kind() {
+        let kind = match target {
+            Target::Attribute { attribute, .. } => attribute.kind(),
+            Target::Parameter { .. } => AttributeKind::Scalar,
+            Target::FixtureChannel { .. } | Target::UniverseChannel { .. } => {
+                // `as` clamps.
+                return Value::Channel(a.round() as u8);
+            }
+        };
+        Value::Attribute(match kind {
             AttributeKind::Scalar => AttributeValue::Scalar(number),
             AttributeKind::Angle => AttributeValue::Angle(number),
             AttributeKind::Strobe => AttributeValue::Strobe(match a {
@@ -552,7 +595,25 @@ fn set(state: &mut OpState, target: u32, value: impl FnOnce(&Target) -> Value) {
     let context = state.borrow_mut::<Context>();
     if let Some(slot) = context.values.get_mut(target as usize) {
         slot.value = Some(value(&slot.target));
+        slot.released = None;
         slot.dynamic |= context.loaded;
+    }
+}
+
+/// Says that nothing sets a target any more, at a time. The value that it has fades out. Both are in
+/// seconds.
+#[op2(fast)]
+fn op_release(state: &mut OpState, #[smi] target: u32, at: f64, fade: f64) {
+    let context = state.borrow_mut::<Context>();
+    if let Some(slot) = context.values.get_mut(target as usize) {
+        match context.loaded {
+            // It has never been sent.
+            false => slot.value = None,
+            true => {
+                slot.released.get_or_insert(Release { at, fade });
+                slot.dynamic = true;
+            }
+        }
     }
 }
 
@@ -561,8 +622,14 @@ fn set(state: &mut OpState, target: u32, value: impl FnOnce(&Target) -> Value) {
 #[op2]
 #[serde]
 fn op_output(state: &mut OpState, #[smi] target: u32) -> Vec<f64> {
-    let values = &state.borrow::<Context>().values;
-    let Some(value) = values.get(target as usize).and_then(|value| value.sent) else {
+    let context = state.borrow::<Context>();
+    let sent = context.sent.lock().unwrap();
+    let sent = sent.as_ref().and_then(|find| find(target as usize));
+    let last = || {
+        let value = context.values.get(target as usize)?;
+        value.sent.filter(|_| value.released.is_none())
+    };
+    let Some(value) = sent.map(Value::Attribute).or_else(last) else {
         return Vec::new();
     };
     let value = match value {
@@ -673,6 +740,7 @@ deno_core::extension!(
         op_declare_fixture,
         op_declare_group,
         op_add_to_group,
+        op_declare_layer,
         op_declare_surface,
         op_declare_control,
         op_control_value,
@@ -684,6 +752,7 @@ deno_core::extension!(
         op_set_value,
         op_set_color,
         op_set_emitter,
+        op_release,
         op_output,
         op_on_frame,
         op_set_function,

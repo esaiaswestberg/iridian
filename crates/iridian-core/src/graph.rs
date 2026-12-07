@@ -7,13 +7,16 @@ use std::{
 };
 
 use iridian_fixtures::{
-    Attribute, AttributeValues, ChannelSpec, FixtureDefinition, Mapper, attributes,
+    Attribute, AttributeKind, AttributeValue, AttributeValues, BeamAngle, ChannelSpec, Color,
+    FixtureDefinition, Mapper, Slot, Strobe, attributes,
 };
 
 use crate::{
     Location, Surfaces, UNIVERSE_SIZE, UniverseId,
+    layer::{BUILT_IN, Layer, LayerDeclaration, PROGRAMMER},
     show::{
-        Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value, part_name,
+        Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Owner, Target, Value,
+        part_name,
     },
 };
 
@@ -63,6 +66,8 @@ pub struct Part {
     pub cell: Option<usize>,
     /// How its attributes set its channels.
     pub mapper: Mapper,
+    /// What its attributes are if nothing sets them.
+    pub initial: AttributeValues,
 }
 
 impl Fixture {
@@ -72,22 +77,33 @@ impl Fixture {
     }
 }
 
-/// The values that top-level code has set.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct BaseLayer {
-    /// The values of the attributes of each part of each fixture, in the order of the show.
-    pub attributes: Vec<AttributeValues>,
-    /// Channel values by index, from 0. These win over attributes.
-    pub raw: BTreeMap<UniverseId, BTreeMap<usize, u8>>,
+/// A value that code has set while it was loading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedWrite {
+    /// The number of the target among all of the script's.
+    pub number: usize,
+    pub place: Place,
+    pub value: Value,
 }
 
 /// A show in which everything makes sense.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShowGraph {
     pub fixtures: Vec<Fixture>,
+    /// How many parts all fixtures have.
+    pub parts: usize,
     pub groups: Vec<GroupDeclaration>,
     pub surfaces: Arc<Surfaces>,
-    pub base: BaseLayer,
+    /// From the lowest to the highest.
+    pub layers: Vec<Layer>,
+    pub writes: Vec<PlacedWrite>,
+}
+
+impl Default for ShowGraph {
+    /// An empty show.
+    fn default() -> Self {
+        Self::build(&Declarations::default()).expect("nothing can be wrong with it")
+    }
 }
 
 impl ShowGraph {
@@ -118,11 +134,11 @@ impl ShowGraph {
 
         problems.extend(declarations.surfaces.check());
 
+        let layers = check_layers(&declarations.layers, &mut problems);
         let mut show = Self {
-            base: BaseLayer {
-                attributes: vec![AttributeValues::default(); parts],
-                ..Default::default()
-            },
+            parts,
+            layers,
+            writes: Vec::new(),
             groups: declarations.groups.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
             fixtures,
@@ -131,7 +147,11 @@ impl ShowGraph {
         if problems.is_empty() {
             for write in &declarations.values {
                 match show.resolve(&write.target) {
-                    Ok(place) => show.base.set(place, write.value),
+                    Ok(place) => show.writes.push(PlacedWrite {
+                        number: write.number,
+                        place,
+                        value: write.value,
+                    }),
                     Err(message) => problems.push(Problem {
                         message,
                         location: write.written_at.clone(),
@@ -154,6 +174,13 @@ impl ShowGraph {
             let owned = fixture.universe == universe && channel < fixture.channels.len();
             owned.then_some((fixture, channel))
         })
+    }
+
+    /// A part of a fixture, by its position among those of all.
+    pub fn part(&self, index: usize) -> &Part {
+        let after = self.fixtures.partition_point(|f| f.first_part <= index);
+        let fixture = &self.fixtures[after - 1];
+        &fixture.parts[index - fixture.first_part]
     }
 
     /// What is different from an earlier version of the show.
@@ -270,11 +297,82 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
             .map(|cell| Part {
                 cell,
                 mapper: Mapper::new(definition, channels, patch.options, cell),
+                initial: initial_values(definition, channels, cell),
             })
             .collect(),
         first_part: 0,
         declared_at: declaration.declared_at.clone(),
     })
+}
+
+/// What the attributes of a part of a fixture are if nothing sets them. This matches what `Mapper` does
+/// then, unless the definition has other values for its channels.
+fn initial_values(
+    definition: &FixtureDefinition,
+    channels: &[ChannelSpec],
+    cell: Option<usize>,
+) -> AttributeValues {
+    let mut values = AttributeValues::default();
+    for attribute in attributes(channels, cell) {
+        let value = match attribute.kind() {
+            AttributeKind::Scalar => AttributeValue::Scalar(match attribute {
+                // Cells are lit if the fixture has a dimmer of its own.
+                Attribute::Dimmer
+                    if cell.is_some() && attributes(channels, None).contains(&attribute) =>
+                {
+                    1.0
+                }
+                Attribute::Zoom => match definition.physical.beam_angle {
+                    Some(BeamAngle::Zoom([narrow, _]) | BeamAngle::Fixed(narrow)) => narrow as f32,
+                    None => 0.0,
+                },
+                _ => 0.0,
+            }),
+            AttributeKind::Angle => AttributeValue::Angle(0.0),
+            AttributeKind::Color => AttributeValue::Color(Color::WHITE),
+            AttributeKind::Strobe => AttributeValue::Strobe(Strobe::Open),
+            AttributeKind::Slot => AttributeValue::Slot(Slot {
+                index: 0,
+                shake: None,
+            }),
+            AttributeKind::Action => AttributeValue::Action(None),
+        };
+        values.set(attribute, value);
+    }
+    values
+}
+
+/// All layers, from the lowest to the highest. Those with the same priority are in the order of the
+/// code.
+fn check_layers(declarations: &[LayerDeclaration], problems: &mut Vec<Problem>) -> Vec<Layer> {
+    let mut layers: Vec<_> = BUILT_IN
+        .iter()
+        .filter(|(name, _)| declarations.iter().all(|layer| layer.name != *name))
+        .map(|(name, priority)| Layer::built_in(name, *priority))
+        .collect();
+    for declaration in declarations {
+        let LayerDeclaration { name, priority, .. } = declaration;
+        let message = if name == PROGRAMMER {
+            format!("The layer '{name}' is built in, so it cannot be changed")
+        } else if layers.iter().any(|layer| layer.name == *name) {
+            format!("There is already a layer named '{name}'")
+        } else {
+            layers.push(Layer {
+                name: name.clone(),
+                priority: *priority,
+                blend: declaration.blend,
+                attributes: declaration.attributes.clone(),
+                level: Some(declaration.level),
+            });
+            continue;
+        };
+        problems.push(Problem {
+            message,
+            location: declaration.declared_at.clone(),
+        });
+    }
+    layers.sort_by(|a, b| a.priority.total_cmp(&b.priority));
+    layers
 }
 
 /// Describes why a fixture cannot exist along with the others.
@@ -315,16 +413,31 @@ impl ShowGraph {
             position.ok_or_else(|| format!("There is no fixture with the id '{id}'"))
         };
         let (universe, channel) = match target {
+            Target::Parameter { number, .. } => return Ok(Place::Parameter(*number)),
             Target::Attribute {
+                owner,
                 fixture,
                 cell,
                 attribute,
             } => {
+                let layer = match owner {
+                    Owner::Layer { name } => self.layer(name)?,
+                };
+                if let Some(only) = &self.layers[layer].attributes
+                    && !only.contains(attribute)
+                {
+                    let name = &self.layers[layer].name;
+                    return Err(format!("The layer '{name}' is not for {attribute}"));
+                }
                 let found = &self.fixtures[find(fixture)?];
                 let part = found.parts.iter().position(|part| part.cell == *cell);
                 let has = attributes(&found.channels, *cell).contains(attribute);
                 return match part {
-                    Some(part) if has => Ok(Place::Attribute(found.first_part + part, *attribute)),
+                    Some(part) if has => Ok(Place::Attribute {
+                        layer,
+                        part: found.first_part + part,
+                        attribute: *attribute,
+                    }),
                     _ => Err(format!(
                         "Fixture '{}' has no {attribute}",
                         part_name(fixture, *cell)
@@ -353,29 +466,28 @@ impl ShowGraph {
         }
         Ok(Place::Channel(universe, channel as usize - 1))
     }
+
+    /// The position of a layer.
+    pub fn layer(&self, name: &str) -> Result<usize, String> {
+        let position = self.layers.iter().position(|layer| layer.name == name);
+        position.ok_or_else(|| format!("There is no layer '{name}'. Make one with layer('{name}')"))
+    }
 }
 
 /// Where a value goes in a show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// An attribute of the part of a fixture at a position in the show.
-    Attribute(usize, Attribute),
+    Attribute {
+        /// The position of the layer.
+        layer: usize,
+        /// The position of the part among those of all fixtures.
+        part: usize,
+        attribute: Attribute,
+    },
     /// A channel by its index, from 0.
     Channel(UniverseId, usize),
-}
-
-impl BaseLayer {
-    fn set(&mut self, place: Place, value: Value) {
-        match (place, value) {
-            (Place::Attribute(part, attribute), Value::Attribute(value)) => {
-                self.attributes[part].set(attribute, value);
-            }
-            (Place::Channel(universe, index), Value::Channel(value)) => {
-                self.raw.entry(universe).or_default().insert(index, value);
-            }
-            _ => {}
-        }
-    }
+    /// A parameter by its number.
+    Parameter(usize),
 }
 
 #[cfg(test)]
@@ -487,11 +599,13 @@ mod tests {
     fn values_are_resolved_to_fixtures_and_channels() {
         let mut declarations = declare(&[("a", 1.0, 10.0, 2)]);
         let write = |target, value| Write {
+            number: 7,
             target,
             value,
             written_at: location(9),
         };
         let attribute = |fixture: &str, attribute: &str| Target::Attribute {
+            owner: Owner::default(),
             fixture: fixture.into(),
             cell: None,
             attribute: attribute.parse().unwrap(),
@@ -511,14 +625,26 @@ mod tests {
             write(channel(512), Value::Channel(255)),
             write(channel(1), Value::Channel(0)),
         ];
-        let base = ShowGraph::build(&declarations).unwrap().base;
+        let show = ShowGraph::build(&declarations).unwrap();
+        let places: Vec<_> = show.writes.iter().map(|w| (w.number, w.place)).collect();
+        let channel_of = |universe, index| {
+            let universe = UniverseId::new(universe).unwrap();
+            (7, Place::Channel(universe, index))
+        };
+        let base = Place::Attribute {
+            layer: 0,
+            part: 0,
+            attribute: Attribute::Dimmer,
+        };
         assert_eq!(
-            base.attributes[0].get(Attribute::Dimmer),
-            Some(AttributeValue::Scalar(0.5))
+            places,
+            [
+                (7, base),
+                channel_of(1, 10),
+                channel_of(5, 511),
+                channel_of(5, 0)
+            ]
         );
-        let universe = |id| &base.raw[&UniverseId::new(id).unwrap()];
-        assert_eq!(*universe(1), BTreeMap::from([(10, 100)]));
-        assert_eq!(*universe(5), BTreeMap::from([(0, 0), (511, 255)]));
 
         declarations.values = vec![
             write(attribute("a", "pan"), level),
@@ -533,6 +659,63 @@ mod tests {
                 "src/rig.ts:9:1: There is no fixture with the id 'x'",
                 "src/rig.ts:9:1: Fixture 'a' has no channel 3, only 1 to 2",
                 "src/rig.ts:9:1: Channel 513 does not exist, only 1 to 512",
+            ]
+        );
+    }
+
+    #[test]
+    fn layers_are_sorted_by_priority() {
+        let layer = |name: &str, priority, line| LayerDeclaration {
+            name: name.into(),
+            priority,
+            blend: None,
+            attributes: Some(vec![Attribute::Dimmer]),
+            level: 1,
+            declared_at: location(line),
+        };
+        let mut declarations = declare(&[("a", 1.0, 1.0, 1)]);
+        declarations.layers = vec![
+            layer("top", 50.0, 1),
+            layer("fx", -1.0, 2),
+            layer("also", 0.0, 3),
+        ];
+        let show = ShowGraph::build(&declarations).unwrap();
+        let names: Vec<_> = show.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["fx", "base", "also", "cues", "top"]);
+
+        let target = |layer: &str, attribute| Target::Attribute {
+            owner: Owner::Layer { name: layer.into() },
+            fixture: "a".into(),
+            cell: None,
+            attribute,
+        };
+        assert_eq!(
+            show.resolve(&target("top", Attribute::Dimmer)),
+            Ok(Place::Attribute {
+                layer: 4,
+                part: 0,
+                attribute: Attribute::Dimmer
+            })
+        );
+        assert_eq!(
+            show.resolve(&target("top", Attribute::Pan)).unwrap_err(),
+            "The layer 'top' is not for pan"
+        );
+        assert_eq!(
+            show.resolve(&target("none", Attribute::Dimmer))
+                .unwrap_err(),
+            "There is no layer 'none'. Make one with layer('none')"
+        );
+        declarations.layers = vec![
+            layer("x", 1.0, 1),
+            layer("x", 2.0, 2),
+            layer("programmer", 3.0, 3),
+        ];
+        assert_eq!(
+            problems(&declarations),
+            [
+                "src/rig.ts:2:1: There is already a layer named 'x'",
+                "src/rig.ts:3:1: The layer 'programmer' is built in, so it cannot be changed",
             ]
         );
     }

@@ -10,15 +10,16 @@ use std::{
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{Frame, ShowGraph};
-use iridian_fixtures::AttributeValues;
+use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
-use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick, render::overlay_attributes};
+use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick};
 
 /// A show that the engine runs, or did.
 #[derive(Default)]
 pub struct RunningShow {
     pub graph: Arc<ShowGraph>,
     overlay: ArcSwapOption<Overlay>,
+    attributes: ArcSwapOption<Vec<AttributeValues>>,
 }
 
 impl RunningShow {
@@ -31,16 +32,15 @@ impl RunningShow {
         self.overlay.store(Some(Arc::new(overlay)));
     }
 
-    /// The values that replace the show's own.
-    pub fn overlay(&self) -> Arc<Overlay> {
-        self.overlay.load_full().unwrap_or_default()
+    /// The values of each part of each fixture, as they were last sent.
+    pub fn attributes(&self) -> Arc<Vec<AttributeValues>> {
+        let attributes = self.attributes.load_full();
+        attributes.unwrap_or_else(|| Arc::new(vec![AttributeValues::default(); self.graph.parts]))
     }
 
-    /// The values of each part of each fixture, as they are now.
-    pub fn attributes(&self) -> Vec<AttributeValues> {
-        let mut attributes = self.graph.base.attributes.clone();
-        overlay_attributes(&mut attributes, &self.overlay());
-        attributes
+    /// One of them. Nothing if it has none, or has not been sent yet.
+    pub fn attribute(&self, part: usize, attribute: Attribute) -> Option<AttributeValue> {
+        self.attributes.load().as_ref()?.get(part)?.get(attribute)
     }
 }
 
@@ -70,6 +70,7 @@ impl Engine {
             blackout: AtomicBool::new(false),
         });
         let mut renderer = Renderer::new();
+        let mut spare = Vec::new();
         let frames = FrameLoop::start(rate, {
             let shared = shared.clone();
             move |tick| {
@@ -79,6 +80,12 @@ impl Engine {
                 let overlay = show.overlay.load();
                 let overlay = overlay.as_ref().map_or(&[][..], |overlay| overlay);
                 let frame = Arc::new(renderer.render(&show.graph, overlay, tick));
+                let mut attributes = std::mem::take(&mut spare);
+                attributes.clear();
+                attributes.extend_from_slice(renderer.attributes());
+                // Used again, unless someone is still looking at it.
+                let before = show.attributes.swap(Some(Arc::new(attributes)));
+                spare = before.and_then(Arc::into_inner).unwrap_or_default();
                 shared.frame.store(frame.clone());
                 publish(frame, tick);
             }
@@ -95,6 +102,7 @@ impl Engine {
         let show = Arc::new(RunningShow {
             graph: Arc::new(show),
             overlay: ArcSwapOption::empty(),
+            attributes: ArcSwapOption::empty(),
         });
         let previous = self.shared.show.swap(show.clone());
         *self.previous.lock().unwrap() = Some(previous);
@@ -135,19 +143,23 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, sync::mpsc, time::Duration};
+    use std::{sync::mpsc, time::Duration};
 
-    use iridian_core::UniverseId;
+    use iridian_core::{Place, UniverseId, graph::PlacedWrite, show::Value};
 
     use super::*;
 
     /// A show that sets the first two channels of two universes to the same value.
     fn show(value: u8) -> ShowGraph {
         let mut show = ShowGraph::default();
-        for universe in [1, 2] {
-            let channels = BTreeMap::from([(0, value), (1, value)]);
+        for (number, (universe, index)) in [(1, 0), (1, 1), (2, 0), (2, 1)].into_iter().enumerate()
+        {
             let universe = UniverseId::new(universe).unwrap();
-            show.base.raw.insert(universe, channels);
+            show.writes.push(PlacedWrite {
+                number,
+                place: Place::Channel(universe, index),
+                value: Value::Channel(value),
+            });
         }
         show
     }
