@@ -48,7 +48,7 @@ Computed signals are pulled: reading one checks whether what it was computed fro
 - If loading takes more than **5 s**, the script is terminated and counts as failed to load.
 - If a single call exceeds a **hard limit** (250 ms), the watchdog calls `terminate_execution`. The function is not called again and what it sets keeps its value, while everything else carries on. This applies to handlers too ([ADR-0016](../adr/0016-per-frame-functions.md)).
 - If that does not stop it, the script counts as stopped. Everything keeps its value meanwhile, and a new isolate is started without waiting for the old one ([ADR-0017](../adr/0017-restarting-scripts.md)).
-- Near its **heap limit** (256 MB), the script is stopped in the same way. Typed arrays have a limit of their own, also 256 MB. Making a single one that is beyond it throws a `RangeError`. As there are still ways around both, the script is also stopped if the app grows by more than 1 GB while it runs.
+- Near its **heap limit** (256 MB), the script is stopped in the same way. Typed arrays have a limit of their own, also 256 MB. As there are still ways around both, the script is also stopped if the app grows by more than 1 GB while it runs.
 
 ## SDK ↔ engine protocol
 

@@ -1062,10 +1062,11 @@ select({ has: 'pan' }).mirrored().pan.set(1)",
 
 #[test]
 fn a_script_that_fills_typed_arrays_is_stopped() {
-    let code = "const all = []; for (;;) all.push(new Float64Array(1 << 20).fill(1))";
-    let error = error(&[("src/main.ts", code)]);
-    assert!(
-        error.contains("used more than 256 MB") || error.contains("RangeError"),
-        "{error}"
-    );
+    for code in [
+        "const all = []; for (;;) all.push(new Float64Array(1 << 20).fill(1))",
+        "new Float64Array(64 << 20)",
+    ] {
+        let error = error(&[("src/main.ts", code)]);
+        assert!(error.contains("used more than 256 MB"), "{error}");
+    }
 }

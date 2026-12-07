@@ -388,20 +388,13 @@ fn frames_that_take_too_long_are_warned_about() {
 }
 
 #[test]
-fn typed_arrays_have_a_limit() {
-    let mut show = Show::new(
-        "try { new Float64Array(64 << 20) } catch (e) { console.log(`${e}`) }
-        front.dimmer.set(() => { new Float64Array(8 << 20).fill(1); return 1 })",
-    );
-    assert_eq!(
-        show.logged(),
-        ["RangeError: Array buffer allocation failed"]
-    );
-    // Those that are no longer used do not count.
+fn typed_arrays_that_are_no_longer_used_do_not_count() {
+    let mut show =
+        Show::new("front.dimmer.set(() => { new Float64Array(8 << 20).fill(1); return 1 })");
     for _ in 0..20 {
         show.next();
     }
-    let errors = show.logged();
+    let logged = show.logged();
     let budget = |line: &String| line.starts_with("The code takes");
-    assert!(errors.iter().all(budget), "{errors:?}");
+    assert!(logged.iter().all(budget), "{logged:?}");
 }
