@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { clearLog, type LogLevel, type LogRecord, openLocation, useLog } from './core'
+import { clearLog, type LogLevel, type LogRecord, useLog } from './core'
+import { openLocation } from './editor/location'
 
 const levels: LogLevel[] = ['debug', 'info', 'warn', 'error']
 

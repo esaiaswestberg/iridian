@@ -17,6 +17,7 @@ use tauri::{AppHandle, Manager, ipc::Channel};
 use crate::{
     dmx::Watching,
     fixtures::RigView,
+    language_server::LanguageServer,
     menu,
     outputs::OutputsView,
     project::Open,
@@ -43,6 +44,8 @@ pub struct State {
     pub surfaces: Mutex<Option<surfaces::Watcher>>,
     /// Nothing if the app was built without.
     pub type_checker: Option<TypeChecker>,
+    /// For the editor.
+    pub language_server: Mutex<Option<LanguageServer>>,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -99,6 +102,7 @@ impl State {
             watching: Mutex::new(None),
             surfaces: Mutex::new(None),
             type_checker,
+            language_server: Mutex::new(None),
             ui: Mutex::new(None),
         }
     }

@@ -173,13 +173,6 @@ export function clearLog() {
   notify()
 }
 
-/** Opens a place in the project's code in an editor. */
-export function openLocation({ file, line, column }: Location) {
-  invoke('open_location', { file, line, column }).catch((error: unknown) => {
-    console.error('Could not open the file:', error)
-  })
-}
-
 export interface ChannelOwner {
   /** Its id. */
   fixture: string
