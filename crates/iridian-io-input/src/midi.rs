@@ -6,6 +6,7 @@ mod backend;
 #[cfg(not(target_os = "macos"))]
 #[path = "midi/unsupported.rs"]
 mod backend;
+mod clock;
 mod parser;
 
 use std::{
@@ -14,10 +15,12 @@ use std::{
         Arc,
         mpsc::{self, Sender},
     },
+    time::Instant,
 };
 
 use regex::Regex;
 
+pub use clock::{ClockTempo, MidiClock};
 pub use parser::Parser;
 
 /// A device that is wanted.
@@ -32,6 +35,8 @@ pub struct Device {
 /// as one.
 #[derive(Clone, Debug)]
 pub enum Matcher {
+    /// All devices.
+    Any,
     /// By its exact name.
     Name(String),
     /// By a pattern that is found in its name.
@@ -41,6 +46,7 @@ pub enum Matcher {
 impl Matcher {
     fn matches(&self, name: &str) -> bool {
         match self {
+            Self::Any => true,
             Self::Name(expected) => name == expected,
             Self::Pattern(pattern) => pattern.is_match(name),
         }
@@ -48,10 +54,17 @@ impl Matcher {
 
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Any, Self::Any) => true,
             (Self::Name(a), Self::Name(b)) => a == b,
             (Self::Pattern(a), Self::Pattern(b)) => a.as_str() == b.as_str(),
             _ => false,
         }
+    }
+}
+
+impl PartialEq for Matcher {
+    fn eq(&self, other: &Self) -> bool {
+        self.same(other)
     }
 }
 
@@ -123,6 +136,39 @@ impl Midi {
 }
 
 impl Drop for Midi {
+    fn drop(&mut self) {
+        let _ = self.requests.send(Request::Stop);
+    }
+}
+
+/// Receives what devices send to keep others in time, until dropped.
+pub struct Listener {
+    requests: Sender<Request>,
+}
+
+/// Receives the number of a device, when it has sent a message, and that message.
+type OnSync = Arc<dyn Fn(u32, Instant, &[u8]) + Send + Sync>;
+
+impl Listener {
+    /// Both functions are called from other threads, so they should not wait.
+    pub fn start(
+        device: Matcher,
+        on_message: impl Fn(u32, Instant, &[u8]) + Send + Sync + 'static,
+        on_problem: impl Fn(String) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let (requests, rx) = mpsc::channel();
+        let on_message: OnSync = Arc::new(on_message);
+        std::thread::Builder::new()
+            .name("midi sync".into())
+            .spawn({
+                let requests = requests.clone();
+                move || backend::listen(requests, &rx, &device, on_message, &on_problem)
+            })?;
+        Ok(Self { requests })
+    }
+}
+
+impl Drop for Listener {
     fn drop(&mut self) {
         let _ = self.requests.send(Request::Stop);
     }

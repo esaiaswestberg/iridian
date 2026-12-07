@@ -266,3 +266,54 @@ go.onPress(() => {
         "{errors:?}"
     );
 }
+
+#[test]
+fn the_tempo_follows_a_clock() {
+    let code = "sdk.tempo.source = 'midi-clock'
+sdk.tempo.midiClockDevice = 'Pad'
+a.dimmer.set(() => sdk.tempo.bpm / 255)";
+    let client = Client::new("Iridian test").unwrap();
+    let pad = client.virtual_source(&unique("pad")).unwrap();
+    let other = client.virtual_source(&unique("other")).unwrap();
+    let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
+    let session = rig.open();
+    rig.wait("the code", |values| values[0] == 120);
+    std::thread::sleep(Duration::from_millis(500));
+
+    // Sends as many ticks as asked, and returns how far off the beat is after each.
+    let tick = Duration::from_secs_f64(60.0 / 150.0 / 24.0);
+    let mut next = Instant::now();
+    let mut play = |count: usize| {
+        let mut worst: f64 = 0.0;
+        for i in 0..count {
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            send(&pad, &[0xF8]);
+            // Nobody listens to that.
+            send(&other, &[0xF8]);
+            let moment = session.playback();
+            let off = moment.beat - i as f64 / 24.0;
+            if i >= count / 2 {
+                worst = worst.max(off.abs());
+            }
+            next += tick;
+        }
+        worst
+    };
+    play(48);
+    rig.wait("the tempo", |values| values[0].abs_diff(150) <= 1);
+    send(&pad, &[0xFA]);
+    // Within 40 ms, which includes that the moment is that of the next frame.
+    let worst = play(120);
+    assert!(worst < 0.1, "{worst}");
+    send(&pad, &[0xFC]);
+    let before = session.playback().beat;
+    // It goes on by itself when there is nothing any more.
+    std::thread::sleep(Duration::from_secs(2));
+    let moment = session.playback();
+    assert!((moment.bpm - 150.0).abs() < 1.0, "{}", moment.bpm);
+    let passed = moment.beat - before;
+    assert!((passed - 5.0).abs() < 0.3, "{passed}");
+    session.play(iridian_core::playback::PlaybackCommand::Bpm { bpm: 90.0 });
+    rig.wait("another tempo", |values| values[0] == 90);
+    assert!(rig.errors().is_empty(), "{:?}", rig.errors());
+}

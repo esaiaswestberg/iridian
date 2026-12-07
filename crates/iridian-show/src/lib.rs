@@ -10,6 +10,7 @@ pub mod offline;
 mod outputs;
 mod saver;
 mod session;
+mod sync;
 mod typecheck;
 
 pub use controls::ControlChanges;

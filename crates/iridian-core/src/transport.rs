@@ -55,6 +55,16 @@ pub enum TempoSource {
     Manual,
     /// The tempo map.
     Timeline,
+    MidiClock,
+}
+
+/// What a source says about the tempo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TempoSample {
+    pub source: TempoSource,
+    pub bpm: f64,
+    /// How many beats there have been, if it knows.
+    pub beat: Option<f64>,
 }
 
 /// A call to `transport.marker()`.
@@ -84,6 +94,8 @@ pub struct TransportConfig {
     pub freewheel: f64,
     pub tempo_source: TempoSource,
     pub beats_per_bar: u32,
+    /// The name of the device that MIDI clock is from. Any, if left out.
+    pub midi_clock_device: Option<String>,
 }
 
 impl Default for TransportConfig {
@@ -94,6 +106,7 @@ impl Default for TransportConfig {
             freewheel: 1.0,
             tempo_source: TempoSource::default(),
             beats_per_bar: 4,
+            midi_clock_device: None,
         }
     }
 }

@@ -138,6 +138,10 @@ impl Inputs {
         self.listen();
     }
 
+    pub fn config(&self) -> InputsConfig {
+        self.state.lock().unwrap().config.clone()
+    }
+
     /// The code has been replaced. `changes` is from when it started to load, and
     /// `restart` is whether the code before has stopped by itself.
     pub fn commit(
@@ -311,7 +315,7 @@ impl Inputs {
     }
 }
 
-fn matcher(config: &InputsConfig, name: &str) -> Matcher {
+pub fn matcher(config: &InputsConfig, name: &str) -> Matcher {
     match config.midi.get(name) {
         Some(MidiDeviceConfig::Name(name)) => Matcher::Name(name.clone()),
         Some(MidiDeviceConfig::Match { pattern }) => match Regex::new(pattern) {

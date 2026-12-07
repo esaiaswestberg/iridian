@@ -107,7 +107,7 @@ export type PlaybackCommand =
 export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
 
 /** Matches `TempoSource` in crates/iridian-core/src/transport.rs. */
-export type TempoSource = 'manual' | 'timeline'
+export type TempoSource = 'manual' | 'timeline' | 'midi-clock'
 
 /** Matches `TimeInput` in crates/iridian-core/src/transport.rs. */
 export type TimeSpec =
@@ -124,6 +124,7 @@ export interface TransportConfig {
   freewheel: number
   tempoSource: TempoSource
   beatsPerBar: number
+  midiClockDevice: string | null
 }
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */

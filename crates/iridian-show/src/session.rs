@@ -40,6 +40,7 @@ use crate::{
     lock::{self, FileChange, Files, LockStatus},
     outputs::OutputManager,
     saver::Saver,
+    sync::{Situation, Sync},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -202,6 +203,7 @@ pub struct Session {
     _watcher: Option<Watcher>,
     // Dropped once nothing changes any more.
     _saver: Saver,
+    sync: Option<Sync>,
     checks: Option<Checks>,
 }
 
@@ -308,8 +310,22 @@ impl Session {
             let message = format!("Changes to the project will not be noticed: {e}");
             shared.log.write(LogLevel::Error, message);
         });
+        let sync = Sync::start(shared.engine.commands(), shared.log.clone(), {
+            // Not all of it, as that has to end with the session.
+            let shared = Arc::downgrade(&shared);
+            move || {
+                let shared = shared.upgrade()?;
+                Some(Situation {
+                    moment: shared.frames.next.load_full(),
+                    transport: shared.engine.show().graph.transport.clone(),
+                    inputs: shared.inputs.config(),
+                })
+            }
+        })
+        .map_err(OpenError::Engine)?;
         let session = Self {
             shared,
+            sync: Some(sync),
             messages,
             thread: Some(thread),
             _watcher: watcher.ok(),
@@ -465,6 +481,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.sync = None;
         let _ = self.messages.send(Message::Stop);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();

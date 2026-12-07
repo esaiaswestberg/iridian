@@ -36,9 +36,16 @@ export interface Tempo extends Signal<number> {
   set bpm(bpm: NumberInput)
   /**
    * Where it comes from. Defaults to `'manual'`, which is what code sets and people tap. With
-   * `'timeline'`, it is from `transport.tempoMap()`.
+   * `'timeline'`, it is from `transport.tempoMap()`. With `'midi-clock'`, it is from a MIDI device.
+   *
+   * If there is nothing from there, the tempo stays what it was, and can be set and tapped.
    */
   source: TempoSource
+  /**
+   * The MIDI device that `'midi-clock'` is from: a name from `inputs.midi` in `iridian.json`, or that
+   * of the device itself. Any, if this is `undefined`. Can only be set while the code loads.
+   */
+  midiClockDevice: string | undefined
   /** How many beats there have been. Carries on when the tempo changes. */
   readonly beat: number
   /** Defaults to 4. */
@@ -55,7 +62,7 @@ export interface Tempo extends Signal<number> {
 const SLOWEST = 1
 const FASTEST = 999
 
-const SOURCES: readonly TempoSource[] = ['manual', 'timeline']
+const SOURCES: readonly TempoSource[] = ['manual', 'timeline', 'midi-clock']
 
 class OwnTempo extends Readable<number> implements Tempo {
   readonly #bpm = new State(now().bpm)
@@ -70,6 +77,7 @@ class OwnTempo extends Readable<number> implements Tempo {
   /** The number of the last command. */
   #told = 0
   #source: TempoSource = 'manual'
+  #midiClockDevice: string | undefined
   /** The number of the last command that changes the source. */
   #sourceTold = 0
 
@@ -135,6 +143,23 @@ class OwnTempo extends Readable<number> implements Tempo {
     }
     this.#source = source
     if (isLoading()) declareTransport({ tempoSource: source })
+  }
+
+  get midiClockDevice(): string | undefined {
+    return this.#midiClockDevice
+  }
+
+  set midiClockDevice(name: string | undefined) {
+    if (name !== undefined && typeof name !== 'string') {
+      throw new TypeError(
+        `tempo.midiClockDevice must be the name of a device, not ${bridge().inspect(name)}`,
+      )
+    }
+    if (!isLoading() || recording()) {
+      throw new Error('tempo.midiClockDevice can only be set while the code loads')
+    }
+    this.#midiClockDevice = name
+    declareTransport({ midiClockDevice: name ?? null })
   }
 
   get beat(): number {

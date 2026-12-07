@@ -67,11 +67,17 @@ A device that is connected later is told everything then. Without `feedback`, an
 
 ### Good to know
 
-Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127. Clock ticks are left out.
+Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127. Clock ticks and timecode are left out.
 
 Iridian supports hot-plugging. A device that is disconnected and reconnected resumes its bindings. Keys that are held when it is disconnected are let go of. Everything else stays where it was, also when the code changes: a light that is set to a knob does not move when you save. `apc.connected` is a signal, too.
 
-These are planned: **MIDI clock** in is a tempo source (`tempo.source = 'midi-clock'`, with `tempo.midiClockDevice = 'APC40'`). **MTC** is a transport source (see [Timeline](timeline.md)).
+### MIDI clock
+
+`tempo.source = 'midi-clock'` has the [tempo](effects.md#tempo) follow the clock of a MIDI device. With several, it follows the first that sends one, until that is silent for a second. `tempo.midiClockDevice = 'APC40'` says which instead.
+
+**Start** is the first beat of the first bar, and **continue** goes on from where **stop** or a song position left it. Until there is one of those, Iridian knows how fast the beats are but not where, so it counts its own. After **stop**, beats go on for as long as there is a clock. If it ends, they go on at the last tempo.
+
+**MTC** as a source of the transport is planned (see [Timeline](timeline.md)).
 
 ## OSC
 
