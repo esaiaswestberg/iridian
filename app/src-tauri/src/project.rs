@@ -7,7 +7,7 @@ use std::{
 
 use iridian_project::Manifest;
 use iridian_script::LogLevel;
-use iridian_show::{OpenError, Session};
+use iridian_show::{OpenError, Session, SessionOptions};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
@@ -65,7 +65,10 @@ fn replace(state: &State, project: &Path) -> Result<(), OpenError> {
     let session = Session::open_with(
         project,
         state.log.clone(),
-        state.outputs_enabled.load(Relaxed),
+        SessionOptions {
+            outputs_enabled: state.outputs_enabled.load(Relaxed),
+            ..Default::default()
+        },
     )?;
     let project = session.project();
     let message = format!("Opened {}", project.display());

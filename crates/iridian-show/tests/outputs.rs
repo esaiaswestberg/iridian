@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use iridian_show::{Log, Session};
+use iridian_show::{Log, Session, SessionOptions};
 
 /// Receives what one output sends.
 struct Receiver(UdpSocket);
@@ -134,7 +134,15 @@ fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
     fs::create_dir(project.join("src")).unwrap();
     manifest(project, &[output("artnet", a.port(), "")]);
     save(project, "front.dimmer.set(0.5)");
-    let session = Session::open_with(project, Arc::new(Log::new()), false).unwrap();
+    let session = Session::open_with(
+        project,
+        Arc::new(Log::new()),
+        SessionOptions {
+            outputs_enabled: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let level = |value| move |p: &[u8]| artnet(p).is_some_and(|v| v[0] == value);
     assert_eq!(a.count(|p| artnet(p).is_some()), 0);
     session.set_outputs_enabled(true);

@@ -4,12 +4,15 @@ mod builtin;
 mod error;
 mod loader;
 mod log;
+mod memory;
 mod ops;
 mod resolve;
 mod script;
 mod watch;
 
 pub use error::ScriptError;
-pub use loader::TranspileCache;
+pub use loader::{Code, TranspileCache};
 pub use log::{LogEntry, LogLevel};
-pub use script::{FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, Loaded, Script, ScriptOptions, Ticker};
+pub use script::{
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, Loaded, Script, ScriptOptions, Ticker,
+};

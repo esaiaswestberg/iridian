@@ -23,6 +23,8 @@ pub struct ScriptView {
     state: &'static str,
     /// How long the last successful load took, in milliseconds.
     load_time: Option<u64>,
+    /// How long the code takes to compute a frame, in tenths of a millisecond.
+    frame_time: u64,
 }
 
 impl From<ScriptStatus> for ScriptView {
@@ -35,6 +37,7 @@ impl From<ScriptStatus> for ScriptView {
                 ScriptState::Stopped => "stopped",
             },
             load_time: status.load_time.map(|time| time.as_millis() as u64),
+            frame_time: (status.frame_time.as_secs_f64() * 1e4).round() as u64,
         }
     }
 }

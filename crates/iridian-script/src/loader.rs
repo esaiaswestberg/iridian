@@ -33,20 +33,40 @@ struct Transpiled {
     javascript: String,
 }
 
+/// All code that a script consists of, as it was when it was loaded. It can be loaded again even if
+/// the files have changed since.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Code {
+    /// The source of each module of the project, by URL.
+    modules: HashMap<String, String>,
+    /// What imports refer to, by the module that they are in.
+    imports: HashMap<(String, String), String>,
+}
+
 pub struct Loader {
     project: PathBuf,
     cache: TranspileCache,
+    /// What to load instead of the files.
+    from: Option<Arc<Code>>,
+    loaded: RefCell<Code>,
     /// The most recent problem, as V8 only carries its message.
     problem: RefCell<Option<ScriptError>>,
 }
 
 impl Loader {
-    pub fn new(project: &Path, cache: TranspileCache) -> Rc<Self> {
+    pub fn new(project: &Path, cache: TranspileCache, from: Option<Arc<Code>>) -> Rc<Self> {
         Rc::new(Self {
             project: project.into(),
             cache,
+            from,
+            loaded: RefCell::default(),
             problem: RefCell::default(),
         })
+    }
+
+    /// What has been loaded so far.
+    pub fn code(&self) -> Code {
+        self.loaded.borrow().clone()
     }
 
     pub fn take_problem(&self) -> Option<ScriptError> {
@@ -63,7 +83,11 @@ impl Loader {
         let source = match builtin::source(specifier) {
             Some(source) => source.to_owned(),
             None => match self.read(specifier) {
-                Ok(source) => source,
+                Ok(source) => {
+                    let mut loaded = self.loaded.borrow_mut();
+                    loaded.modules.insert(specifier.to_string(), source.clone());
+                    source
+                }
                 Err(problem) => return self.fail(problem),
             },
         };
@@ -89,6 +113,10 @@ impl Loader {
     }
 
     fn read(&self, specifier: &ModuleSpecifier) -> Result<String, ScriptError> {
+        let url = specifier.as_str();
+        if let Some(source) = self.from.as_ref().and_then(|code| code.modules.get(url)) {
+            return Ok(source.clone());
+        }
         let path = specifier
             .to_file_path()
             .map_err(|()| ScriptError::new(format!("Cannot load {specifier}"), None))?;
@@ -139,10 +167,24 @@ impl ModuleLoader for Loader {
         let Ok(referrer) = ModuleSpecifier::parse(referrer) else {
             return ModuleSpecifier::parse(specifier).map_err(JsErrorBox::from_err);
         };
-        resolve(&self.project, specifier, &referrer).or_else(|message| {
-            let location = self.import_location(&referrer, specifier);
-            self.fail(ScriptError::new(message, location))
-        })
+        let import = (referrer.to_string(), specifier.to_owned());
+        let known = self
+            .from
+            .as_ref()
+            .and_then(|code| code.imports.get(&import));
+        let resolved = match known.and_then(|url| ModuleSpecifier::parse(url).ok()) {
+            Some(url) => url,
+            None => match resolve(&self.project, specifier, &referrer) {
+                Ok(url) => url,
+                Err(message) => {
+                    let location = self.import_location(&referrer, specifier);
+                    return self.fail(ScriptError::new(message, location));
+                }
+            },
+        };
+        let mut loaded = self.loaded.borrow_mut();
+        loaded.imports.insert(import, resolved.to_string());
+        Ok(resolved)
     }
 
     fn load(

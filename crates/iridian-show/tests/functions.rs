@@ -11,7 +11,7 @@ use std::{
 };
 
 use iridian_script::LogLevel;
-use iridian_show::{Log, ScriptState, Session, offline};
+use iridian_show::{Log, ScriptState, Session, SessionOptions, offline};
 
 /// Longer than any hiccup of a busy machine, and shorter than a function may take.
 const LONGEST_GAP: Duration = Duration::from_millis(200);
@@ -388,4 +388,54 @@ fn a_function_for_a_group_is_stopped_and_reported_once() {
             "{errors:?}"
         );
     }
+}
+
+/// Opens a project whose code is started again if it stops.
+fn open_resilient(rig: &Rig) -> Session {
+    let options = SessionOptions {
+        restart_after: Duration::from_secs(1),
+        ..Default::default()
+    };
+    Session::open_with(rig.dir.path(), rig.log.clone(), options).unwrap()
+}
+
+#[test]
+fn code_that_stops_is_started_again() {
+    // It uses up all memory every few seconds. This is as bad as it gets.
+    let rig = Rig::new(
+        "bad.dimmer.set(() => {
+  if (++n > 80) ((globalThis as any).all ??= []).push(new Array(1_000_000).fill(Math.random()))
+  return 0.5
+})
+marker.dimmer.set(0.2)",
+    );
+    let session = open_resilient(&rig);
+    rig.wait("output", |values| values[1..] == [128, 51]);
+    // The code on disk is broken, so that is not what is started.
+    rig.save("throw new Error('broken')");
+    let packets = rig.watch(Duration::from_secs(8));
+    assert!(packets.iter().all(|values| values[1..] == [128, 51]));
+    let log = rig.log.since(0);
+    let restarts = log
+        .iter()
+        .filter(|r| r.message == "Starting the code that was running again");
+    assert!(restarts.count() >= 2, "{log:?}");
+    let late = rig.watch(Duration::from_secs(1));
+    assert!(late.iter().any(|values| values[0] != late[0][0]));
+    // What matters is still what is on disk.
+    assert_eq!(session.script().state, ScriptState::Failed);
+
+    rig.save("marker.dimmer.set(1)");
+    rig.wait("new code", |values| values[1..] == [0, 255]);
+    assert_eq!(session.script().state, ScriptState::Running);
+}
+
+#[test]
+fn running_out_of_memory_that_v8_does_not_count_does_not_delay_the_output() {
+    check(
+        "const memory = ((globalThis as any).memory ??= new WebAssembly.Memory({ initial: 1, maximum: 60000 }))
+         memory.grow(500); new Uint8Array(memory.buffer).fill(1)",
+        false,
+        "used far too much memory",
+    );
 }

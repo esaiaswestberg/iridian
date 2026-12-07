@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use deno_core::{OpState, op2, v8};
@@ -87,7 +88,7 @@ pub fn targets(state: &OpState) -> Vec<Target> {
 
 /// What has changed since the script was loaded. `known` is how many targets there were the last
 /// time.
-pub fn take_update(state: &mut OpState, known: &mut usize) -> FrameUpdate {
+pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -> FrameUpdate {
     let context = state.borrow_mut::<Context>();
     let mut values = Vec::new();
     for (i, value) in context.values.iter_mut().enumerate() {
@@ -105,6 +106,7 @@ pub fn take_update(state: &mut OpState, known: &mut usize) -> FrameUpdate {
         new_targets,
         values,
         commands: std::mem::take(&mut context.commands),
+        duration,
     }
 }
 
