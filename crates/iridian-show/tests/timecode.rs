@@ -165,20 +165,26 @@ fn what_is_repeated_has_stopped() {
     let rig = rig(port);
     let session = open(&rig);
     let sender = Sender::new(port, 0, (1, 25));
+    let half = Duration::from_millis(20);
+    make_current_thread_realtime(half).unwrap();
+    let mut next = Instant::now();
+    let mut send = |frame| {
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        sender.send(frame);
+        next += half;
+    };
     // Each is sent twice.
     for frame in 1000..1050 {
-        sender.send(frame);
-        std::thread::sleep(Duration::from_millis(20));
-        sender.send(frame);
-        std::thread::sleep(Duration::from_millis(20));
+        send(frame);
+        send(frame);
         if frame > 1010 {
             assert!(session.playback().transport.playing, "{frame}");
         }
     }
     for _ in 0..20 {
-        sender.send(1050);
-        std::thread::sleep(Duration::from_millis(20));
+        send(1050);
     }
+    std::thread::sleep(2 * half);
     let transport = session.playback().transport.clone();
     assert!(
         !transport.playing && transport.position == 42.0,
