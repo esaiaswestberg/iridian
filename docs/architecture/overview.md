@@ -49,9 +49,9 @@ See [Repository layout](repo-layout.md) for the full structure.
 
 | Crate | Purpose |
 |---|---|
-| `iridian-core` | Show graph types, attributes, colour, generators, merge |
+| `iridian-core` | Show graph types, generators, merge |
 | `iridian-engine` | Frame loop, layers, cue stacks, transport, scheduling |
-| `iridian-fixtures` | Fixture model, definition schema, attribute→channel mapping |
+| `iridian-fixtures` | Fixture model, definition schema, attributes, colour, attribute→channel mapping |
 | `iridian-import` | OFL, GDTF, QLC+ importers and code generation |
 | `iridian-script` | deno_core embedding, SDK ops, module loader, TS transpile, watchdog |
 | `iridian-io-dmx` | Art-Net, sACN, USB-DMX drivers, RDM |

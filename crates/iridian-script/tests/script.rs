@@ -465,6 +465,22 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
 }
 
 #[test]
+fn fixture_definitions_are_checked_where_they_are_written() {
+    let code = "import { defineFixture } from '@iridian/sdk'
+
+const Par = defineFixture({
+  name: 'Par',
+  manufacturer: 'Test',
+  shape: 'par',
+  modes: { a: [{ name: 'Pan', attribute: 'pan', fine: 'Nope' }] },
+})";
+    assert_eq!(
+        error(&[("src/main.ts", code)]),
+        "src/main.ts:3:13: Error: The fixture definition 'Par' is not valid: mode 'a': channel 'Pan' has the fine channel 'Nope', which does not exist"
+    );
+}
+
+#[test]
 fn the_examples_load() {
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
     let mut count = 0;

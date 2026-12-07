@@ -1,6 +1,9 @@
 //! What a script says the show is.
 
-use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use iridian_fixtures::{AttributePath, FixtureDefinition};
+use serde::Deserialize;
 
 use crate::Location;
 
@@ -18,30 +21,18 @@ pub struct Declarations {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FixtureDeclaration {
     pub id: String,
+    pub definition: Arc<FixtureDefinition>,
     pub patch: FixturePatch,
     pub declared_at: Option<Location>,
 }
 
-/// Where a fixture is, and the channels it has there.
+/// Where a fixture is, and which of its modes it is in.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixturePatch {
     pub universe: f64,
     pub address: f64,
-    pub channels: Vec<ChannelSpec>,
-}
-
-/// One channel of a fixture.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChannelSpec {
-    pub name: String,
-    /// The attribute that sets this channel, such as `dimmer`.
-    #[serde(default)]
-    pub attribute: Option<String>,
-    /// The value when nothing sets it.
-    #[serde(default)]
-    pub default: u8,
+    pub mode: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,7 +48,10 @@ pub struct Write {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Target {
     /// An attribute of a fixture, in the attribute's own unit.
-    Attribute { fixture: String, attribute: String },
+    Attribute {
+        fixture: String,
+        attribute: AttributePath,
+    },
     /// A channel of a fixture, counted from 1. Values are 0 to 255.
     FixtureChannel { fixture: String, channel: u32 },
     /// A channel of a universe, both counted from 1. Values are 0 to 255.

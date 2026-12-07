@@ -248,6 +248,7 @@ const HAZER: &str = "
 const Hazer = defineFixture({
   name: 'Hazer',
   manufacturer: 'Test',
+  shape: 'hazer',
   modes: { '3ch': [{ name: 'Level', attribute: 'dimmer' }, { name: 'Macro' }, { name: 'Fan', default: 9 }] },
 })
 const hazer = fixture(Hazer, { id: 'hazer', universe: 1, address: 100 })

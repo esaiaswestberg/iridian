@@ -15,5 +15,8 @@ arc-swap = "1"
 iridian-core = { path = "../iridian-core" }
 thiserror = "2"
 
+[dev-dependencies]
+iridian-fixtures = { path = "../iridian-fixtures" }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 mach2 = "0.5"

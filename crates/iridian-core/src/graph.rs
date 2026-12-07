@@ -3,11 +3,14 @@
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
+    sync::Arc,
 };
+
+use iridian_fixtures::{AttributePath, ChannelSpec, FixtureDefinition};
 
 use crate::{
     Location, UNIVERSE_SIZE, UniverseId,
-    show::{ChannelSpec, Declarations, FixtureDeclaration, Target, Write},
+    show::{Declarations, FixtureDeclaration, FixturePatch, Target, Write},
 };
 
 /// Something wrong with what a script declared.
@@ -29,9 +32,12 @@ impl fmt::Display for Problem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fixture {
     pub id: String,
+    pub definition: Arc<FixtureDefinition>,
+    pub mode: String,
     pub universe: UniverseId,
     /// The first channel, from 1.
     pub address: u16,
+    /// Those of its mode.
     pub channels: Vec<ChannelSpec>,
     pub declared_at: Option<Location>,
 }
@@ -47,7 +53,7 @@ impl Fixture {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BaseLayer {
     /// The value of each attribute, by the fixture's position in the show.
-    pub attributes: Vec<HashMap<String, f64>>,
+    pub attributes: Vec<HashMap<AttributePath, f64>>,
     /// Channel values by index, from 0. These win over attributes.
     pub raw: BTreeMap<UniverseId, BTreeMap<usize, u8>>,
 }
@@ -177,7 +183,12 @@ impl fmt::Display for GraphDiff {
 }
 
 fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
-    let FixtureDeclaration { id, patch, .. } = declaration;
+    let FixtureDeclaration {
+        id,
+        patch,
+        definition,
+        ..
+    } = declaration;
     if id.is_empty() {
         return Err("A fixture's id must not be empty".into());
     }
@@ -194,21 +205,29 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
             "Fixture '{id}' has the address {address}, but addresses go from 1 to 512"
         ));
     }
-    if patch.channels.is_empty() {
-        return Err(format!("Fixture '{id}' has no channels"));
-    }
-    let last = patch.address as usize + patch.channels.len() - 1;
+    let FixturePatch { mode, .. } = patch;
+    let channels = definition.modes.get(mode).ok_or_else(|| {
+        let modes: Vec<_> = definition.modes.keys().map(String::as_str).collect();
+        format!(
+            "Fixture '{id}' has no mode '{mode}'. {} has: {}",
+            definition.name,
+            modes.join(", ")
+        )
+    })?;
+    let last = patch.address as usize + channels.len() - 1;
     if last > UNIVERSE_SIZE {
         return Err(format!(
             "Fixture '{id}' does not fit: its {} channels would end at {last}, past 512",
-            patch.channels.len()
+            channels.len()
         ));
     }
     Ok(Fixture {
         id: id.clone(),
         universe: UniverseId::new(patch.universe as u32).map_err(|e| e.to_string())?,
         address: patch.address as u16,
-        channels: patch.channels.clone(),
+        definition: definition.clone(),
+        mode: mode.clone(),
+        channels: channels.clone(),
         declared_at: declaration.declared_at.clone(),
     })
 }
@@ -257,15 +276,11 @@ impl BaseLayer {
         let (universe, channel) = match &write.target {
             Target::Attribute { fixture, attribute } => {
                 let i = position(fixture)?;
-                let name = Some(attribute);
-                if !fixtures[i]
-                    .channels
-                    .iter()
-                    .any(|c| c.attribute.as_ref() == name)
-                {
+                let mut channels = fixtures[i].channels.iter();
+                if !channels.any(|c| c.attribute == Some(*attribute)) {
                     return Err(format!("Fixture '{fixture}' has no {attribute}"));
                 }
-                self.attributes[i].insert(attribute.clone(), write.value);
+                self.attributes[i].insert(*attribute, write.value);
                 return Ok(());
             }
             Target::FixtureChannel { fixture, channel } => {
@@ -299,7 +314,6 @@ impl BaseLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::show::FixturePatch;
 
     fn location(line: u32) -> Option<Location> {
         Some(Location {
@@ -309,25 +323,33 @@ mod tests {
         })
     }
 
+    /// A dimmer with a number of channels that do nothing.
+    fn definition(channels: usize) -> Arc<FixtureDefinition> {
+        let dimmer = r#"{ "name": "Channel 0", "attribute": "dimmer" }"#.to_string();
+        let rest = (1..channels).map(|i| format!(r#"{{ "name": "Channel {i}" }}"#));
+        let channels: Vec<_> = std::iter::once(dimmer).chain(rest).collect();
+        let json = format!(
+            r#"{{ "name": "Test", "manufacturer": "Test", "shape": "other", "modes": {{ "only": [{}] }} }}"#,
+            channels.join(", ")
+        );
+        Arc::new(FixtureDefinition::from_json(&json).unwrap())
+    }
+
     /// Fixtures from their id, universe, address and number of channels.
     fn declare(fixtures: &[(&str, f64, f64, usize)]) -> Declarations {
         let fixtures = fixtures.iter().enumerate();
-        let fixtures = fixtures.map(|(i, &(id, universe, address, channels))| {
-            let channels = (0..channels).map(|i| ChannelSpec {
-                name: format!("Channel {i}"),
-                attribute: (i == 0).then(|| "dimmer".into()),
-                default: 0,
-            });
-            FixtureDeclaration {
+        let fixtures = fixtures.map(
+            |(i, &(id, universe, address, channels))| FixtureDeclaration {
                 id: id.into(),
+                definition: definition(channels),
                 patch: FixturePatch {
                     universe,
                     address,
-                    channels: channels.collect(),
+                    mode: "only".into(),
                 },
                 declared_at: location(i as u32 + 1),
-            }
-        });
+            },
+        );
         Declarations {
             fixtures: fixtures.collect(),
             ..Default::default()
@@ -400,7 +422,7 @@ mod tests {
         };
         let attribute = |fixture: &str, attribute: &str| Target::Attribute {
             fixture: fixture.into(),
-            attribute: attribute.into(),
+            attribute: attribute.parse().unwrap(),
         };
         let raw = |channel| Target::FixtureChannel {
             fixture: "a".into(),
@@ -417,7 +439,7 @@ mod tests {
             write(channel(1), -1.0),
         ];
         let base = ShowGraph::build(&declarations).unwrap().base;
-        assert_eq!(base.attributes[0]["dimmer"], 0.5);
+        assert_eq!(base.attributes[0][&AttributePath::Dimmer], 0.5);
         let universe = |id| &base.raw[&UniverseId::new(id).unwrap()];
         assert_eq!(*universe(1), BTreeMap::from([(10, 100)]));
         assert_eq!(*universe(5), BTreeMap::from([(0, 0), (511, 255)]));

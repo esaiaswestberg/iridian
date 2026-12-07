@@ -1,6 +1,6 @@
 [package]
 name = "iridian-fixtures"
-description = "Fixture model, definition schema, attribute-to-channel mapping"
+description = "Fixture model, definition schema, attributes, colour, attribute-to-channel mapping"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+thiserror = "2"

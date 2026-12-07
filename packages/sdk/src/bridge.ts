@@ -5,12 +5,6 @@
  * implements them.
  */
 
-export interface ChannelSpec {
-  readonly name: string
-  readonly attribute?: string
-  readonly default?: number
-}
-
 export type Target =
   | { type: 'attribute'; fixture: string; attribute: string }
   | { type: 'fixtureChannel'; fixture: string; channel: number }
@@ -19,9 +13,12 @@ export type Target =
 export type Command = { type: 'blackout'; on: boolean }
 
 export interface Bridge {
+  /** Throws if it is not valid. Returns a number that stands for the definition. */
+  defineFixture(json: string): number
   declareFixture(
     id: string,
-    patch: { universe: number; address: number; channels: readonly ChannelSpec[] },
+    definition: number,
+    patch: { universe: number; address: number; mode: string },
   ): void
   /** Returns a number that stands for the target. */
   target(target: Target): number
@@ -34,6 +31,9 @@ export interface Bridge {
 
 // Iridian removes this before it runs the project's code.
 const iridian = (globalThis as { __iridian?: Bridge }).__iridian
+
+/** Whether this is running in Iridian, and not in a tool that only reads definitions. */
+export const insideIridian = iridian !== undefined
 
 export function bridge(): Bridge {
   if (!iridian) throw new Error('@iridian/sdk only works inside Iridian')
