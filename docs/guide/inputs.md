@@ -77,7 +77,15 @@ Iridian supports hot-plugging. A device that is disconnected and reconnected res
 
 **Start** is the first beat of the first bar, and **continue** goes on from where **stop** or a song position left it. Until there is one of those, Iridian knows how fast the beats are but not where, so it counts its own. After **stop**, beats go on for as long as there is a clock. If it ends, they go on at the last tempo.
 
-**MTC** as a source of the transport is planned (see [Timeline](timeline.md)).
+### MIDI timecode
+
+`transport.source = 'mtc'` has the [transport](timeline.md#transport) follow MTC, with whatever frame rate it has. Like the clock, it can be from any device, unless `iridian.json` says which:
+
+```json
+"inputs": {
+  "timecode": { "mtc": "APC40" }
+}
+```
 
 ## OSC
 

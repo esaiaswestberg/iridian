@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::Rig;
+use common::{Rig, STEPS};
 use coremidi::{Client, PacketBuffer, VirtualDestination, VirtualSource};
 use iridian_core::control::ControlValue;
 use iridian_io_input::midi::Parser;
@@ -330,5 +330,78 @@ a.dimmer.set(() => sdk.tempo.bpm / 255)";
     assert!((passed - expected).abs() < 0.3, "{passed} {expected}");
     session.play(iridian_core::playback::PlaybackCommand::Bpm { bpm: 90.0 });
     rig.wait("another tempo", |values| values[0] == 90);
+    assert!(rig.errors().is_empty(), "{:?}", rig.errors());
+}
+
+/// Sends MTC at 25 frames per second, as if it had been 0 at `origin`, until some time.
+fn send_mtc(source: &VirtualSource, origin: Instant, until: Instant) {
+    let mut quarter = (origin.elapsed().as_millis() / 10).next_multiple_of(8) as u64;
+    loop {
+        let at = origin + Duration::from_millis(quarter * 10);
+        if at > until {
+            return;
+        }
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        // Each time is sent in eight parts, which takes two frames.
+        let frame = quarter / 8 * 2;
+        let seconds = frame / 25;
+        let parts = [
+            frame % 25,
+            seconds % 60,
+            seconds / 60 % 60,
+            (seconds / 3600) | (1 << 5),
+        ];
+        let i = quarter % 8;
+        let part = parts[i as usize / 2] >> (4 * (i % 2)) & 0xF;
+        send_at(source, at, &[0xF1, (i << 4 | part) as u8]);
+        quarter += 1;
+    }
+}
+
+#[test]
+fn the_transport_follows_timecode_from_a_device() {
+    let code = format!(
+        "{STEPS}
+sdk.transport.source = 'mtc'
+b.dimmer.set(() => sdk.transport.playing.value ? 1 : 0)"
+    );
+    let client = Client::new("Iridian test").unwrap();
+    let pad = client.virtual_source(&unique("pad")).unwrap();
+    let pad_name = unique("pad");
+    let more = format!(r#", "inputs": {{ "timecode": {{ "mtc": {pad_name:?} }} }}"#);
+    let rig = Rig::with_manifest(&code, &more);
+    let session = rig.open();
+    rig.wait("the code", |_| {
+        !session.playback().playback.effects.is_empty()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+
+    // After five minutes.
+    let origin = Instant::now() - Duration::from_secs(300);
+    let position = |at: Instant| at.duration_since(origin).as_secs_f64();
+    let until = Instant::now() + Duration::from_secs(6);
+    std::thread::scope(|scope| {
+        scope.spawn(|| send_mtc(&pad, origin, until));
+        rig.wait("to play", |values| values[1] == 255);
+        rig.check_steps(Duration::from_secs(5), 0.04, position);
+    });
+    // It freewheels for a second, and then holds.
+    let stopped = Instant::now();
+    rig.wait("to hold", |values| values[1] == 0);
+    let took = stopped.elapsed().as_secs_f64();
+    assert!((0.7..1.5).contains(&took), "{took}");
+    let held = session.playback().transport.position;
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(session.playback().transport.position, held);
+
+    // A full frame only goes somewhere.
+    send(&pad, &[0xF0, 0x7F, 0x7F, 1, 1, 1 << 5, 2, 3, 5, 0xF7]);
+    let start = Instant::now();
+    while session.playback().transport.position != 123.2 {
+        let transport = &session.playback().transport;
+        assert!(start.elapsed() < Duration::from_secs(5), "{transport:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!session.playback().transport.playing);
     assert!(rig.errors().is_empty(), "{:?}", rig.errors());
 }

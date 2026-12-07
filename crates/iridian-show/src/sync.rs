@@ -12,10 +12,13 @@ use std::{
 
 use iridian_core::{
     playback::Moment,
-    transport::{TempoSample, TempoSource, TransportConfig},
+    timecode::{Timecode, TimecodeRate},
+    transport::{ClockSample, ClockSource, TempoSample, TempoSource, TransportConfig},
 };
 use iridian_engine::EngineCommands;
-use iridian_io_input::midi::{ClockTempo, Listener, Matcher, MidiClock};
+use iridian_io_input::midi::{
+    ClockTempo, Listener, Matcher, MidiClock, MidiTimecode, TimecodeFound, TimecodeParts,
+};
 use iridian_project::InputsConfig;
 use iridian_script::LogLevel;
 
@@ -53,6 +56,7 @@ impl Sync {
             commands,
             log,
             midi_clock: Slot::default(),
+            mtc: Slot::default(),
         };
         let thread = std::thread::Builder::new()
             .name("sync".into())
@@ -112,6 +116,7 @@ struct Sources {
     commands: EngineCommands,
     log: Arc<Log>,
     midi_clock: Slot<Matcher, Listener>,
+    mtc: Slot<Matcher, Listener>,
 }
 
 impl Sources {
@@ -129,6 +134,13 @@ impl Sources {
         let (commands, log) = (&self.commands, &self.log);
         self.midi_clock
             .update(clock, |device| follow_midi_clock(device, commands, log));
+        let device = match &inputs.timecode.mtc {
+            Some(name) => inputs::matcher(inputs, name),
+            None => Matcher::Any,
+        };
+        let mtc = (moment.transport.source == ClockSource::Mtc).then_some(device);
+        self.mtc
+            .update(mtc, |device| follow_mtc(device, commands, log));
     }
 }
 
@@ -185,6 +197,58 @@ fn follow_midi_clock(
         }
     };
     listen(device, "MIDI clock", log, on_message)
+}
+
+fn follow_mtc(device: &Matcher, commands: &EngineCommands, log: &Arc<Log>) -> Option<Listener> {
+    let commands = commands.clone();
+    let state = Mutex::new((Chosen::default(), MidiTimecode::default()));
+    let on_message = move |device, at: Instant, message: &[u8]| {
+        if !matches!(message[0], 0xF1 | 0xF0) {
+            return;
+        }
+        let (chosen, timecode) = &mut *state.lock().unwrap();
+        let Some(new) = chosen.choose(device, at) else {
+            return;
+        };
+        if new {
+            *timecode = MidiTimecode::default();
+        }
+        if let Some(sample) = timecode.receive(message).and_then(mtc_sample) {
+            commands.clock(at, sample);
+        }
+    };
+    listen(device, "MTC", log, on_message)
+}
+
+/// Nothing if it makes no sense.
+fn mtc_sample(found: TimecodeFound) -> Option<ClockSample> {
+    let TimecodeFound {
+        time,
+        quarters,
+        running,
+    } = found;
+    let rate = match time.rate {
+        0 => TimecodeRate::F24,
+        1 => TimecodeRate::F25,
+        2 => TimecodeRate::F2997Drop,
+        _ => TimecodeRate::F30,
+    };
+    let TimecodeParts {
+        hours,
+        minutes,
+        seconds,
+        frames,
+        ..
+    } = time;
+    let timecode = Timecode::new(rate, hours, minutes, seconds, frames)?;
+    let frame = 1.0 / rate.fps();
+    Some(ClockSample {
+        source: ClockSource::Mtc,
+        position: timecode.position() + f64::from(quarters) * frame / 4.0,
+        running,
+        interval: frame / 4.0,
+        frame,
+    })
 }
 
 fn listen(

@@ -14,6 +14,16 @@ pub struct InputsConfig {
     /// MIDI devices, by the names that the code knows them by.
     pub midi: BTreeMap<String, MidiDeviceConfig>,
     pub osc: OscConfig,
+    pub timecode: TimecodeConfig,
+}
+
+/// Where timecode comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct TimecodeConfig {
+    /// The MIDI device that MTC is from: a name from `midi`, or that of the device itself. Any, if left
+    /// out.
+    pub mtc: Option<String>,
 }
 
 /// How OSC messages are received.

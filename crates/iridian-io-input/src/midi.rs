@@ -8,6 +8,7 @@ mod backend;
 mod backend;
 mod clock;
 mod parser;
+mod timecode;
 
 use std::{
     io,
@@ -22,6 +23,7 @@ use regex::Regex;
 
 pub use clock::{ClockTempo, MidiClock};
 pub use parser::Parser;
+pub use timecode::{MidiTimecode, TimecodeFound, TimecodeParts};
 
 /// A device that is wanted.
 #[derive(Clone, Debug)]
