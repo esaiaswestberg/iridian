@@ -105,7 +105,7 @@ pub struct SacnConfig {
     pub sync_universe: Option<u16>,
 }
 
-/// A USB device. Not supported yet.
+/// A USB interface.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsbConfig {
@@ -122,7 +122,7 @@ pub struct UsbConfig {
     /// The universes to send, instead of `universe`.
     #[serde(default)]
     pub universes: Option<UniverseList>,
-    /// The device's serial number, or `auto`.
+    /// The interface's serial number, the path of its serial port, or `auto`.
     #[serde(default)]
     pub device: Option<String>,
 }

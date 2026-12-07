@@ -16,7 +16,7 @@ Outputs are configured in `iridian.json` (or in the **Outputs & devices** panel,
 |---|---|
 | `artnet` | Art-Net 4. Unicast to `host` or broadcast. Supports ArtPoll discovery and ArtSync |
 | `sacn` | E1.31. Multicast or unicast, configurable priority and source name, with universe sync |
-| `enttec-pro` | Enttec DMX USB Pro / Pro Mk2 (both ports), with RDM |
+| `enttec-pro` | Enttec DMX USB Pro / Pro Mk2 (first port only) |
 | `open-dmx` | Enttec Open DMX and other plain FTDI adapters (timing is best-effort) |
 | `dmxking` | DMXking ultraDMX family |
 | `udmx` | Anyma uDMX and clones |
@@ -52,6 +52,14 @@ Iridian looks for nodes at the addresses its Art-Net outputs send to, every thre
 | `syncUniverse` | If set, receivers show all universes of a frame at the same moment, using this universe number for synchronisation |
 
 When an output is disabled or the project closes, Iridian ends its sACN streams, so receivers switch to another source at once. Receivers recognise a source by an id that is stored in `.iridian/sacn-cid`.
+
+### USB interfaces
+
+USB interfaces need no drivers. Set `device` to the serial number of the interface, which is usually printed on it, or to the path of its serial port, such as `/dev/cu.usbserial-EN123456`. If it is `"auto"` or left out, Iridian uses the only interface of that type, and asks for a serial number if there are several.
+
+An interface can be unplugged and plugged in again at any time. Many interfaces keep sending the last values they got by themselves, even after the output is disabled.
+
+> USB output has been tested without hardware only ([#156](https://github.com/esaiaswestberg/iridian/issues/156)). The second port of the Pro Mk2 does not work yet, as [Enttec provides its API only on request](https://support.enttec.com/legacy-product/dmx-usb-pro-mk2-70314/dmx-usb-pro-mk2-api).
 
 ## Universes
 

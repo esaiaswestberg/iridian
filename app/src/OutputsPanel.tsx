@@ -116,6 +116,8 @@ const networkFields: Field[] = [
   { key: 'port', label: 'Port', type: 'number', placeholder: 'standard' },
 ]
 
+const usbFields: Field[] = [{ key: 'device', label: 'Serial number', placeholder: 'auto' }]
+
 const fields: Record<string, Field[]> = {
   artnet: [
     { key: 'host', label: 'IP address', placeholder: 'broadcast' },
@@ -135,9 +137,8 @@ const fields: Record<string, Field[]> = {
     { key: 'syncUniverse', label: 'Sync universe', type: 'number', placeholder: 'none' },
     ...networkFields,
   ],
+  'enttec-pro': usbFields,
 }
-
-const usbFields: Field[] = [{ key: 'device', label: 'Device', placeholder: 'auto' }]
 
 const fieldsFor = (type: string) => [...commonFields, ...(fields[type] ?? usbFields)]
 
