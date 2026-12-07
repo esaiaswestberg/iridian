@@ -63,22 +63,102 @@ impl Ranged {
         }
     }
 
-    fn find(&self, name: &str) -> Option<&ChannelRange> {
-        let is =
-            |range: &&ChannelRange| matches!(&range.value, Some(RangeValue::Name(n)) if n == name);
-        self.ranges.iter().find(is)
+    /// The names of its ranges, without repeats. Values refer to them by their position.
+    pub fn names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        for range in &self.ranges {
+            if let Some(RangeValue::Name(name)) = &range.value
+                && !names.contains(&name.as_str())
+            {
+                names.push(name.as_str());
+            }
+        }
+        names
+    }
+
+    fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a ChannelRange> {
+        let is = move |range: &&ChannelRange| matches!(&range.value, Some(RangeValue::Name(n)) if n == name);
+        self.ranges.iter().filter(is)
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.find(name).is_some()
+        self.named(name).next().is_some()
+    }
+
+    /// How long a range has to be held, in seconds.
+    pub fn hold(&self, name: &str) -> Option<f64> {
+        self.named(name).find_map(|range| range.hold)
     }
 
     /// Sets it to the middle of the range with a name, if there is one.
     pub fn set_name(&self, slots: &mut [u8], name: &str) {
-        if let Some(range) = self.find(name) {
+        let still = self.named(name).find(|range| range.shake.is_none());
+        if let Some(range) = still.or_else(|| self.named(name).next()) {
             let [first, last] = range.range;
             let middle = first + (last - first) / 2;
             self.output.set_within(slots, [middle; 2], 0.0);
         }
     }
+
+    /// Like `set_name`, but shaking at a speed from 0 to 1, if it can.
+    pub fn set_name_shaking(&self, slots: &mut [u8], name: &str, speed: f32) {
+        let shaking = self.named(name).filter_map(|range| {
+            let span = range.shake?.map(|speed| speed as f32);
+            Some((range.range, span))
+        });
+        match closest(shaking, speed) {
+            Some((range, position)) => self.output.set_within(slots, range, position),
+            None => self.set_name(slots, name),
+        }
+    }
+
+    /// Sets it to where its value is closest to a number. `usual` is what the channel means if the
+    /// definition does not say.
+    pub fn set_number(&self, slots: &mut [u8], number: f32, usual: Span) {
+        let spans = self
+            .ranges
+            .iter()
+            .filter_map(|range| match *range.value.as_ref()? {
+                RangeValue::Number(number) => Some((range.range, [number as f32; 2])),
+                RangeValue::Span(span) => Some((range.range, span.map(|end| end as f32))),
+                RangeValue::Name(_) => None,
+            });
+        let found = closest(spans, number).or_else(|| closest([usual].into_iter(), number));
+        if let Some((range, position)) = found {
+            self.output.set_within(slots, range, position);
+        }
+    }
+
+    pub fn has_numbers(&self) -> bool {
+        let number = |range: &ChannelRange| {
+            matches!(
+                range.value,
+                Some(RangeValue::Number(_) | RangeValue::Span(_))
+            )
+        };
+        self.ranges.iter().any(number)
+    }
+
+    /// Whether any of its ranges have names or numbers.
+    pub fn is_described(&self) -> bool {
+        self.ranges.iter().any(|range| range.value.is_some())
+    }
+}
+
+/// The first and the last value of a range, and what they stand for.
+pub type Span = ([u8; 2], [f32; 2]);
+
+/// The range where a number is closest to being, and its position in it, from 0 to 1.
+fn closest(spans: impl Iterator<Item = Span>, number: f32) -> Option<([u8; 2], f32)> {
+    let options = spans.map(|(range, [from, to])| {
+        let position = if from == to {
+            0.0
+        } else {
+            ((number - from) / (to - from)).clamp(0.0, 1.0)
+        };
+        let difference = (from + (to - from) * position - number).abs();
+        (difference, range, position)
+    });
+    let best = options.min_by(|a, b| a.0.total_cmp(&b.0));
+    best.map(|(_, range, position)| (range, position))
 }

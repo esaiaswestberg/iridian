@@ -72,6 +72,8 @@ Each attribute has a **mapper** that is chosen per fixture and mode when the cod
 
 A value that nothing has set is the channel's `default`. Without one, the dimmer is 0, colour is white, and a shutter is open. A virtual dimmer is 0 whatever the defaults are, so every fixture is dark until its dimmer is set.
 
+If no range covers a number, the closest one is used. Without ranges, a strobe goes from 1 to 20 Hz and a zoom covers the fixture's `beamAngle`. A control is triggered when it changes to an action, and returns to its default after the range's `hold`, or when it is set to `null` if there is none.
+
 **Colour solving** for additive emitters uses a least-squares fit against the emitters' chromaticities when they are known, and otherwise falls back to naive RGB/W extraction. Solving needs the chromaticity of every emitter in the mode except UV and white, for which it assumes the usual ones. Emitters without a `luminance` count as equally powerful.
 
 A colour wheel turns to the slot that looks closest, however bright the colour is, if its slots have a `color`. The first slot without one counts as open. CTO and CTB follow colours that are white light of some temperature, such as `kelvin(3200)`. Their ranges are in kelvin. Fixtures that can mix colours leave their wheels open and their CTO and CTB out.

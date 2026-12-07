@@ -8,13 +8,13 @@ mod solve;
 mod tests;
 
 use crate::{
-    Attribute, AttributePath, AttributeValue, AttributeValues, ChannelSpec, Color, ColorChannel,
-    EmitterKind, FixtureDefinition, Strobe,
+    Attribute, AttributePath, AttributeValue, AttributeValues, BeamAngle, ChannelSpec, Color,
+    ColorChannel, EmitterKind, FixtureDefinition, Slot, Strobe,
 };
 use additive::Additive;
 pub use additive::WhiteStrategy;
 use filters::{CTB, CTO, Temperature, Wheel};
-use output::{Output, Ranged};
+use output::{Output, Ranged, Span};
 use serde::{Deserialize, Serialize};
 
 /// What the code can choose about a fixture's channels.
@@ -31,7 +31,7 @@ pub struct MapperOptions {
 pub struct Mapper {
     /// The value of each channel if nothing sets it.
     defaults: Vec<u8>,
-    dimmers: Vec<Output>,
+    dimmers: Vec<Ranged>,
     emitters: Vec<(EmitterKind, Output)>,
     /// How colours are mixed from the emitters.
     additive: Option<Additive>,
@@ -41,6 +41,10 @@ pub struct Mapper {
     temperatures: Vec<Temperature>,
     shutters: Vec<Ranged>,
     angles: Vec<Angle>,
+    scalars: Vec<Scalar>,
+    gobos: Choice,
+    prisms: Choice,
+    controls: Choice,
     /// What dims the fixture.
     dimming: Dimming,
 }
@@ -54,6 +58,58 @@ struct Angle {
     range: f32,
     has_default: bool,
 }
+
+/// A channel for a number.
+#[derive(Clone, Debug, PartialEq)]
+struct Scalar {
+    attribute: Attribute,
+    channel: Ranged,
+    /// What it means if the definition does not say.
+    usual: Span,
+}
+
+/// Channels for one of several things.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Choice {
+    channels: Vec<Ranged>,
+    /// What there is to choose from, by position. This matches `rangeNames` in the SDK.
+    names: Vec<String>,
+}
+
+impl Choice {
+    fn add(&mut self, channel: Ranged) {
+        if self.channels.is_empty() {
+            self.names = channel.names().into_iter().map(Into::into).collect();
+        }
+        self.channels.push(channel);
+    }
+
+    fn set(&self, slots: &mut [u8], value: Option<AttributeValue>) {
+        let is_set = value.is_some();
+        let slot = match value {
+            Some(AttributeValue::Slot(slot)) => slot,
+            _ => Slot {
+                index: 0,
+                shake: None,
+            },
+        };
+        let Some(name) = self.names.get(usize::from(slot.index)) else {
+            return;
+        };
+        let channels = self.channels.iter();
+        for channel in channels.filter(|c| is_set || !c.has_default) {
+            match slot.shake {
+                Some(speed) => channel.set_name_shaking(slots, name, speed),
+                None => channel.set_name(slots, name),
+            }
+        }
+    }
+}
+
+/// The beam angles of a fixture that zooms, in degrees, if the definition does not say.
+const ZOOM: [f32; 2] = [5.0, 50.0];
+/// How fast a strobe is, in hertz, if the definition does not say.
+const STROBE: Span = ([1, 255], [1.0, 20.0]);
 
 /// How far fixtures usually turn, in degrees.
 const PAN_RANGE: f64 = 540.0;
@@ -88,7 +144,7 @@ impl Mapper {
         for (i, channel) in channels.iter().enumerate() {
             let output = Output::new(i, channels);
             match channel.attribute {
-                Some(AttributePath::Dimmer) => mapper.dimmers.push(output),
+                Some(AttributePath::Dimmer) => mapper.dimmers.push(Ranged::new(output, channel)),
                 Some(AttributePath::Color(ColorChannel::Emitter(emitter))) => {
                     mapper.emitters.push((emitter, output));
                 }
@@ -135,7 +191,33 @@ impl Mapper {
                 Some(AttributePath::Strobe) => {
                     mapper.shutters.push(Ranged::new(output, channel));
                 }
-                _ => {}
+                Some(AttributePath::Gobo) => mapper.gobos.add(Ranged::new(output, channel)),
+                Some(AttributePath::Prism) => mapper.prisms.add(Ranged::new(output, channel)),
+                Some(AttributePath::Control) => mapper.controls.add(Ranged::new(output, channel)),
+                Some(
+                    path @ (AttributePath::Zoom
+                    | AttributePath::Focus
+                    | AttributePath::Iris
+                    | AttributePath::Frost
+                    | AttributePath::PrismRotation
+                    | AttributePath::Fog
+                    | AttributePath::Fan),
+                ) => {
+                    let usual = match (path, definition.physical.beam_angle) {
+                        (AttributePath::Zoom, Some(BeamAngle::Zoom(span))) => {
+                            span.map(|degrees| degrees as f32)
+                        }
+                        (AttributePath::Zoom, _) => ZOOM,
+                        (AttributePath::PrismRotation, _) => [-1.0, 1.0],
+                        _ => [0.0, 1.0],
+                    };
+                    mapper.scalars.push(Scalar {
+                        attribute: path.attribute(),
+                        channel: Ranged::new(output, channel),
+                        usual: ([0, 255], usual),
+                    });
+                }
+                None => {}
             }
         }
         if !mapper.emitters.is_empty() {
@@ -164,12 +246,26 @@ impl Mapper {
             _ => None,
         };
         if let Some(dimmer) = dimmer {
-            for output in &self.dimmers {
-                output.set(slots, dimmer);
+            for channel in &self.dimmers {
+                channel.set_number(slots, dimmer, ([0, 255], [0.0, 1.0]));
             }
         }
         self.map_color(values, dimmer, slots);
         self.map_shutter(values, dimmer, slots);
+        for scalar in &self.scalars {
+            if let Some(AttributeValue::Scalar(value)) = values.get(scalar.attribute) {
+                scalar.channel.set_number(slots, value, scalar.usual);
+            }
+        }
+        self.gobos.set(slots, values.get(Attribute::Gobo));
+        self.prisms.set(slots, values.get(Attribute::Prism));
+        if let Some(AttributeValue::Action(Some(index))) = values.get(Attribute::Control)
+            && let Some(name) = self.action(index)
+        {
+            for channel in &self.controls.channels {
+                channel.set_name(slots, name);
+            }
+        }
         for angle in &self.angles {
             let value = match values.get(angle.attribute) {
                 Some(AttributeValue::Angle(degrees)) => degrees,
@@ -178,6 +274,18 @@ impl Mapper {
             };
             angle.output.set(slots, 0.5 + value / angle.range);
         }
+    }
+
+    /// The name of one of the things that `control` can do.
+    pub fn action(&self, index: u16) -> Option<&str> {
+        let name = self.controls.names.get(usize::from(index));
+        name.map(String::as_str)
+    }
+
+    /// How long it takes to do that, in seconds. Nothing if that is for as long as it is set.
+    pub fn hold(&self, action: &str) -> Option<f64> {
+        let channels = self.controls.channels.iter();
+        channels.filter_map(|c| c.hold(action)).reduce(f64::max)
     }
 
     fn map_color(&self, values: &AttributeValues, dimmer: Option<f32>, slots: &mut [u8]) {
@@ -250,8 +358,19 @@ impl Mapper {
         for shutter in &self.shutters {
             if (dark || strobe == Some(Strobe::Closed)) && shutter.has("closed") {
                 shutter.set_name(slots, "closed");
-            } else if strobe.is_some() || !shutter.has_default {
-                shutter.set_name(slots, "open");
+                continue;
+            }
+            match strobe {
+                Some(Strobe::Hertz(hertz)) if hertz > 0.0 => {
+                    // If it can only be open or closed, that would be one of the two.
+                    if !shutter.is_described() || shutter.has_numbers() {
+                        shutter.set_number(slots, hertz, STROBE);
+                    } else {
+                        shutter.set_name(slots, "open");
+                    }
+                }
+                None if shutter.has_default => {}
+                _ => shutter.set_name(slots, "open"),
             }
         }
     }

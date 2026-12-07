@@ -1,7 +1,9 @@
 //! Turns a show into channel values.
 
-use iridian_core::{Frame, Place, ShowGraph, Slots, show::Value};
-use iridian_fixtures::AttributeValues;
+use std::{collections::HashMap, time::Duration};
+
+use iridian_core::{Fixture, Frame, Place, ShowGraph, Slots, show::Value};
+use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
 use crate::{Tick, Universes};
 
@@ -15,6 +17,8 @@ pub struct Renderer {
     blackout: bool,
     /// Of each fixture. Kept to avoid allocating them for every frame.
     attributes: Vec<AttributeValues>,
+    /// What each fixture was last told to do, and when, by its id.
+    actions: HashMap<String, (String, Duration)>,
 }
 
 impl Renderer {
@@ -37,7 +41,8 @@ impl Renderer {
                 attributes.set(*attribute, *value);
             }
         }
-        for (fixture, values) in show.fixtures.iter().zip(&self.attributes) {
+        for (fixture, values) in show.fixtures.iter().zip(&mut self.attributes) {
+            trigger(&mut self.actions, fixture, values, tick);
             let slots: &mut Slots = self.universes.slots_mut(fixture.universe, tick);
             let first = usize::from(fixture.address) - 1;
             let slots = &mut slots[first..first + fixture.channels.len()];
@@ -62,6 +67,36 @@ impl Renderer {
     }
 }
 
+/// Ends an action once it has been held for long enough. It starts when the value changes to it, so
+/// one that is left as it is does not start again, even if the code is loaded again.
+fn trigger(
+    actions: &mut HashMap<String, (String, Duration)>,
+    fixture: &Fixture,
+    values: &mut AttributeValues,
+    tick: Tick,
+) {
+    let action = match values.get(Attribute::Control) {
+        Some(AttributeValue::Action(Some(index))) => fixture.mapper.action(index),
+        _ => None,
+    };
+    let Some(action) = action else {
+        actions.remove(&fixture.id);
+        return;
+    };
+    let started = match actions.get(&fixture.id) {
+        Some((last, started)) if last == action => *started,
+        _ => {
+            actions.insert(fixture.id.clone(), (action.into(), tick.time));
+            tick.time
+        }
+    };
+    let elapsed = tick.time.saturating_sub(started).as_secs_f64();
+    let hold = fixture.mapper.hold(action);
+    if hold.is_some_and(|hold| elapsed >= hold) {
+        values.set(Attribute::Control, AttributeValue::Action(None));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{sync::Arc, time::Duration};
@@ -70,7 +105,7 @@ mod tests {
         UniverseId,
         show::{Declarations, FixtureDeclaration, FixturePatch, Target, Write},
     };
-    use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition};
+    use iridian_fixtures::{FixtureDefinition, Mapper, MapperOptions};
 
     use super::*;
 
@@ -194,5 +229,49 @@ mod tests {
         // And only for as long as it is there.
         let second = slots(&renderer.render(&show, &[], tick(1)));
         assert_eq!((second[510], second[2]), (255, 0));
+    }
+
+    #[test]
+    fn actions_are_held_once_for_as_long_as_they_take() {
+        let definition = FixtureDefinition::from_json(
+            r#"{ "name": "Lamp", "manufacturer": "Test", "shape": "other", "modes": { "2ch": [
+                { "name": "Control", "attribute": "control", "default": 5, "ranges": [
+                    { "range": [10, 10], "value": "reset", "hold": 3 },
+                    { "range": [20, 20], "value": "quiet" }
+                ] },
+                { "name": "Other" }
+            ] } }"#,
+        );
+        let mut show = dimmer(&[]);
+        let fixture = &mut show.fixtures[0];
+        fixture.channels = definition.as_ref().unwrap().modes["2ch"].clone();
+        fixture.mapper = Mapper::new(
+            &definition.unwrap(),
+            &fixture.channels,
+            MapperOptions::default(),
+        );
+        let mut renderer = Renderer::new();
+        let mut at = |seconds, action| {
+            let mut show = show.clone();
+            show.base.attributes[0].set(Attribute::Control, AttributeValue::Action(action));
+            let tick = Tick {
+                number: 0,
+                time: Duration::from_secs(seconds),
+                next: Duration::ZERO,
+            };
+            slots(&renderer.render(&show, &[], tick))[510]
+        };
+        assert_eq!(at(0, None), 5);
+        assert_eq!(at(1, Some(0)), 10);
+        assert_eq!(at(3, Some(0)), 10);
+        assert_eq!(at(4, Some(0)), 5);
+        assert_eq!(at(100, Some(0)), 5);
+        // Again, once it has been something else.
+        assert_eq!(at(101, None), 5);
+        assert_eq!(at(102, Some(0)), 10);
+        // Right away, and for as long as it is set.
+        assert_eq!(at(103, Some(1)), 20);
+        assert_eq!(at(900, Some(1)), 20);
+        assert_eq!(at(901, Some(7)), 5);
     }
 }
