@@ -16,6 +16,7 @@ import {
   type FixtureDefinition,
   type ModeOf,
 } from './definition'
+import { addToRig } from './rig'
 import { rawChannel, type RawChannel } from './universe'
 import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 
@@ -219,6 +220,7 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     channels,
     dimmer: 0,
   })
+  addToRig(result)
   return result as unknown as Fixture<D, M>
 }
 

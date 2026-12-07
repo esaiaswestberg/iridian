@@ -84,6 +84,13 @@ export function once<T, C extends { time: number }>(source: Source<T, C>): Sourc
   }, source.health)
 }
 
+const loadedListeners: (() => void)[] = []
+
+/** Calls a function once all of the project's code has run. */
+export function onLoaded(listener: () => void): void {
+  loadedListeners.push(listener)
+}
+
 /**
  * Calls every function. Iridian calls this in every frame, and once when all code has run.
  *
@@ -110,4 +117,5 @@ function runFrame(time: number, stopped: number, loading: boolean): void {
     }
   }
   iridian.begin(-1)
+  if (loading) for (const listener of loadedListeners) listener()
 }

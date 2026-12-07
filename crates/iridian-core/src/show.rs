@@ -11,6 +11,7 @@ use crate::Location;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Declarations {
     pub fixtures: Vec<FixtureDeclaration>,
+    pub groups: Vec<GroupDeclaration>,
     /// The values written to the base layer, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
@@ -23,6 +24,15 @@ pub struct FixtureDeclaration {
     pub id: String,
     pub definition: Arc<FixtureDefinition>,
     pub patch: FixturePatch,
+    pub declared_at: Option<Location>,
+}
+
+/// A call to `group()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupDeclaration {
+    pub name: String,
+    /// The ids of fixtures and cells, in order.
+    pub members: Vec<String>,
     pub declared_at: Option<Location>,
 }
 

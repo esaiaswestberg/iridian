@@ -118,6 +118,8 @@
     defineFixture: (json) => ops.op_define_fixture(json),
     declareFixture: (id, definition, patch) =>
       ops.op_declare_fixture(id, definition, patch, ...caller()),
+    declareGroup: (name) => ops.op_declare_group(name, ...caller()),
+    addToGroup: (group, fixture) => ops.op_add_to_group(group, fixture),
     target: (target) => ops.op_target(target, ...caller()),
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
     setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),

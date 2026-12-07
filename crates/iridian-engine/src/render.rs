@@ -147,7 +147,7 @@ mod tests {
                     written_at: None,
                 })
                 .collect(),
-            commands: vec![],
+            ..Default::default()
         };
         ShowGraph::build(&declarations).unwrap()
     }

@@ -21,7 +21,7 @@ macro_rules! files {
 const FILES: &[(&str, &str)] = files! {
     "sdk":
         "index.ts" "attribute.ts" "bridge.ts" "color.ts" "definition.ts" "fixture.ts" "frame.ts"
-        "output.ts" "universe.ts" "vector.ts";
+        "group.ts" "output.ts" "rig.ts" "universe.ts" "vector.ts";
     "fixtures-generic": "index.ts";
 };
 
