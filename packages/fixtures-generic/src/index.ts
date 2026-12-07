@@ -4,6 +4,7 @@ import { defineFixture } from '@iridian/sdk'
 export const Dimmer = defineFixture({
   name: 'Dimmer',
   manufacturer: 'Generic',
+  shape: 'dimmer',
   modes: {
     '1ch': [{ name: 'Dimmer', attribute: 'dimmer' }],
   },

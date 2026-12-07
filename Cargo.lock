@@ -2384,6 +2384,7 @@ dependencies = [
 name = "iridian-core"
 version = "0.0.0"
 dependencies = [
+ "iridian-fixtures",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -2394,6 +2395,7 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "iridian-core",
+ "iridian-fixtures",
  "mach2",
  "thiserror 2.0.21",
 ]
@@ -2401,6 +2403,12 @@ dependencies = [
 [[package]]
 name = "iridian-fixtures"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "iridian-import"
@@ -2444,6 +2452,7 @@ dependencies = [
  "deno_core",
  "deno_error",
  "iridian-core",
+ "iridian-fixtures",
  "serde",
  "serde_json",
  "tempfile",

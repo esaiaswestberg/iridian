@@ -7,16 +7,19 @@ use std::{
 };
 
 use deno_core::{OpState, op2};
+use deno_error::JsErrorBox;
 use iridian_core::{
     Location,
     show::{Command, Declarations, FixtureDeclaration, FixturePatch, Target, Write},
 };
+use iridian_fixtures::FixtureDefinition;
 
 use crate::{LogEntry, LogLevel, error::locate};
 
 struct Context {
     project: PathBuf,
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
+    definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
     commands: Vec<Command>,
     /// With the position of each in `values`.
@@ -35,6 +38,7 @@ pub fn set_up(state: &mut OpState, project: &Path, log: Arc<dyn Fn(LogEntry) + S
     state.put(Context {
         project: project.into(),
         log,
+        definitions: Vec::new(),
         fixtures: Vec::new(),
         commands: Vec::new(),
         targets: HashMap::new(),
@@ -82,18 +86,34 @@ fn op_log(
     });
 }
 
+/// Returns a number for a fixture definition, to declare fixtures with.
+#[op2(fast)]
+#[smi]
+fn op_define_fixture(state: &mut OpState, #[string] json: &str) -> Result<u32, JsErrorBox> {
+    let definition = FixtureDefinition::from_json(json);
+    let definition = definition.map_err(|e| JsErrorBox::generic(e.to_string()))?;
+    let definitions = &mut state.borrow_mut::<Context>().definitions;
+    definitions.push(Arc::new(definition));
+    Ok(definitions.len() as u32 - 1)
+}
+
 #[op2]
 fn op_declare_fixture(
     state: &mut OpState,
     #[string] id: String,
+    #[smi] definition: u32,
     #[serde] patch: FixturePatch,
     #[string] url: &str,
     #[smi] line: u32,
     #[smi] column: u32,
 ) {
     let context = state.borrow_mut::<Context>();
+    let Some(definition) = context.definitions.get(definition as usize).cloned() else {
+        return;
+    };
     context.fixtures.push(FixtureDeclaration {
         id,
+        definition,
         patch,
         declared_at: locate(&context.project, url, line.into(), column.into()),
     });
@@ -144,6 +164,7 @@ deno_core::extension!(
     iridian,
     ops = [
         op_log,
+        op_define_fixture,
         op_declare_fixture,
         op_target,
         op_set_value,

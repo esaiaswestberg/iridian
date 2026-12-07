@@ -1,6 +1,6 @@
 [package]
 name = "iridian-core"
-description = "Show graph types, attributes, colour, generators, merge"
+description = "Show graph types, generators, merge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,5 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+iridian-fixtures = { path = "../iridian-fixtures" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

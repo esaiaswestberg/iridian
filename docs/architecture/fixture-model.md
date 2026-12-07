@@ -22,21 +22,40 @@ interface FixtureDefinition {
     emitters?: Record<string, EmitterSpec>  // for colour mixing: dominant wavelength / xy
     model?: string        // glTF path
   }
-  wheels?: Record<string, WheelSlot[]>
+  wheels?: Record<string, WheelSlot[]>    // { name, color?: '#ff8800' }
   cells?: CellLayout      // multi-cell geometry
   modes: Record<string, ChannelSpec[]>
 }
 
+// In metres from the fixture's centre. A grid counts from left to right and then from top to bottom.
+type CellLayout =
+  | { columns: number, rows?: number, spacing: number }
+  | { positions: [x: number, y: number, z: number][] }
+
 interface ChannelSpec {
   name: string
   attribute?: AttributePath          // 'dimmer' | 'color.red' | 'pan' | 'gobo' | ...
-  cell?: number                      // for multi-cell
+  cell?: number                      // for multi-cell, from 0
   fine?: string                      // name of the 16-bit fine channel
   default?: number
   highlight?: number
+  wheel?: string                     // the wheel that this channel turns
   ranges?: ChannelRange[]            // capability ranges: [from, to] → meaning
 }
+
+interface ChannelRange {
+  range: [first: number, last: number]          // channel values
+  value?: string | number | [from: number, to: number]
+  shake?: [from: number, to: number]            // how fast a gobo shakes, from 0 to 1
+  hold?: number                                 // how long a control is held, in seconds
+}
 ```
+
+The colour channels are `color.red`, `green`, `blue`, `white`, `warmWhite`, `coolWhite`, `amber`, `lime` and `uv` for emitters, `color.cyan`, `magenta` and `yellow` for subtractive mixing, and `color.wheel`, `cto` and `ctb`.
+
+A range's `value` is a name (a wheel slot, `open` or `closed` for a strobe, an action for a control) or what the range goes from and to in the attribute's unit. A range without one is not used.
+
+The full schema is in [`definition.ts`](../../packages/sdk/src/definition.ts) and [`definition.rs`](../../crates/iridian-fixtures/src/definition.rs).
 
 ## Attribute mapping
 
@@ -60,4 +79,4 @@ A group's attribute set is the intersection of its members' sets. For typing, th
 ## Validation
 
 - Patch: no overlapping channels within a universe, footprint fits in 512, mode exists.
-- Definitions: channel names are unique per mode, `fine` refers to an existing channel, and ranges are sorted and non-overlapping.
+- Definitions, when `defineFixture()` is called: channel names are unique per mode, `fine` refers to an existing channel, ranges are sorted and non-overlapping, and wheels and cells that channels refer to exist. Keys that do not exist are errors, too.

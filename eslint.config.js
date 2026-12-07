@@ -14,6 +14,14 @@ export default defineConfig(
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
   },
+  {
+    // These contain errors on purpose.
+    files: ['packages/*/test/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+    },
+  },
   { files: ['app/src/**/*.{ts,tsx}'], extends: [reactHooks.configs.flat.recommended] },
   prettier,
 )

@@ -27,8 +27,8 @@ impl Renderer {
             let slots: &mut Slots = self.universes.slots_mut(fixture.universe, tick);
             let first = usize::from(fixture.address) - 1;
             for (channel, slot) in fixture.channels.iter().zip(&mut slots[first..]) {
-                let value = channel.attribute.as_ref().and_then(|name| values.get(name));
-                *slot = value.map_or(channel.default, |value| scalar_to_dmx(*value));
+                let value = channel.attribute.and_then(|name| values.get(&name));
+                *slot = value.map_or(channel.default.unwrap_or(0), |value| scalar_to_dmx(*value));
             }
         }
         for (universe, channels) in &show.base.raw {
@@ -53,12 +53,13 @@ fn scalar_to_dmx(value: f64) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{sync::Arc, time::Duration};
 
     use iridian_core::{
         UniverseId,
-        show::{ChannelSpec, Declarations, FixtureDeclaration, FixturePatch, Target, Write},
+        show::{Declarations, FixtureDeclaration, FixturePatch, Target, Write},
     };
+    use iridian_fixtures::{AttributePath, FixtureDefinition};
 
     use super::*;
 
@@ -70,22 +71,19 @@ mod tests {
     }
 
     fn dimmer(values: &[(Target, f64)]) -> ShowGraph {
-        let channel = |name: &str, attribute: Option<&str>, default| ChannelSpec {
-            name: name.into(),
-            attribute: attribute.map(Into::into),
-            default,
-        };
-        let channels = vec![
-            channel("Dimmer", Some("dimmer"), 0),
-            channel("Strobe", None, 8),
-        ];
+        let definition = FixtureDefinition::from_json(
+            r#"{ "name": "Dimmer", "manufacturer": "Test", "shape": "dimmer", "modes": { "2ch": [
+                { "name": "Dimmer", "attribute": "dimmer" }, { "name": "Macro", "default": 8 }
+            ] } }"#,
+        );
         let declarations = Declarations {
             fixtures: vec![FixtureDeclaration {
                 id: "a".into(),
+                definition: Arc::new(definition.unwrap()),
                 patch: FixturePatch {
                     universe: 2.0,
                     address: 511.0,
-                    channels,
+                    mode: "2ch".into(),
                 },
                 declared_at: None,
             }],
@@ -105,7 +103,7 @@ mod tests {
     fn level(value: f64) -> (Target, f64) {
         let target = Target::Attribute {
             fixture: "a".into(),
-            attribute: "dimmer".into(),
+            attribute: AttributePath::Dimmer,
         };
         (target, value)
     }

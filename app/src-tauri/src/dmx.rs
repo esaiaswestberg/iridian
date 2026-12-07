@@ -85,7 +85,7 @@ pub fn channel_owner(state: tauri::State<State>, universe: u32, channel: usize) 
     Some(Owner {
         fixture: fixture.id.to_string(),
         channel: channel.name.clone(),
-        attribute: channel.attribute.clone(),
+        attribute: channel.attribute.map(|path| path.to_string()),
         position: index + 1,
         footprint: fixture.channels.len(),
     })

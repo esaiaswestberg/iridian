@@ -1,4 +1,4 @@
-//! Show graph types, attributes, colour, generators, merge.
+//! Show graph types, generators, merge.
 
 mod frame;
 pub mod graph;

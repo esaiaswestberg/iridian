@@ -1,14 +1,24 @@
 export {
   defineFixture,
+  type AttributePath,
+  type CellLayout,
+  type ChannelRange,
+  type ChannelSpec,
+  type Emitter,
+  type EmitterName,
+  type FixtureDefinition,
+  type ModeOf,
+  type Physical,
+  type Shape,
+  type WheelSlot,
+} from './definition'
+export {
   fixture,
   type Attribute,
   type AttributeName,
   type Attributes,
-  type ChannelSpec,
   type Fixture,
-  type FixtureDefinition,
   type FixtureOptions,
-  type ModeOf,
 } from './fixture'
 export { output, type OutputControl } from './output'
 export { universe, type RawChannel, type Universe } from './universe'
