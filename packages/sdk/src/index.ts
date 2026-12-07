@@ -129,6 +129,7 @@ export {
   type XYOptions,
 } from './surface'
 export { tempo, type Beat, type Tempo, type TempoSource } from './tempo'
+export { track, type Track, type TrackOptions } from './track'
 export {
   transport,
   type BarTime,

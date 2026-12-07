@@ -23,7 +23,7 @@ use iridian_core::{
     timeline::{EventActions, EventDeclaration},
     transport::{
         ClockSignal, ClockSource, MarkerDeclaration, TempoDeclaration, TempoSource, TimeInput,
-        TransportConfig,
+        TrackDeclaration, TransportConfig,
     },
 };
 use iridian_fixtures::{
@@ -55,6 +55,7 @@ struct Context {
     events: Vec<EventDeclaration>,
     markers: Vec<MarkerDeclaration>,
     tempo_map: Vec<TempoDeclaration>,
+    tracks: Vec<TrackDeclaration>,
     transport: TransportConfig,
     surfaces: Surfaces,
     /// By the position of the control.
@@ -139,6 +140,7 @@ pub fn set_up(
         events: Vec::new(),
         markers: Vec::new(),
         tempo_map: Vec::new(),
+        tracks: Vec::new(),
         transport: TransportConfig::default(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
@@ -246,6 +248,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         events: std::mem::take(&mut context.events),
         markers: std::mem::take(&mut context.markers),
         tempo_map: std::mem::take(&mut context.tempo_map),
+        tracks: std::mem::take(&mut context.tracks),
         transport: context.transport.clone(),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
@@ -507,6 +510,19 @@ fn op_declare_tempo_map(
         tempo.declared_at = declared_at.clone();
     }
     context.tempo_map = map;
+}
+
+#[op2]
+fn op_declare_track(
+    state: &mut OpState,
+    #[serde] mut track: TrackDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) {
+    let context = state.borrow_mut::<Context>();
+    track.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.tracks.push(track);
 }
 
 /// Says what an event does.
@@ -1065,6 +1081,7 @@ deno_core::extension!(
         op_set_event,
         op_declare_marker,
         op_declare_tempo_map,
+        op_declare_track,
         op_declare_transport,
         op_declare_surface,
         op_declare_control,

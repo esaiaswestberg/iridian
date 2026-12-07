@@ -6,7 +6,10 @@ use iridian_core::{
     ShowGraph,
     graph::GraphId,
     playback::PlaybackCommand,
-    transport::{ClockSample, ClockSignal, ClockSource, TimeMap, TransportConfig, TransportStatus},
+    transport::{
+        AudioSample, ClockSample, ClockSignal, ClockSource, TimeMap, TransportConfig,
+        TransportStatus,
+    },
 };
 
 use crate::follower::{Follower, Outcome};
@@ -17,6 +20,12 @@ const SKIP: f64 = 0.5;
 /// How far timecode can have gone until it is known that it is there, in seconds. What was to happen
 /// since happens anyway.
 const LATE: f64 = 0.2;
+
+/// How long to wait for audio to be heard, in seconds.
+const WAIT: f64 = 1.0;
+
+/// How often audio says what is heard, and how long a frame of it is taken to be, in seconds.
+const AUDIO: (f64, f64) = (0.01, 0.04);
 
 /// Outlasts the code. All times are in seconds.
 #[derive(Default)]
@@ -34,6 +43,13 @@ pub struct Transport {
     /// When the position was last brought up to date.
     last: f64,
     follower: Follower,
+    /// Changes when it starts, stops or goes somewhere else.
+    epoch: u64,
+    /// Whether audio can be played, and whether there is any.
+    audio_available: bool,
+    has_tracks: bool,
+    /// Until when to wait for audio.
+    waiting: Option<f64>,
     /// Whether timecode has gone somewhere else.
     located: bool,
     /// Where it has gone since, without playing what is in between.
@@ -62,6 +78,7 @@ impl Transport {
         self.show = Some(show.id);
         self.versions += u64::from(show.from_code);
         self.map = show.time.clone();
+        self.has_tracks = !show.tracks.tracks.is_empty();
         let before = std::mem::replace(&mut self.declared, show.transport.clone());
         let declared = self.declared.clone();
         // What is still the same may have been changed since on purpose.
@@ -78,6 +95,7 @@ impl Transport {
         if source != self.config.source {
             self.config.source = source;
             self.follower = Follower::default();
+            self.waiting = None;
             // Until there is timecode.
             self.playing &= !source.is_external();
         }
@@ -91,13 +109,17 @@ impl Transport {
             PlaybackCommand::TransportPlay { initial } => {
                 if applies(*initial) && !external {
                     self.advance(time);
-                    self.playing = true;
+                    if !self.playing {
+                        self.playing = true;
+                        self.change(time);
+                    }
                 }
             }
             PlaybackCommand::TransportPause { initial } => {
                 if applies(*initial) && !external {
                     self.advance(time);
                     self.playing = false;
+                    self.change(time);
                 }
             }
             PlaybackCommand::TransportSeek { to, initial } => {
@@ -108,6 +130,7 @@ impl Transport {
                     self.advance(time);
                     self.position = position;
                     self.moved = Some(position);
+                    self.change(time);
                 }
             }
             PlaybackCommand::TransportSource { source } => self.set_source(*source),
@@ -115,6 +138,43 @@ impl Transport {
             _ => return false,
         }
         true
+    }
+
+    /// It starts, stops or goes somewhere else.
+    fn change(&mut self, time: f64) {
+        self.epoch += 1;
+        self.follower = Follower::default();
+        let audio = self.config.source == ClockSource::Audio;
+        // Otherwise, its start would not be heard.
+        let wait = audio && self.playing && self.has_tracks && self.audio_available;
+        self.waiting = wait.then_some(time + WAIT);
+    }
+
+    pub fn set_audio_available(&mut self, available: bool) {
+        self.audio_available = available;
+        if !available {
+            self.waiting = None;
+        }
+    }
+
+    /// Audio says what is heard, at a time that may be in the future.
+    pub fn receive_audio(&mut self, at: f64, sample: &AudioSample) {
+        if self.config.source != ClockSource::Audio
+            || !self.playing
+            || sample.epoch != self.epoch
+            || !sample.position.is_finite()
+        {
+            return;
+        }
+        self.waiting = None;
+        let sample = ClockSample {
+            source: ClockSource::Audio,
+            position: sample.position,
+            running: true,
+            interval: AUDIO.0,
+            frame: AUDIO.1,
+        };
+        self.follower.receive(at, &sample);
     }
 
     /// A clock has said where it is, at a time.
@@ -132,8 +192,15 @@ impl Transport {
         let since = (time - self.last).max(0.0);
         self.last = self.last.max(time);
         if !self.config.source.is_external() {
-            if self.playing {
-                self.position += since;
+            if self.waiting.is_some_and(|until| time > until) {
+                self.waiting = None;
+            }
+            if self.playing && self.waiting.is_none() {
+                // Audio is as exact as it can be, but never goes back. If it stops, this carries on.
+                self.position = match self.follower.position(time) {
+                    Some(position) => position.max(self.position),
+                    None => self.position + since,
+                };
             }
             return;
         }
@@ -191,7 +258,7 @@ impl Transport {
             true => self.follower.speed(),
             false => 1.0,
         };
-        let ahead = match self.playing {
+        let ahead = match self.playing && self.waiting.is_none() {
             true => (time - self.last).max(0.0) * speed,
             false => 0.0,
         };
@@ -200,6 +267,8 @@ impl Transport {
             frame_rate: self.config.frame_rate,
             position: self.position + ahead,
             playing: self.playing,
+            epoch: self.epoch,
+            waiting: self.waiting.is_some(),
             signal: match external {
                 true => self.follower.signal(time),
                 false => ClockSignal::None,

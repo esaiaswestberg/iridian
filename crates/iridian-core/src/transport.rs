@@ -75,6 +75,37 @@ pub struct MarkerDeclaration {
     pub declared_at: Option<Location>,
 }
 
+/// A call to `track()`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackDeclaration {
+    /// Its path, from the project.
+    pub file: String,
+    pub start: TimeInput,
+    /// The name of the device to play it with.
+    pub output: Option<String>,
+    #[serde(skip)]
+    pub declared_at: Option<Location>,
+}
+
+/// An audio file on the timeline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    /// Its path, from the project.
+    pub file: String,
+    /// In seconds.
+    pub start: f64,
+    pub declared_at: Option<Location>,
+}
+
+/// All that is played.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tracks {
+    pub tracks: Vec<Track>,
+    /// The name of the device. Nothing if it does not matter.
+    pub output: Option<String>,
+}
+
 /// A part of a call to `transport.tempoMap()`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct TempoDeclaration {
@@ -183,6 +214,15 @@ pub struct ClockSample {
     pub frame: f64,
 }
 
+/// What the audio that Iridian plays says about where the transport is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AudioSample {
+    /// That of the transport that it plays along with.
+    pub epoch: u64,
+    /// In seconds.
+    pub position: f64,
+}
+
 /// How an external clock is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -204,6 +244,10 @@ pub struct TransportStatus {
     pub position: f64,
     pub playing: bool,
     pub signal: ClockSignal,
+    /// Changes when it starts, stops or goes somewhere else, unless timecode says so.
+    pub epoch: u64,
+    /// Whether it stays where it is until audio is heard.
+    pub waiting: bool,
     /// How many events of the timeline there have been that the code has something to do for.
     pub fired: u64,
     /// The names of the last of them, up to now.

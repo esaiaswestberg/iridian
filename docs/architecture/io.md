@@ -39,6 +39,7 @@ macOS specifics: FTDI devices, including Open DMX, use the serial driver built i
 | LTC | Decode from an audio input with a native Rust decoder ([ADR-0014](../adr/0014-native-ltc-decoder.md)) |
 | Art-Net Timecode | `ArtTimeCode` packets |
 | MIDI clock | 24 PPQN, start/stop/continue, with tempo smoothing |
+| Audio playback | `symphonia` decodes the files, CoreAudio via `cpal` plays them. A thread reads a second ahead, so the audio callback never waits |
 | Audio | CoreAudio via `cpal`. FFT bands, onset detection, BPM estimation |
 
 All inputs publish into the engine's input bus as timestamped events. Signals derived from them (latest CC value, smoothed BPM) are updated on the engine thread.
@@ -46,5 +47,5 @@ All inputs publish into the engine's input bus as timestamped events. Signals de
 ## Clocks
 
 - The **engine clock** is monotonic system time.
-- The **transport clock** maps the engine clock to show time: internal (free-running), audio (playback sample position), or external timecode (filtered).
+- The **transport clock** maps the engine clock to show time: internal (free-running), audio (the samples that are heard; when it starts to play, it waits for the first, for up to a second), or external timecode (filtered).
 - The **tempo clock** maps the engine clock to beats: manual or tap, MIDI clock, Link, audio, or the timeline tempo map.

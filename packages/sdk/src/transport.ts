@@ -248,7 +248,8 @@ class OwnTransport implements Transport {
   }
 }
 
-function checkLoading(what: string): void {
+/** Throws unless the code loads. */
+export function checkLoading(what: string): void {
   if (!isLoading() || recording()) throw new Error(`${what} can only be set while the code loads`)
 }
 

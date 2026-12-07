@@ -23,7 +23,9 @@ use crate::{
         FixtureDeclaration, FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
     },
     timeline::{EventDeclaration, Timeline, TimelineEvent},
-    transport::{Marker, MarkerDeclaration, TempoDeclaration, TimeMap, TransportConfig},
+    transport::{
+        Marker, MarkerDeclaration, TempoDeclaration, TimeMap, Track, Tracks, TransportConfig,
+    },
 };
 
 /// Something wrong with what a script declared.
@@ -160,6 +162,7 @@ pub struct ShowGraph {
     /// What points in time refer to.
     pub time: TimeMap,
     pub timeline: Timeline,
+    pub tracks: Tracks,
     /// What the engine was told while the code loaded.
     pub initial: Vec<PlaybackCommand>,
     pub writes: Vec<PlacedWrite>,
@@ -208,6 +211,7 @@ impl ShowGraph {
         let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
         let time = check_time(declarations, &mut problems);
         let timeline = check_events(declarations, &time, &effects, &mut problems);
+        let tracks = check_tracks(declarations, &time, &mut problems);
         let initial = declarations.commands.iter();
         let initial = initial.filter_map(|command| match command {
             Command::Playback { command, .. } => Some(command.clone()),
@@ -223,6 +227,7 @@ impl ShowGraph {
             transport: declarations.transport.clone(),
             time,
             timeline,
+            tracks,
             initial: initial.collect(),
             writes: Vec::new(),
             groups: declarations.groups.clone(),
@@ -606,6 +611,35 @@ fn check_events(
         }
     }
     Timeline::new(events)
+}
+
+fn check_tracks(declarations: &Declarations, map: &TimeMap, problems: &mut Vec<Problem>) -> Tracks {
+    let mut tracks = Tracks::default();
+    for declaration in &declarations.tracks {
+        let result = declaration.start.resolve(map).and_then(|start| {
+            match (&tracks.output, &declaration.output) {
+                (Some(one), Some(other)) if one != other => Err(format!(
+                    "All tracks have to be played with the same output, but one is for '{one}' and one for '{other}'"
+                )),
+                _ => Ok(start),
+            }
+        });
+        match result {
+            Ok(start) => {
+                tracks.output = tracks.output.or_else(|| declaration.output.clone());
+                tracks.tracks.push(Track {
+                    file: declaration.file.clone(),
+                    start,
+                    declared_at: declaration.declared_at.clone(),
+                });
+            }
+            Err(message) => problems.push(Problem {
+                message,
+                location: declaration.declared_at.clone(),
+            }),
+        }
+    }
+    tracks
 }
 
 /// The position of a layer that code can set values in.

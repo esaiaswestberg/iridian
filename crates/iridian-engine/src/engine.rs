@@ -14,7 +14,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     Frame, ShowGraph,
     playback::{Applied, Moment, PlaybackCommand},
-    transport::{ClockSample, TempoSample},
+    transport::{AudioSample, ClockSample, TempoSample},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -58,6 +58,8 @@ enum Message {
     Command(PlaybackCommand, Option<Applied>),
     Clock(Instant, ClockSample),
     Tempo(Instant, TempoSample),
+    Audio(Instant, AudioSample),
+    AudioAvailable(bool),
 }
 
 impl EngineCommands {
@@ -76,6 +78,16 @@ impl EngineCommands {
     pub fn tempo(&self, at: Instant, sample: TempoSample) {
         let _ = self.0.send(Message::Tempo(at, sample));
     }
+
+    /// Audio says what is heard, or is about to be.
+    pub fn audio(&self, at: Instant, sample: AudioSample) {
+        let _ = self.0.send(Message::Audio(at, sample));
+    }
+
+    /// Whether audio can be played, so that the transport can wait for it.
+    pub fn audio_available(&self, available: bool) {
+        let _ = self.0.send(Message::AudioAvailable(available));
+    }
 }
 
 struct Shared {
@@ -87,6 +99,7 @@ struct Shared {
 /// Computes frames on a real-time thread, until dropped. Starts with an empty show.
 pub struct Engine {
     shared: Arc<Shared>,
+    epoch: Instant,
     frames: FrameLoop,
     commands: EngineCommands,
     /// Kept so that the engine thread is not the one to free it.
@@ -125,6 +138,13 @@ impl Engine {
                             let at = at.saturating_duration_since(epoch);
                             renderer.receive_tempo(at.as_secs_f64(), sample);
                         }
+                        Message::Audio(at, sample) => {
+                            let at = at.saturating_duration_since(epoch);
+                            renderer.receive_audio(at.as_secs_f64(), sample);
+                        }
+                        Message::AudioAvailable(available) => {
+                            renderer.set_audio_available(*available);
+                        }
                         Message::Clock(at, sample) => {
                             let at = at.saturating_duration_since(epoch);
                             renderer.receive_clock(at.as_secs_f64(), sample);
@@ -147,6 +167,7 @@ impl Engine {
         })?;
         Ok(Self {
             shared,
+            epoch,
             frames,
             commands: EngineCommands(commands),
             previous: Mutex::default(),
@@ -173,6 +194,11 @@ impl Engine {
     /// What to tell it what to do with.
     pub fn commands(&self) -> EngineCommands {
         self.commands.clone()
+    }
+
+    /// When its clock was 0.
+    pub fn epoch(&self) -> Instant {
+        self.epoch
     }
 
     /// The latest frame.
