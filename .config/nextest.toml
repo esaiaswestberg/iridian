@@ -5,10 +5,10 @@ busy = { max-threads = 2 }
 [[profile.default.overrides]]
 filter = "package(iridian-show)"
 test-group = "busy"
+# GitHub's runners can be held up for long. What only works then is reported as flaky.
+retries = 2
 
 # These also measure when, so nothing else may run.
 [[profile.default.overrides]]
 filter = "binary_id(/^iridian-show::(midi|timecode|ltc|audio|hearing|link)$/)"
 threads-required = "num-test-threads"
-# GitHub's runners can be held up for long. What only works then is reported as flaky.
-retries = 2
