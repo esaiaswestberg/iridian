@@ -32,7 +32,7 @@ use iridian_io_input::midi::{
 use iridian_project::{ArtNetTimecodeConfig, AudioInputConfig, InputsConfig};
 use iridian_script::LogLevel;
 
-use crate::{Log, inputs};
+use crate::{Log, hearing::Hearing, inputs};
 
 /// How often to find out what is followed.
 const INTERVAL: Duration = Duration::from_millis(50);
@@ -62,6 +62,7 @@ impl Sync {
         commands: EngineCommands,
         log: Arc<Log>,
         network: impl Fn() -> io::Result<Arc<ArtNet>> + Send + 'static,
+        hearing: Arc<Hearing>,
         now: impl Fn() -> Option<(Instant, Arc<Moment>)> + Send + std::marker::Sync + 'static,
         situation: impl Fn() -> Option<Situation> + Send + 'static,
     ) -> io::Result<Self> {
@@ -74,6 +75,8 @@ impl Sync {
             artnet: Slot::default(),
             ltc: Slot::default(),
             player: Slot::default(),
+            audio: Slot::default(),
+            hearing,
             now: Arc::new(now),
             network: Box::new(network),
         };
@@ -142,6 +145,9 @@ struct Sources {
     artnet: Slot<ArtNetTimecodeConfig, TimecodeListener>,
     ltc: Slot<InputConfig, Input>,
     player: Slot<PlayerConfig, Player>,
+    /// What code and the tempo react to, unless it is the player.
+    audio: Slot<InputConfig, Input>,
+    hearing: Arc<Hearing>,
     now: Now,
     /// Gets the app's connection to Art-Net.
     network: Box<dyn Fn() -> io::Result<Arc<ArtNet>> + Send>,
@@ -199,12 +205,19 @@ impl Sources {
                 })
                 .collect(),
         });
-        let now = &self.now;
+        let (now, hearing) = (&self.now, &self.hearing);
+        let listen = moment.tempo_source == TempoSource::Audio || hearing.is_wanted();
+        let audio = (listen && play.is_none()).then(|| audio_input(&inputs.audio));
+        self.audio.update(audio, |input| {
+            let hearing = hearing.clone();
+            hear(input, "Audio", log, move |block| hearing.hear(block))
+        });
         self.player.update(play, |config| {
             let conductor = ShowConductor {
                 commands: commands.clone(),
                 log: log.clone(),
                 now: now.clone(),
+                hearing: hearing.clone(),
             };
             Player::start(config.clone(), conductor)
                 .map_err(|error| {
@@ -221,6 +234,7 @@ struct ShowConductor {
     commands: EngineCommands,
     log: Arc<Log>,
     now: Now,
+    hearing: Arc<Hearing>,
 }
 
 impl Conductor for ShowConductor {
@@ -243,6 +257,10 @@ impl Conductor for ShowConductor {
             epoch,
         } = heard;
         self.commands.audio(at, AudioSample { epoch, position });
+    }
+
+    fn sound(&self, block: Block) {
+        self.hearing.hear(block);
     }
 
     fn available(&self, available: bool) {

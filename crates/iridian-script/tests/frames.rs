@@ -53,6 +53,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             kept: Arc::new(|_, _| None),
             midi: Arc::new(|_| MidiState::default()),
             osc: Arc::new(|_| None),
+            audio: Arc::new(Arc::default),
             log: Arc::new({
                 let log = log.clone();
                 move |entry| log.lock().unwrap().push(entry)

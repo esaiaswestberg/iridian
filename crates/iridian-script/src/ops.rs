@@ -11,6 +11,7 @@ use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
     ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
+    audio::AudioFeatures,
     control::{ControlInput, ControlValue},
     generator::{Generated, Generator},
     layer::LayerDeclaration,
@@ -64,6 +65,7 @@ struct Context {
     midi_devices: Vec<MidiDeclaration>,
     midi: Arc<KnownMidi>,
     osc: Arc<KnownOsc>,
+    audio: Arc<HeardAudio>,
     /// Whether OSC messages are to be received.
     uses_osc: bool,
     inbox: Inbox,
@@ -90,6 +92,7 @@ pub type KeptValues =
 pub type KnownMidi = dyn Fn(&str) -> MidiState + Send + Sync;
 
 /// The last OSC message to an address, if any.
+pub type HeardAudio = dyn Fn() -> Arc<AudioFeatures> + Send + Sync;
 pub type KnownOsc = dyn Fn(&str) -> Option<OscState> + Send + Sync;
 
 struct ControlState {
@@ -120,6 +123,7 @@ pub fn set_up(
     kept: Arc<KeptValues>,
     midi: Arc<KnownMidi>,
     osc: Arc<KnownOsc>,
+    audio: Arc<HeardAudio>,
     inbox: Inbox,
     sent: Arc<SentValues>,
     now: Moment,
@@ -148,6 +152,7 @@ pub fn set_up(
         midi_devices: Vec::new(),
         midi,
         osc,
+        audio,
         uses_osc: false,
         inbox,
         last_input: 0,
@@ -661,6 +666,14 @@ fn op_declare_midi(
     })
 }
 
+/// Returns what there is to hear.
+#[op2]
+#[serde]
+fn op_hear_audio(state: &mut OpState) -> AudioFeatures {
+    let heard = (state.borrow::<Context>().audio)();
+    AudioFeatures::clone(&heard)
+}
+
 /// Returns the last message to an address. Without one, it is about all of them.
 #[op2]
 #[serde]
@@ -1089,6 +1102,7 @@ deno_core::extension!(
         op_set_control,
         op_declare_midi,
         op_declare_osc,
+        op_hear_audio,
         op_take_inputs,
         op_target,
         op_set_value,

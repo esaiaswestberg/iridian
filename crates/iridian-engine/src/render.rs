@@ -144,7 +144,15 @@ impl Renderer {
     /// A source of the tempo has said what it is, at a time in seconds.
     pub fn receive_tempo(&mut self, at: f64, sample: &TempoSample) {
         if sample.source == self.tempo.source() && sample.bpm.is_finite() {
-            self.tempo.lock(at, sample.bpm, sample.beat);
+            let beat = match sample.source {
+                // It only knows where in the beat it is.
+                TempoSource::Audio => sample.beat.map(|phase| {
+                    let beat = self.tempo.beat(at);
+                    phase + (beat - phase).round()
+                }),
+                _ => sample.beat,
+            };
+            self.tempo.lock(at, sample.bpm, beat);
         }
     }
 

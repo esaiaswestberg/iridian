@@ -56,6 +56,8 @@ pub enum TempoSource {
     /// The tempo map.
     Timeline,
     MidiClock,
+    /// The music that is heard. It says where in the beat it is, but not which beat that is.
+    Audio,
 }
 
 /// What a source says about the tempo.

@@ -31,7 +31,7 @@ use crate::{
     Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
     memory,
-    ops::{self, KeptValues, KnownMidi, KnownOsc, SentValues},
+    ops::{self, HeardAudio, KeptValues, KnownMidi, KnownOsc, SentValues},
     watch::{Cost, Ended, Watch},
 };
 
@@ -81,6 +81,8 @@ pub struct ScriptOptions {
     pub midi: Arc<KnownMidi>,
     /// What is known of OSC.
     pub osc: Arc<KnownOsc>,
+    /// What there is to hear. Asking is what has Iridian listen.
+    pub audio: Arc<HeardAudio>,
     /// Receives what is written with `console`.
     pub log: Arc<dyn Fn(LogEntry) + Send + Sync>,
 }
@@ -430,7 +432,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         };
         let replay = options.code.is_some();
         let loader = Loader::new(&project, options.cache, options.code);
-        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi, options.osc, (options.now)());
+        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi, options.osc, options.audio, (options.now)());
         let result = tokio::select! {
             result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.now) => result,
             // After being terminated, V8 may never say so.
@@ -608,6 +610,7 @@ fn create(
     kept: Arc<KeptValues>,
     midi: Arc<KnownMidi>,
     osc: Arc<KnownOsc>,
+    audio: Arc<HeardAudio>,
     now: Moment,
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
@@ -628,6 +631,7 @@ fn create(
         kept,
         midi,
         osc,
+        audio,
         shared.inbox.clone(),
         shared.sent.clone(),
         now,

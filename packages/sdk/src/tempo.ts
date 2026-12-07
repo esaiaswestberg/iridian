@@ -37,6 +37,7 @@ export interface Tempo extends Signal<number> {
   /**
    * Where it comes from. Defaults to `'manual'`, which is what code sets and people tap. With
    * `'timeline'`, it is from `transport.tempoMap()`. With `'midi-clock'`, it is from a MIDI device.
+   * With `'audio'`, it is that of the music that Iridian plays or hears.
    *
    * If there is nothing from there, the tempo stays what it was, and can be set and tapped.
    */
@@ -62,7 +63,7 @@ export interface Tempo extends Signal<number> {
 const SLOWEST = 1
 const FASTEST = 999
 
-const SOURCES: readonly TempoSource[] = ['manual', 'timeline', 'midi-clock']
+const SOURCES: readonly TempoSource[] = ['manual', 'timeline', 'midi-clock', 'audio']
 
 class OwnTempo extends Readable<number> implements Tempo {
   readonly #bpm = new State(now().bpm)

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 cpal = "0.18.2"
 iridian-core = { version = "0.0.0", path = "../iridian-core" }
+realfft = "3.5.1"
 rtrb = "0.4.1"
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "aiff", "mp3", "flac", "pcm"] }
 
