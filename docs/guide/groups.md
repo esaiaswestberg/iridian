@@ -1,5 +1,19 @@
 # Groups & selection
 
+<!--
+```ts
+import { fixture } from '@iridian/sdk'
+import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
+
+const wash = (n: number) =>
+  fixture(MovingWash, { id: `wash${n}`, universe: 1, address: 1 + n * 11, mode: '11ch' })
+const [wash1, wash2, wash3, wash4] = [wash(1), wash(2), wash(3), wash(4)] as const
+const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.201', mode: '10ch' })])
+const pars = group('pars', [fixture(RgbwPar, { id: 'par1', patch: '1.301', mode: '4ch' })])
+const bars = group('bars', [fixture(ledBar(8), { id: 'bar1', patch: '2.1', mode: 'rgb' })])
+```
+-->
+
 ## Static groups
 
 ```ts
@@ -25,7 +39,7 @@ import { select } from '@iridian/sdk'
 
 select({ tag: 'upstage' })
 select({ tag: 'upstage', has: 'dimmer' }).dimmer.set(0.5)
-select({ type: MacAura })
+select({ type: MovingWash })
 select({ has: ['pan', 'tilt'] })               // anything that moves
 select({ has: 'color', cells: true })          // the cells of LED bars, rather than the bars
 select({ region: { x: [-5, 0] } })             // stage-right half

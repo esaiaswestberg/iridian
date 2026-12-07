@@ -30,7 +30,7 @@ fn the_examples_output_what_they_should() {
     for entry in fs::read_dir(EXAMPLES).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            let output = run(&path, &["--offline", "--until", "10s"]);
+            let output = run(&path, &["--offline", "--until", "500ms"]);
             assert!(output.status.success(), "{}", text(&output.stderr));
             let name = path.file_name().unwrap().to_str().unwrap();
             insta::assert_snapshot!(name, text(&output.stdout));

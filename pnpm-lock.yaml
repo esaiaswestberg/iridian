@@ -238,6 +238,15 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1
 
+  examples/basic-rig:
+    devDependencies:
+      '@iridian/fixtures-generic':
+        specifier: workspace:*
+        version: link:../../packages/fixtures-generic
+      '@iridian/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   examples/first-light:
     devDependencies:
       '@iridian/fixtures-generic':
