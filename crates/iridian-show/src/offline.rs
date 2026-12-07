@@ -57,6 +57,7 @@ pub fn record(
         frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
         kept: Arc::new(|_, _| None),
+        midi: Arc::new(|_| Default::default()),
         log: log.clone(),
     };
     let script = Script::start(options, move |result| drop(tx.send(result)))

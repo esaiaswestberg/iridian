@@ -32,7 +32,7 @@ macOS specifics: FTDI devices, including Open DMX, use the serial driver built i
 
 | Input | Library / approach |
 |---|---|
-| MIDI | CoreMIDI via `midir`, hot-plug notifications |
+| MIDI | CoreMIDI via the `coremidi` crate, which unlike `midir` says when devices come and go. Started when the code first uses a device |
 | OSC | `rosc` over UDP, configurable port |
 | Ableton Link | `rusty_link` (Link SDK bindings) |
 | MTC | Quarter-frame and full-frame parsing from MIDI |

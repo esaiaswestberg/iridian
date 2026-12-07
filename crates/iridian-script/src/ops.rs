@@ -13,8 +13,8 @@ use iridian_core::{
     ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
     control::{ControlInput, ControlValue},
     show::{
-        Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value,
-        Write,
+        Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration,
+        Target, Value, Write,
     },
 };
 use iridian_fixtures::{
@@ -22,7 +22,7 @@ use iridian_fixtures::{
 };
 
 use crate::{
-    FrameUpdate, Inbox, Input, LogEntry, LogLevel,
+    FrameUpdate, Inbox, Input, LogEntry, LogLevel, MidiState,
     error::locate,
     watch::{FunctionInfo, FunctionKind, Watch},
 };
@@ -42,6 +42,8 @@ struct Context {
     /// By the position of the control.
     controls: Vec<ControlState>,
     kept: Arc<KeptValues>,
+    midi_devices: Vec<MidiDeclaration>,
+    midi: Arc<KnownMidi>,
     inbox: Inbox,
     /// The last input to a control that the script knows of.
     last_input: u64,
@@ -54,6 +56,9 @@ struct Context {
 /// The value that a control had before, if any.
 pub type KeptValues =
     dyn Fn(&ControlKey, &ControlDeclaration) -> Option<ControlValue> + Send + Sync;
+
+/// What is known of a MIDI device.
+pub type KnownMidi = dyn Fn(&str) -> MidiState + Send + Sync;
 
 struct ControlState {
     value: Option<ControlValue>,
@@ -78,6 +83,7 @@ pub fn set_up(
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
     watch: Arc<Watch>,
     kept: Arc<KeptValues>,
+    midi: Arc<KnownMidi>,
     inbox: Inbox,
 ) {
     state.put(Context {
@@ -92,6 +98,8 @@ pub fn set_up(
         surfaces: Surfaces::default(),
         controls: Vec::new(),
         kept,
+        midi_devices: Vec::new(),
+        midi,
         inbox,
         last_input: 0,
         commands: Vec::new(),
@@ -171,6 +179,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         fixtures: std::mem::take(&mut context.fixtures),
         groups: std::mem::take(&mut context.groups),
         surfaces: context.surfaces.clone(),
+        midi: std::mem::take(&mut context.midi_devices),
         commands: std::mem::take(&mut context.commands),
     }
 }
@@ -358,6 +367,44 @@ fn op_set_control(state: &mut OpState, #[smi] control: u32, #[serde] value: Cont
     }
 }
 
+#[derive(serde::Serialize)]
+struct MidiDevice {
+    /// Stands for the device.
+    number: usize,
+    connected: bool,
+    messages: Vec<Vec<u8>>,
+}
+
+#[op2]
+#[serde]
+fn op_declare_midi(
+    state: &mut OpState,
+    #[string] name: String,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<MidiDevice, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.loaded {
+        return Err(JsErrorBox::generic(format!(
+            "midi('{name}') comes too late. Call it while the code loads"
+        )));
+    }
+    let MidiState {
+        connected,
+        messages,
+    } = (context.midi)(&name);
+    context.midi_devices.push(MidiDeclaration {
+        name,
+        declared_at: locate(&context.project, url, line.into(), column.into()),
+    });
+    Ok(MidiDevice {
+        number: context.midi_devices.len() - 1,
+        connected,
+        messages,
+    })
+}
+
 /// What has happened since this was last called.
 #[op2]
 #[serde]
@@ -369,7 +416,10 @@ fn op_take_inputs(state: &mut OpState) -> Vec<Input> {
             control,
             seq,
             input,
-        } = input;
+        } = input
+        else {
+            continue;
+        };
         context.last_input = *seq;
         if let Some(control) = context.controls.get_mut(*control) {
             if let ControlInput::Set { value } = input {
@@ -592,6 +642,7 @@ deno_core::extension!(
         op_declare_control,
         op_control_value,
         op_set_control,
+        op_declare_midi,
         op_take_inputs,
         op_target,
         op_set_value,

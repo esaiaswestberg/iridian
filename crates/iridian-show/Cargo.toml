@@ -17,8 +17,10 @@ iridian-core = { path = "../iridian-core" }
 iridian-engine = { path = "../iridian-engine" }
 iridian-fixtures = { path = "../iridian-fixtures" }
 iridian-io-dmx = { version = "0.0.0", path = "../iridian-io-dmx" }
+iridian-io-input = { version = "0.0.0", path = "../iridian-io-input" }
 iridian-project = { path = "../iridian-project" }
 iridian-script = { path = "../iridian-script" }
+regex = "1.13.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.156"
 thiserror = "2"
@@ -26,3 +28,6 @@ uuid = "1.29.3"
 
 [dev-dependencies]
 tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+coremidi = "0.9.2"

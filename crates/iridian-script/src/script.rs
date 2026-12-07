@@ -28,7 +28,7 @@ use crate::{
     Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
     memory,
-    ops::{self, KeptValues},
+    ops::{self, KeptValues, KnownMidi},
     watch::{Cost, Ended, Watch},
 };
 
@@ -74,6 +74,8 @@ pub struct ScriptOptions {
     pub time: Arc<dyn Fn() -> Duration + Send + Sync>,
     /// The value that a control starts with, if not its default.
     pub kept: Arc<KeptValues>,
+    /// What is known of MIDI devices.
+    pub midi: Arc<KnownMidi>,
     /// Receives what is written with `console`.
     pub log: Arc<dyn Fn(LogEntry) + Send + Sync>,
 }
@@ -413,7 +415,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         };
         let replay = options.code.is_some();
         let loader = Loader::new(&project, options.cache, options.code);
-        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept);
+        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi);
         let result = tokio::select! {
             result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.time) => result,
             // After being terminated, V8 may never say so.
@@ -586,6 +588,7 @@ fn create(
     loader: Rc<Loader>,
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
     kept: Arc<KeptValues>,
+    midi: Arc<KnownMidi>,
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
@@ -603,6 +606,7 @@ fn create(
         log,
         shared.watch.clone(),
         kept,
+        midi,
         shared.inbox.clone(),
     );
     let isolate = runtime.v8_isolate().thread_safe_handle();

@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::OutputConfig;
+use crate::{InputsConfig, OutputConfig};
 
 pub const MANIFEST_FILE: &str = "iridian.json";
 pub const LOCAL_FILE: &str = ".iridian/local.json";
@@ -36,9 +36,9 @@ pub struct Manifest {
     /// Where DMX is sent.
     #[serde(default)]
     pub outputs: Vec<OutputConfig>,
-    /// MIDI and OSC device aliases.
+    /// What the show is controlled with.
     #[serde(default)]
-    pub inputs: serde_json::Map<String, Value>,
+    pub inputs: InputsConfig,
     /// Extra sources of fixture definitions.
     #[serde(default)]
     pub fixture_libraries: Vec<Value>,
@@ -168,7 +168,7 @@ impl Manifest {
                 .check()
                 .map_err(|message| format!("outputs[{i}]: {message}"))?;
         }
-        Ok(())
+        self.inputs.check()
     }
 }
 
@@ -306,15 +306,18 @@ mod tests {
 
     #[test]
     fn local_overrides_are_merged_on_top() {
-        let manifest = r#"{ "name": "x", "frameRate": 30, "inputs": { "a": 1, "b": { "c": 2, "d": 3 } },
+        let manifest = r#"{ "name": "x", "frameRate": 30, "inputs": { "x": 1, "midi": { "a": "A", "b": { "match": "B" }, "c": "C" } },
             "outputs": [{ "type": "artnet", "universe": 1 }, { "type": "sacn", "universe": 2 }] }"#;
-        let local = r#"{ "frameRate": null, "inputs": { "b": { "c": 9 } },
+        let local = r#"{ "frameRate": null, "inputs": { "midi": { "a": null, "b": { "match": "X" } } },
             "outputs": [{ "type": "sacn", "universe": 5 }] }"#;
         let manifest = load(manifest, Some(local)).unwrap();
         assert_eq!(manifest.frame_rate, 44.0);
         assert_eq!(
-            Value::Object(manifest.inputs),
-            serde_json::json!({ "a": 1, "b": { "c": 9, "d": 3 } })
+            serde_json::from_value::<InputsConfig>(
+                serde_json::json!({ "midi": { "b": { "match": "X" }, "c": "C" } })
+            )
+            .unwrap(),
+            manifest.inputs,
         );
         assert_eq!(manifest.outputs.len(), 1);
     }

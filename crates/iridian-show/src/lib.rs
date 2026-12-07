@@ -3,6 +3,7 @@
 mod checks;
 mod controls;
 mod frames;
+mod inputs;
 mod lock;
 mod log;
 pub mod offline;

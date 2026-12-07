@@ -23,6 +23,24 @@ pub enum Input {
         seq: u64,
         input: ControlInput,
     },
+    /// A MIDI device has sent a message.
+    Midi {
+        /// The position of the device among all that the script uses.
+        device: usize,
+        data: Vec<u8>,
+        /// Whether this is only about the state that it is in, and not something new.
+        again: bool,
+    },
+    /// A MIDI device has come or gone.
+    MidiConnected { device: usize, connected: bool },
+}
+
+/// What is known of a MIDI device when a script starts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MidiState {
+    pub connected: bool,
+    /// What it has sent that still matters, such as where its faders are.
+    pub messages: Vec<Vec<u8>>,
 }
 
 /// Where inputs wait for the script's next frame.
@@ -49,8 +67,15 @@ impl Inbox {
                 control,
                 input: ControlInput::Press { .. },
                 ..
-            } => !buttons.insert(*control),
-            Input::Control { .. } => false,
+            } => !buttons.insert((None, *control)),
+            Input::Midi { device, data, .. } => match data[..] {
+                [status @ 0x80..=0x9F, note, _] => {
+                    let channel = usize::from(status & 0xF);
+                    !buttons.insert((Some(*device), channel << 8 | usize::from(note)))
+                }
+                _ => false,
+            },
+            Input::Control { .. } | Input::MidiConnected { .. } => false,
         });
         let end = end.unwrap_or(inbox.len());
         inbox.drain(..end).collect()

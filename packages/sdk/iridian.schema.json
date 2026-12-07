@@ -36,10 +36,8 @@
       "description": "Where DMX is sent."
     },
     "inputs": {
-      "type": "object",
-      "additionalProperties": true,
-      "description": "MIDI and OSC device aliases.",
-      "default": {}
+      "$ref": "#/$defs/InputsConfig",
+      "description": "What the show is controlled with."
     },
     "fixtureLibraries": {
       "type": "array",
@@ -466,6 +464,39 @@
           "pattern": "^\\s*\\d+\\s*(-\\s*\\d+\\s*)?(,\\s*\\d+\\s*(-\\s*\\d+\\s*)?)*$"
         }
       ]
+    },
+    "InputsConfig": {
+      "type": "object",
+      "properties": {
+        "midi": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MidiDeviceConfig"
+          },
+          "description": "MIDI devices, by the names that the code knows them by."
+        }
+      },
+      "description": "What a show is controlled with."
+    },
+    "MidiDeviceConfig": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "Its name."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "match": {
+              "type": "string",
+              "description": "A regular expression that is found in its name."
+            }
+          },
+          "required": ["match"]
+        }
+      ],
+      "description": "How a MIDI device is recognised."
     }
   }
 }

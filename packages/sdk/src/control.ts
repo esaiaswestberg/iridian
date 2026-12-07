@@ -155,27 +155,36 @@ export class NumberControl extends ValueControl<number> {
   }
 }
 
-/** The handlers of a button. */
-class Presses {
-  readonly #press = new Set<Callback<[]>>()
+/** The handlers of something that can be pressed. Those for presses receive `Args`. */
+export class Presses<Args extends unknown[] = []> {
+  readonly #press = new Set<Callback<Args>>()
   readonly #release = new Set<Callback<[]>>()
 
-  on(event: 'press' | 'release', handler: () => unknown): () => void {
-    const callbacks = event === 'press' ? this.#press : this.#release
-    const callback = new Callback(
-      handler,
-      event === 'press' ? 'an onPress handler' : 'an onRelease handler',
-    )
-    callbacks.add(callback)
-    return () => {
-      if (callbacks.delete(callback)) callback.forget()
-    }
+  onPress(handler: (...args: Args) => unknown): () => void {
+    return add(this.#press, new Callback(handler, 'an onPress handler'))
   }
 
-  fire(event: 'press' | 'release'): void {
-    for (const callback of event === 'press' ? this.#press : this.#release) {
-      later(() => callback.run(() => []))
-    }
+  onRelease(handler: () => unknown): () => void {
+    return add(this.#release, new Callback(handler, 'an onRelease handler'))
+  }
+
+  press(...args: Args): void {
+    for (const callback of this.#press) later(() => callback.run(() => args))
+  }
+
+  release(): void {
+    for (const callback of this.#release) later(() => callback.run(() => []))
+  }
+}
+
+/** Returns a function that removes it again. */
+function add<Args extends unknown[]>(
+  callbacks: Set<Callback<Args>>,
+  callback: Callback<Args>,
+): () => void {
+  callbacks.add(callback)
+  return () => {
+    if (callbacks.delete(callback)) callback.forget()
   }
 }
 
@@ -197,7 +206,8 @@ export class SwitchButton extends ValueControl<boolean> implements Button {
   #change(pressed: boolean): void {
     if (this.#mode === 'flash') this.value = pressed
     else if (pressed) this.value = !this.latest()
-    this.#presses.fire(pressed ? 'press' : 'release')
+    if (pressed) this.#presses.press()
+    else this.#presses.release()
   }
 
   press(): void {
@@ -209,11 +219,11 @@ export class SwitchButton extends ValueControl<boolean> implements Button {
   }
 
   onPress(callback: () => unknown): () => void {
-    return this.#presses.on('press', callback)
+    return this.#presses.onPress(callback)
   }
 
   onRelease(callback: () => unknown): () => void {
-    return this.#presses.on('release', callback)
+    return this.#presses.onRelease(callback)
   }
 
   protected override accept(value: boolean): boolean {
@@ -249,19 +259,19 @@ export class EventButton implements TriggerButton {
   }
 
   press(): void {
-    this.#presses.fire('press')
+    this.#presses.press()
   }
 
   release(): void {
-    this.#presses.fire('release')
+    this.#presses.release()
   }
 
   onPress(callback: () => unknown): () => void {
-    return this.#presses.on('press', callback)
+    return this.#presses.onPress(callback)
   }
 
   onRelease(callback: () => unknown): () => void {
-    return this.#presses.on('release', callback)
+    return this.#presses.onRelease(callback)
   }
 }
 
