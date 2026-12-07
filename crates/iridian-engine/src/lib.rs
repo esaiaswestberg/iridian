@@ -1,5 +1,6 @@
 //! Frame loop, layers, cue stacks, transport, scheduling.
 
+mod chase;
 mod clock;
 mod cues;
 mod engine;
@@ -9,6 +10,7 @@ mod playback;
 mod realtime;
 mod render;
 mod tempo;
+mod timeline;
 mod transport;
 mod universes;
 

@@ -1,6 +1,6 @@
 import type { Owner, PlaybackCommand } from './bridge'
 
-/** A cue that is being recorded. */
+/** A cue, or something on the timeline, that is being recorded. */
 export class Recording {
   readonly owner: Owner
   /** The targets that it releases. */
@@ -13,6 +13,25 @@ export class Recording {
   constructor(owner: Owner) {
     this.owner = owner
   }
+
+  /** What sets what it sets, in a layer if it says which. */
+  ownerIn(layer: string | undefined): Owner {
+    if (layer === undefined) return this.owner
+    throw new Error('A cue sets everything in the layer of its stack, so it cannot say which')
+  }
+
+  /** Whether values are recorded, and not left out. */
+  takesValues(): boolean {
+    return true
+  }
+
+  /** It releases a target. */
+  release(target: number): void {
+    this.releases.add(target)
+  }
+
+  /** It uses the value of a signal. */
+  onRead(): void {}
 }
 
 let current: Recording | undefined
@@ -24,11 +43,21 @@ export function recording(): Recording | undefined {
 
 /** Records what a function does. */
 export function record(to: Recording, run: () => unknown): void {
+  during(to, run)
+}
+
+/** Does something that is not to be recorded. */
+export function unrecorded<T>(run: () => T): T {
+  return during(undefined, run)
+}
+
+function during<T>(to: Recording | undefined, run: () => T): T {
+  const before = current
   current = to
   try {
-    run()
+    return run()
   } finally {
-    current = undefined
+    current = before
   }
 }
 

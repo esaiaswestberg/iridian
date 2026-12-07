@@ -47,7 +47,11 @@ between('00:01:00:00', '00:01:30:00', () => {
 at(transport.markers.chorus, () => ...)
 ```
 
-- Events fire when the transport **crosses** them while playing. On a **seek**, Iridian chases: it replays the state the show would be in at the new position (cue stacks jump to the correct cue, `between()` blocks activate). You can opt out per event with `{ chase: false }`.
+- Events fire when the transport **crosses** them while playing. On a **seek**, Iridian chases: the show is as if it had been played up to the new position. Cue stacks are at the correct cue, effects that events start or stop run or not, and `between()` blocks activate. You can opt out per event with `{ chase: false }`. Cue stacks and effects that have nothing to do with the timeline are left alone.
+- The function of `at()` is also called **once when the code loads**, to find out what it does. Nothing happens then. If it only tells cue stacks, effects, the tempo or the transport what to do, Iridian does that by itself, exactly on time and whatever the code is doing. If it does anything else, such as setting values, reading signals or sending MIDI, your code is called when the event fires, a frame or two later, and what it sets is **not** replayed on a seek. Put looks in cues or in `between()` instead.
+- The function of `between()` is only called when the code loads, like that of a cue. What it sets is in the `base` layer, unless it says otherwise. Effects that it starts stop at the end.
+- **Release all** releases `between()` blocks as well, until the transport goes somewhere else.
+- Saving doesn't make anything fire again.
 - Times can be timecode strings, seconds (`at(12.5, ...)`), or beats when a tempo map is declared (`at({ bar: 17 }, ...)`).
 
 ## Markers and tempo maps

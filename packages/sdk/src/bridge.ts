@@ -150,6 +150,10 @@ export interface Moment {
     readonly playing: boolean
     /** How external timecode is doing. */
     readonly signal: 'none' | 'present' | 'freewheel'
+    /** How many events there have been that the code has something to do for. */
+    readonly fired: number
+    /** The names of the last of them, up to now. */
+    readonly recent: readonly string[]
   }
 }
 
@@ -164,6 +168,25 @@ export interface EffectDeclaration {
   speed: number
   bpm: number
   keep: boolean
+  /** Whether it is a part of the timeline. */
+  hidden?: boolean
+}
+
+/** Matches `EventDeclaration` in crates/iridian-core/src/timeline.rs. */
+export interface EventDeclaration {
+  name: string
+  time: number | string
+  end: number | string | null
+  chase: boolean
+}
+
+/** Matches `EventActions` in crates/iridian-core/src/timeline.rs. */
+export interface EventActions {
+  commands: readonly PlaybackCommand[]
+  endCommands: readonly PlaybackCommand[]
+  callsCode: boolean
+  onlyCode: boolean
+  effects: readonly string[]
 }
 
 /** Matches `CueTiming` in crates/iridian-core/src/show.rs. */
@@ -281,6 +304,9 @@ export interface Bridge {
     releases: readonly number[],
     actions: readonly PlaybackCommand[],
   ): void
+  /** Returns a number that stands for the event. */
+  declareEvent(event: EventDeclaration): number
+  setEvent(event: number, actions: EventActions): void
   declareTransport(transport: TransportConfig): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number

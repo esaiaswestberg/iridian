@@ -9,6 +9,7 @@ mod location;
 pub mod playback;
 pub mod show;
 pub mod timecode;
+pub mod timeline;
 pub mod transport;
 
 pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaration, Surfaces};

@@ -1,6 +1,6 @@
 import { bridge } from './bridge'
 import { Callback } from './callback'
-import { onGo } from './recording'
+import { onGo, recording } from './recording'
 
 /** A value that changes over time, such as that of a fader. */
 export interface Signal<T> {
@@ -48,6 +48,7 @@ export abstract class Readable<T> implements Signal<T> {
 
   protected read(): T {
     this.refresh()
+    recording()?.onRead()
     active?.dependsOn(this)
     return this.latest()
   }

@@ -19,9 +19,10 @@ use crate::{
     layer::{BUILT_IN, Layer, LayerDeclaration, PROGRAMMER},
     playback::PlaybackCommand,
     show::{
-        CueStackDeclaration, CueTiming, Declarations, EffectDeclaration, FixtureDeclaration,
-        FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
+        Command, CueStackDeclaration, CueTiming, Declarations, EffectDeclaration,
+        FixtureDeclaration, FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
     },
+    timeline::{EventDeclaration, Timeline, TimelineEvent},
     transport::TransportConfig,
 };
 
@@ -105,6 +106,8 @@ pub struct Effect {
     pub speed: usize,
     pub bpm: usize,
     pub keep: bool,
+    /// Whether it is a part of the timeline, and not one that people know of.
+    pub hidden: bool,
 }
 
 /// A cue stack of a show.
@@ -154,6 +157,9 @@ pub struct ShowGraph {
     pub effects: Vec<Effect>,
     pub cue_stacks: Vec<CueStack>,
     pub transport: TransportConfig,
+    pub timeline: Timeline,
+    /// What the engine was told while the code loaded.
+    pub initial: Vec<PlaybackCommand>,
     pub writes: Vec<PlacedWrite>,
 }
 
@@ -198,6 +204,12 @@ impl ShowGraph {
         let layers = check_layers(&declarations.layers, &mut problems);
         let effects = check_effects(&declarations.effects, &layers, &mut problems);
         let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
+        let timeline = check_events(declarations, &effects, &mut problems);
+        let initial = declarations.commands.iter();
+        let initial = initial.filter_map(|command| match command {
+            Command::Playback { command, .. } => Some(command.clone()),
+            _ => None,
+        });
         let mut show = Self {
             id: GraphId::new(),
             from_code: true,
@@ -206,6 +218,8 @@ impl ShowGraph {
             effects,
             cue_stacks,
             transport: declarations.transport.clone(),
+            timeline,
+            initial: initial.collect(),
             writes: Vec::new(),
             groups: declarations.groups.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
@@ -462,6 +476,7 @@ fn check_effects(
                 speed: declaration.speed,
                 bpm: declaration.bpm,
                 keep: declaration.keep,
+                hidden: declaration.hidden,
             }),
             Err(message) => problems.push(Problem {
                 message,
@@ -499,6 +514,46 @@ fn check_stacks(
         }
     }
     stacks
+}
+
+fn check_events(
+    declarations: &Declarations,
+    effects: &[Effect],
+    problems: &mut Vec<Problem>,
+) -> Timeline {
+    let check = |event: &EventDeclaration| -> Result<TimelineEvent, String> {
+        let rate = declarations.transport.frame_rate;
+        let time = event.time.resolve(rate)?;
+        let end = event
+            .end
+            .as_ref()
+            .map(|end| end.resolve(rate))
+            .transpose()?;
+        if end.is_some_and(|end| end <= time) {
+            return Err("between() has to end after it starts".into());
+        }
+        let position = |name: &String| effects.iter().position(|e| *e.name == **name);
+        Ok(TimelineEvent {
+            time,
+            end,
+            chase: event.chase,
+            name: event.name.as_str().into(),
+            effects: event.actions.effects.iter().filter_map(position).collect(),
+            actions: event.actions.clone(),
+            declared_at: event.declared_at.clone(),
+        })
+    };
+    let mut events = Vec::new();
+    for event in &declarations.events {
+        match check(event) {
+            Ok(event) => events.push(event),
+            Err(message) => problems.push(Problem {
+                message,
+                location: event.declared_at.clone(),
+            }),
+        }
+    }
+    Timeline::new(events)
 }
 
 /// The position of a layer that code can set values in.

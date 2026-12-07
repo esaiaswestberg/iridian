@@ -69,11 +69,14 @@ impl PlaybackView {
     pub fn of(session: &Session) -> Self {
         let moment = session.playback();
         let show = session.show();
-        let effects = moment.playback.effects.iter().map(|effect| EffectView {
-            name: effect.name.to_string(),
-            running: effect.running,
-            level: effect.level,
-        });
+        let effects = moment.playback.effects.iter();
+        let effects = effects
+            .filter(|effect| !effect.hidden)
+            .map(|effect| EffectView {
+                name: effect.name.to_string(),
+                running: effect.running,
+                level: effect.level,
+            });
         let stacks = moment.playback.stacks.iter().map(|status| {
             // It may be of another version of the show, for a moment.
             let stack = show

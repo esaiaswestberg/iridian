@@ -22,3 +22,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0016](0016-per-frame-functions.md) | Functions that run every frame never delay the output |
 | [0017](0017-restarting-scripts.md) | Scripts that stop by themselves are started again |
 | [0018](0018-playback-in-the-engine.md) | The engine plays effects and cues |
+| [0019](0019-timeline-in-the-engine.md) | The engine plays the timeline |

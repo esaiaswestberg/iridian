@@ -170,6 +170,8 @@ pub struct EffectStatus {
     pub running: bool,
     /// How far it has faded in, from 0 to 1.
     pub level: f32,
+    /// Whether it is a part of the timeline, and not one that people know of.
+    pub hidden: bool,
     /// Where it is, at its own speed.
     pub time: f64,
     pub beat: f64,
