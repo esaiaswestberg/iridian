@@ -88,6 +88,9 @@ export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = Mo
    * With `'off'`, they are only used by `color.with()`.
    */
   white?: WhiteStrategy
+  /** Whether it turns the other way, such as because it hangs the other way around. */
+  invertPan?: boolean
+  invertTilt?: boolean
 } & PatchOptions &
   ModeOption<D, M>
 
@@ -139,7 +142,7 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   const { universe, address } = patchOf(id, options)
   const number = definitionNumber(definition)
   const mode = modeOf(definition, id, options.mode)
-  const { name = id, tags = [], white = 'extract' } = options
+  const { name = id, tags = [], white = 'extract', invertPan = false, invertTilt = false } = options
   if (!['extract', 'add', 'off'].includes(white)) {
     throw new TypeError(
       `The white of fixture '${id}' must be 'extract', 'add' or 'off', not ${bridge().inspect(white)}`,
@@ -163,7 +166,7 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     position: [position.x, position.y, position.z],
     rotation: [rotation.x, rotation.y, rotation.z],
     tags,
-    options: { white },
+    options: { white, invertPan: Boolean(invertPan), invertTilt: Boolean(invertTilt) },
   })
 
   const channels = definition.modes[mode] ?? []

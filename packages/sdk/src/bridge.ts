@@ -16,6 +16,8 @@ export interface FixturePatch {
   tags: readonly string[]
   options: {
     white?: string
+    invertPan?: boolean
+    invertTilt?: boolean
   }
 }
 

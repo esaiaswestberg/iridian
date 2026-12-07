@@ -707,3 +707,30 @@ fn attributes_can_be_set_and_read() {
         ]
     );
 }
+
+#[test]
+fn turning_too_far_is_only_mentioned_once() {
+    let project = Project::new(&[(
+        "src/main.ts",
+        "import { defineFixture, fixture } from '@iridian/sdk'
+const Head = defineFixture({
+  name: 'Head', manufacturer: 'Test', shape: 'moving-head', physical: { panRange: 360 },
+  modes: { a: [{ name: 'Pan', attribute: 'pan' }, { name: 'Tilt', attribute: 'tilt' }] },
+})
+const head = fixture(Head, { id: 'head', patch: '1.1' })
+head.pan.set(-180)
+head.tilt.set(() => 135)
+head.pan.set(-200)
+head.pan.set(500)",
+    )]);
+    let loaded = project.load().unwrap();
+    assert_eq!(
+        project.logged(),
+        [
+            "src/main.ts:9:10 The pan of fixture 'head' is -200.0°, but it only goes from -180° to 180°"
+        ]
+    );
+    let values: Vec<_> = loaded.declarations.values.iter().map(|w| w.value).collect();
+    let angle = |degrees| Value::Attribute(AttributeValue::Angle(degrees));
+    assert_eq!(values, [angle(180.0), angle(135.0)]);
+}
