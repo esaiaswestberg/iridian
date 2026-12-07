@@ -503,3 +503,99 @@ fn nonsense_faders_are_errors() {
         ]
     );
 }
+
+fn press(pressed: bool) -> ControlInput {
+    ControlInput::Press { pressed }
+}
+
+#[test]
+fn buttons_flash_toggle_and_trigger() {
+    let mut show = Show::new(
+        "const main = surface('Main')
+        const flash = main.button('Flash', { at: [0, 0] })
+        const toggle = main.button('Toggle', { at: [1, 0], mode: 'toggle', default: true })
+        const trigger = main.button('Trigger', { at: [2, 0], mode: 'trigger' })
+        for (const button of [flash, toggle, trigger]) {
+            // Both see what all buttons have been changed to.
+            const tell = (what: string) => console.log(button.label, what, flash.value, toggle.value)
+            button.onPress(() => tell('pressed'))
+            button.onRelease(() => tell('released'))
+        }
+        trigger.onPress(() => { throw new Error('Oh no') })
+        const stop = trigger.onPress(() => console.log('only once'))
+        trigger.onPress(() => stop())
+        flash.onChange((on) => console.log('changed', on))
+        front.dimmer.set(() => flash.value ? 1 : 0)",
+    );
+    let bool = ControlValue::Bool;
+    for control in [2, 0, 1] {
+        show.operate(control, press(true));
+    }
+    let update = show.next();
+    assert_eq!(dimmer(&update), 1.0);
+    assert_eq!(update.controls, [(0, bool(true)), (1, bool(false))]);
+    assert_eq!(
+        show.logged()[..2],
+        [
+            "Trigger pressed true false",
+            "Error: Oh no. This is in an onPress handler"
+        ],
+        "handlers are independent"
+    );
+    for control in [2, 0, 1] {
+        show.operate(control, press(false));
+    }
+    let update = show.next();
+    assert_eq!(dimmer(&update), 0.0);
+    assert_eq!(update.controls, [(0, bool(false)), (1, bool(false))]);
+    show.operate(2, press(true));
+    show.next();
+    assert!(!show.logged().contains(&"only once".to_string()));
+    // A tap that is shorter than a frame is not missed.
+    show.operate(0, press(true));
+    show.operate(0, press(false));
+    let update = show.next();
+    assert_eq!((dimmer(&update), update.last_input), (1.0, 8));
+    let update = show.next();
+    assert_eq!((dimmer(&update), update.last_input), (0.0, 9));
+    assert_eq!(
+        show.logged(),
+        [
+            "Flash pressed true false",
+            "changed true",
+            "Flash released false false",
+            "changed false"
+        ]
+    );
+}
+
+#[test]
+fn code_can_press_buttons() {
+    let mut show = Show::new(
+        "const main = surface('Main')
+        const flash = main.button('Flash', { at: [0, 0] })
+        const toggle = main.button('Toggle', { at: [1, 0], mode: 'toggle' })
+        const trigger = main.button('Trigger', { at: [2, 0], mode: 'trigger' })
+        trigger.onPress(() => { flash.press(); toggle.press() })
+        trigger.onRelease(() => { flash.release(); toggle.release(); toggle.value = false })
+        flash.onPress(() => console.log('flash'))
+        front.dimmer.set(() => (flash.value ? 0.5 : 0) + (toggle.value ? 0.25 : 0))
+        const tell = (f: () => unknown) => { try { f() } catch (e) { console.log((e as Error).message) } }
+        tell(() => { toggle.value = 1 as any })
+        tell(() => main.button('X', { at: [0, 0], mode: 'x' as any }))
+        tell(() => trigger.onPress(5 as any))",
+    );
+    assert_eq!(
+        show.logged(),
+        [
+            "The value of 'Toggle' on surface 'Main' must be true or false, not 1",
+            "The mode of 'X' on surface 'Main' must be 'flash', 'toggle' or 'trigger', not \"x\"",
+            "This must be a function, not 5"
+        ]
+    );
+    show.operate(2, press(true));
+    assert_eq!(dimmer(&show.next()), 0.75);
+    assert_eq!(show.logged(), ["flash"]);
+    show.operate(2, press(false));
+    assert_eq!(dimmer(&show.next()), 0.0);
+}

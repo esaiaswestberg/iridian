@@ -1,4 +1,12 @@
-import { computed, fixture, surface, type Encoder, type Fader } from '../src'
+import {
+  computed,
+  fixture,
+  surface,
+  type Button,
+  type Encoder,
+  type Fader,
+  type TriggerButton,
+} from '../src'
 import { Dimmer } from './rig'
 
 const main = surface('Main', { grid: [12, 8], color: '#7a3cff' })
@@ -58,3 +66,26 @@ endless.range satisfies readonly [number, number] | null
 zoom.value = true
 // @ts-expect-error: three numbers
 main.encoder('C', { at: [0, 0], range: [0, 1, 2] })
+
+const strobe = main.button('Strobe', { at: [2, 0], mode: 'flash' })
+const blind = main.button('Blinder', { at: [3, 0], mode: 'toggle', default: true })
+const next = main.button('GO', { at: [4, 0], mode: 'trigger' })
+main.button('Plain', { at: [5, 0] }) satisfies Button
+strobe satisfies Button
+next satisfies TriggerButton
+strobe.value satisfies boolean
+blind.value = true
+front.dimmer.set(() => (strobe.value ? 1 : 0))
+const stop: () => void = next.onPress(() => strobe.press())
+stop()
+next.onRelease(() => strobe.release())
+// @ts-expect-error: nothing to set it to
+void next.value
+// @ts-expect-error: not true or false
+blind.value = 1
+// @ts-expect-error: a button is no dimmer
+front.dimmer.set(strobe)
+// @ts-expect-error: no such mode
+main.button('Other', { at: [0, 0], mode: 'latch' })
+// @ts-expect-error: never on
+main.button('Other', { at: [0, 0], mode: 'trigger', default: true })

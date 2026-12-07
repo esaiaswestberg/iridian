@@ -1,5 +1,5 @@
 import { type CSSProperties, useState } from 'react'
-import { Encoder, Fader } from './controls'
+import { Button, Encoder, Fader } from './controls'
 import { type ControlInfo, type Surface, useSurfaces } from './surfaces'
 
 export function SurfacesPanel() {
@@ -54,7 +54,8 @@ function SurfaceGrid({ surface }: { surface: Surface }) {
     >
       {controls.map((control) => (
         <div
-          key={`${control.number}:${control.id}`}
+          // Stays the same when the code changes, so that it can be held meanwhile.
+          key={control.kind.type === 'label' ? control.number : `:${control.id}`}
           className={`control ${control.kind.type}`}
           style={{
             gridColumn: `${control.at[0] + 1} / span ${control.size[0]}`,
@@ -76,5 +77,7 @@ function ControlContent({ surface, control }: { surface: string; control: Contro
       return <Fader surface={surface} control={control} kind={control.kind} />
     case 'encoder':
       return <Encoder surface={surface} control={control} kind={control.kind} />
+    case 'button':
+      return <Button surface={surface} control={control} kind={control.kind} />
   }
 }

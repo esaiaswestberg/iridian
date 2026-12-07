@@ -61,6 +61,22 @@ pub enum ControlKind {
         unit: Option<String>,
         step: f64,
     },
+    Button {
+        mode: ButtonMode,
+        /// Whether a toggle is on at first.
+        default: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonMode {
+    /// On while it is held.
+    Flash,
+    /// Changes whenever it is pressed.
+    Toggle,
+    /// Has no value.
+    Trigger,
 }
 
 impl ControlKind {
@@ -76,6 +92,9 @@ impl ControlKind {
             Self::Fader { default, .. } | Self::Encoder { default, .. } => {
                 Some(ControlValue::Number(*default))
             }
+            Self::Button { mode, default } => {
+                (*mode != ButtonMode::Trigger).then_some(ControlValue::Bool(*default))
+            }
         }
     }
 
@@ -89,6 +108,9 @@ impl ControlKind {
                 let [min, max] = range.unwrap_or([f64::MIN, f64::MAX]);
                 Some(ControlValue::Number(n.clamp(min, max)))
             }
+            (Self::Button { mode, .. }, ControlValue::Bool(_)) => {
+                (*mode != ButtonMode::Trigger).then(|| value.clone())
+            }
             _ => None,
         }
     }
@@ -98,6 +120,7 @@ impl ControlKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ControlValue {
+    Bool(bool),
     Number(f64),
 }
 

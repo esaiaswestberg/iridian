@@ -1,9 +1,17 @@
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef } from 'react'
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   type ControlInfo,
   type ControlKind,
   controlValue,
   hold,
+  pressControl,
   release,
   setControl,
   useControlValue,
@@ -14,6 +22,9 @@ export interface ControlProps<T extends ControlKind['type']> {
   control: ControlInfo
   kind: Extract<ControlKind, { type: T }>
 }
+
+const useNumber = (control: ControlInfo, otherwise: number) =>
+  (useControlValue(control.number) as number | undefined) ?? otherwise
 
 /** How much slower things move with shift. */
 const FINE = 0.1
@@ -113,7 +124,7 @@ const WHEEL_STEP = 8
 export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
   const { range, step, unit } = kind
   const [min, max] = range
-  const value = useControlValue(control.number) ?? kind.default
+  const value = useNumber(control, kind.default)
   const vertical = control.size[1] >= control.size[0]
   const track = useRef<HTMLDivElement>(null)
   // Where it would be without steps.
@@ -123,7 +134,7 @@ export function Fader({ surface, control, kind }: ControlProps<'fader'>) {
     exact.current = clamp(value, min, max)
     setControl(surface, control, clamp(snap(exact.current, step, min), min, max))
   }
-  const current = () => controlValue(control.number) ?? kind.default
+  const current = () => (controlValue(control.number) as number | undefined) ?? kind.default
   const drag = useDrag(control.number, (dx, dy) => {
     const { width = 1, height = 1 } = track.current?.getBoundingClientRect() ?? {}
     set(exact.current + (vertical ? -dy / height : dx / width) * (max - min))
@@ -182,7 +193,7 @@ const TURN = 270
 
 export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
   const { range, step, unit } = kind
-  const value = useControlValue(control.number) ?? kind.default
+  const value = useNumber(control, kind.default)
   const exact = useRef(value)
   const [min, max] = range ?? [-Number.MAX_VALUE, Number.MAX_VALUE]
 
@@ -191,7 +202,7 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
     const from = range ? min : 0
     setControl(surface, control, clamp(snap(exact.current, step, from), min, max))
   }
-  const current = () => controlValue(control.number) ?? kind.default
+  const current = () => (controlValue(control.number) as number | undefined) ?? kind.default
   const drag = useDrag(control.number, (dx, dy) => {
     const pixels = dx - dy
     const change = range
@@ -238,6 +249,59 @@ export function Encoder({ surface, control, kind }: ControlProps<'encoder'>) {
       </svg>
       <span className="control-value">{format(value, range, unit)}</span>
       <span className="control-label">{control.label}</span>
+    </div>
+  )
+}
+
+export function Button({ surface, control, kind }: ControlProps<'button'>) {
+  const on = useControlValue(control.number) === true
+  const [pressed, setPressed] = useState(false)
+  const down = useRef(false)
+  const change = (pressed: boolean) => {
+    if (down.current === pressed) return
+    down.current = pressed
+    setPressed(pressed)
+    pressControl({ surface, id: control.id }, pressed)
+  }
+  const { id } = control
+  useEffect(
+    () => () => {
+      // Nobody could let go of it any more.
+      if (down.current) pressControl({ surface, id }, false)
+      down.current = false
+    },
+    [surface, id],
+  )
+  const isKey = ({ key }: KeyboardEvent) => key === ' ' || key === 'Enter'
+  const up = () => change(false)
+
+  return (
+    <div
+      className="button-body"
+      role="button"
+      tabIndex={0}
+      aria-pressed={kind.mode === 'trigger' ? undefined : on}
+      data-on={on || (pressed && kind.mode === 'trigger')}
+      data-pressed={pressed}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        change(true)
+      }}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onLostPointerCapture={up}
+      onBlur={up}
+      onKeyDown={(e) => {
+        if (!isKey(e) || e.metaKey || e.ctrlKey || e.altKey) return
+        e.preventDefault()
+        change(true)
+      }}
+      onKeyUp={(e) => {
+        if (isKey(e)) up()
+      }}
+    >
+      {control.label}
     </div>
   )
 }

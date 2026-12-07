@@ -1,7 +1,7 @@
 //! The values of controls. They outlive the code that declares them.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -26,6 +26,8 @@ struct State {
     inbox: Option<Inbox>,
     /// Includes those of controls that are gone, as they may come back.
     values: HashMap<ControlKey, Kept>,
+    /// When buttons were pressed or let go of that the code does not know of yet, in moves.
+    presses: VecDeque<(ControlKey, u64, bool)>,
     /// Goes up whenever a control is moved from outside the code.
     moves: u64,
     /// Goes up whenever any value changes.
@@ -39,6 +41,9 @@ struct Kept {
     /// When it last changed, in changes.
     changed: u64,
 }
+
+/// How many presses of buttons wait for new code, if what is running has stopped.
+const MOST_PRESSES: usize = 1000;
 
 /// What has changed about controls.
 #[derive(Debug, PartialEq)]
@@ -68,7 +73,8 @@ impl Controls {
     /// The code has been replaced.
     ///
     /// `values` are those that it has started with, by the position of the control, and `moves` is
-    /// how often controls had been moved by the time that it started to load.
+    /// how often controls had been moved by the time that it started to load. `restart` is whether
+    /// the code before has stopped by itself.
     pub fn commit(
         &self,
         generation: u64,
@@ -76,6 +82,7 @@ impl Controls {
         values: Vec<Option<ControlValue>>,
         moves: u64,
         inbox: Inbox,
+        restart: bool,
     ) {
         let mut state = self.0.lock().unwrap();
         state.generation = generation;
@@ -105,6 +112,20 @@ impl Controls {
                 _ => state.put(key, value, None),
             }
         }
+        for (key, seq, pressed) in std::mem::take(&mut state.presses) {
+            // Pressing it may be what has stopped the code. It must not be held forever, though.
+            if restart && pressed {
+                continue;
+            }
+            if let Some(&control) = state.positions.get(&key) {
+                let input = ControlInput::Press { pressed };
+                inbox.push(Input::Control {
+                    control,
+                    seq,
+                    input,
+                });
+            }
+        }
         state.surfaces = surfaces;
         state.inbox = Some(inbox);
     }
@@ -126,7 +147,16 @@ impl Controls {
                 ControlInput::Set { value }
             }
             // What it does is up to the code.
-            ControlInput::Press { .. } => input,
+            ControlInput::Press { pressed } => {
+                if let Some(kept) = state.values.get_mut(key) {
+                    kept.moved = seq;
+                }
+                if state.presses.len() == MOST_PRESSES {
+                    state.presses.pop_front();
+                }
+                state.presses.push_back((key.clone(), seq, pressed));
+                input
+            }
         };
         if let Some(inbox) = &state.inbox {
             inbox.push(Input::Control {
@@ -141,12 +171,12 @@ impl Controls {
     /// of. What it says about controls that were moved later is out of date, and it will know better
     /// in the next frame.
     pub fn changed_by_code(&self, generation: u64, seen: u64, values: &[(usize, ControlValue)]) {
-        if values.is_empty() {
-            return;
-        }
         let mut state = self.0.lock().unwrap();
         if state.generation != generation {
             return;
+        }
+        while state.presses.front().is_some_and(|press| press.1 <= seen) {
+            state.presses.pop_front();
         }
         for (i, value) in values {
             let surfaces = state.surfaces.clone();

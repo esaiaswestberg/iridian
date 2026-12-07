@@ -693,3 +693,25 @@ input::placeholder {
   stroke-width: 8;
   stroke-linecap: round;
 }
+
+.button-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 1px solid #3a4358;
+  border-radius: 4px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+
+.button-body[data-on='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.button-body[data-pressed='true'] {
+  filter: brightness(1.3);
+}

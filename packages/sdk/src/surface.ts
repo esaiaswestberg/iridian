@@ -5,7 +5,15 @@ import {
   type ControlDeclaration,
   type ControlKind,
 } from './bridge'
-import { type Encoder, type Fader, NumberControl } from './control'
+import {
+  type Button,
+  type Encoder,
+  EventButton,
+  type Fader,
+  NumberControl,
+  SwitchButton,
+  type TriggerButton,
+} from './control'
 
 export interface SurfaceOptions {
   /** How many columns and rows it has, up to 64 each. Defaults to 12 × 8. */
@@ -31,6 +39,10 @@ export interface Surface {
   fader(label: string, options: FaderOptions): Fader
   /** Adds a knob. */
   encoder(label: string, options: EncoderOptions): Encoder
+  /** Adds a button that only makes things happen when it is pressed. */
+  button(label: string, options: TriggerButtonOptions): TriggerButton
+  /** Adds a button that is on or off. */
+  button(label: string, options: ButtonOptions): Button
 }
 
 const DEFAULT_GRID = [12, 8] as const
@@ -94,6 +106,17 @@ export interface EncoderOptions extends ControlOptions {
   unit?: string
   /** How much the value changes at a time. Defaults to a hundredth of the range, or 1. */
   step?: number
+}
+
+export interface ButtonOptions extends ControlOptions {
+  /** With `flash`, it is on while it is held. With `toggle`, pressing it turns it on or off. Defaults to `flash`. */
+  mode?: 'flash' | 'toggle'
+  /** Whether a toggle is on at first. Defaults to `false`. */
+  default?: boolean
+}
+
+export interface TriggerButtonOptions extends ControlOptions {
+  mode: 'trigger'
 }
 
 class SurfaceWithControls implements Surface {
@@ -166,6 +189,23 @@ class SurfaceWithControls implements Surface {
     const kind = { type: 'encoder', range, default: value, unit, step } as const
     const number = this.#declare(label, options, kind)
     return new NumberControl(number, label, what, range, step)
+  }
+
+  button(label: string, options: TriggerButtonOptions): TriggerButton
+  button(label: string, options: ButtonOptions): Button
+  button(label: string, options: ButtonOptions | TriggerButtonOptions): Button | TriggerButton {
+    const what = `'${label}' on surface '${this.name}'`
+    const mode = options?.mode ?? 'flash'
+    if (mode !== 'flash' && mode !== 'toggle' && mode !== 'trigger') {
+      throw new TypeError(
+        `The mode of ${what} must be 'flash', 'toggle' or 'trigger', not ${bridge().inspect(mode)}`,
+      )
+    }
+    const on = mode === 'toggle' && Boolean((options as ButtonOptions).default)
+    const number = this.#declare(label, options, { type: 'button', mode, default: on })
+    return mode === 'trigger'
+      ? new EventButton(number, label)
+      : new SwitchButton(number, label, what, mode)
   }
 }
 

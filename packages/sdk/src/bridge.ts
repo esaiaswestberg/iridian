@@ -57,9 +57,10 @@ export type ControlKind =
       unit: string | null
       step: number
     }
+  | { type: 'button'; mode: 'flash' | 'toggle' | 'trigger'; default: boolean }
 
 /** Matches `ControlValue` in crates/iridian-core/src/control.rs. */
-export type ControlValue = number
+export type ControlValue = number | boolean
 
 /** Matches `Input` in crates/iridian-script/src/input.rs. */
 export type Input = { type: 'control'; control: number; input: ControlInput }
@@ -79,7 +80,7 @@ export interface Bridge {
   /** Returns a number that stands for the control. */
   declareControl(control: ControlDeclaration): number
   /** The value that a control has at first. */
-  controlValue(control: number): ControlValue
+  controlValue(control: number): ControlValue | undefined
   setControl(control: number, value: ControlValue): void
   /** What has happened since the last time. */
   takeInputs(): Input[]

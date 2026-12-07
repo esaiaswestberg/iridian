@@ -1,7 +1,7 @@
 //! What happens outside a script that it has to know.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -39,7 +39,20 @@ impl Inbox {
         inbox.push_back(input);
     }
 
+    /// What is for one frame. A button is pressed or let go of at most once, so that a short tap is
+    /// not over before anything has noticed.
     pub(crate) fn take(&self) -> Vec<Input> {
-        std::mem::take(&mut *self.0.lock().unwrap()).into()
+        let mut inbox = self.0.lock().unwrap();
+        let mut buttons = HashSet::new();
+        let end = inbox.iter().position(|input| match input {
+            Input::Control {
+                control,
+                input: ControlInput::Press { .. },
+                ..
+            } => !buttons.insert(*control),
+            Input::Control { .. } => false,
+        });
+        let end = end.unwrap_or(inbox.len());
+        inbox.drain(..end).collect()
     }
 }
