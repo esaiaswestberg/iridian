@@ -15,6 +15,8 @@ pub struct Declarations {
     pub surfaces: Surfaces,
     /// The MIDI devices that are used, each once.
     pub midi: Vec<MidiDeclaration>,
+    /// Whether OSC messages are to be received.
+    pub osc: bool,
     /// The values written to the base layer, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
@@ -124,11 +126,27 @@ pub enum Value {
 }
 
 /// Something a script tells Iridian to do.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
     /// Sends zeros on all outputs, or stops doing so.
     Blackout { on: bool },
     /// Sends a message to a MIDI device, by its position in [`Declarations::midi`].
     Midi { device: usize, data: Vec<u8> },
+    /// Sends an OSC message.
+    Osc {
+        to: String,
+        address: String,
+        args: Vec<OscArg>,
+    },
+}
+
+/// What comes with an OSC message.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum OscArg {
+    Int(i32),
+    Float(f64),
+    Text(String),
+    Bool(bool),
 }

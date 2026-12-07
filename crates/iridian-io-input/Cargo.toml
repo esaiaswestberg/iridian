@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 regex = "1.13.2"
+rosc = "0.11.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.1"

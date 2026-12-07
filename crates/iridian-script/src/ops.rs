@@ -22,7 +22,7 @@ use iridian_fixtures::{
 };
 
 use crate::{
-    FrameUpdate, Inbox, Input, LogEntry, LogLevel, MidiState,
+    FrameUpdate, Inbox, Input, LogEntry, LogLevel, MidiState, OscState,
     error::locate,
     watch::{FunctionInfo, FunctionKind, Watch},
 };
@@ -44,9 +44,14 @@ struct Context {
     kept: Arc<KeptValues>,
     midi_devices: Vec<MidiDeclaration>,
     midi: Arc<KnownMidi>,
+    osc: Arc<KnownOsc>,
+    /// Whether OSC messages are to be received.
+    uses_osc: bool,
     inbox: Inbox,
     /// The last input to a control that the script knows of.
     last_input: u64,
+    /// The last message from a device or another app that it knows of.
+    last_message: u64,
     commands: Vec<Command>,
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
@@ -59,6 +64,9 @@ pub type KeptValues =
 
 /// What is known of a MIDI device.
 pub type KnownMidi = dyn Fn(&str) -> MidiState + Send + Sync;
+
+/// The last OSC message to an address, if any.
+pub type KnownOsc = dyn Fn(&str) -> Option<OscState> + Send + Sync;
 
 struct ControlState {
     value: Option<ControlValue>,
@@ -77,6 +85,7 @@ struct TargetValue {
     first_used_at: Option<Location>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn set_up(
     state: &mut OpState,
     project: &Path,
@@ -84,6 +93,7 @@ pub fn set_up(
     watch: Arc<Watch>,
     kept: Arc<KeptValues>,
     midi: Arc<KnownMidi>,
+    osc: Arc<KnownOsc>,
     inbox: Inbox,
 ) {
     state.put(Context {
@@ -100,8 +110,11 @@ pub fn set_up(
         kept,
         midi_devices: Vec::new(),
         midi,
+        osc,
+        uses_osc: false,
         inbox,
         last_input: 0,
+        last_message: 0,
         commands: Vec::new(),
         targets: HashMap::new(),
         values: Vec::new(),
@@ -146,6 +159,7 @@ pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -
         commands: std::mem::take(&mut context.commands),
         controls,
         last_input: context.last_input,
+        last_message: context.last_message,
         duration,
     }
 }
@@ -180,6 +194,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         groups: std::mem::take(&mut context.groups),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
+        osc: context.uses_osc,
         commands: std::mem::take(&mut context.commands),
     }
 }
@@ -405,6 +420,23 @@ fn op_declare_midi(
     })
 }
 
+/// Returns the last message to an address. Without one, it is about all of them.
+#[op2]
+#[serde]
+fn op_declare_osc(
+    state: &mut OpState,
+    #[string] address: Option<String>,
+) -> Result<Option<OscState>, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.loaded && !context.uses_osc {
+        return Err(JsErrorBox::generic(
+            "This comes too late. Use osc() or osc.on() while the code loads",
+        ));
+    }
+    context.uses_osc = true;
+    Ok(address.and_then(|address| (context.osc)(&address)))
+}
+
 /// What has happened since this was last called.
 #[op2]
 #[serde]
@@ -412,6 +444,9 @@ fn op_take_inputs(state: &mut OpState) -> Vec<Input> {
     let context = state.borrow_mut::<Context>();
     let inputs = context.inbox.take();
     for input in &inputs {
+        if let Input::Midi { seq, .. } | Input::Osc { seq, .. } = input {
+            context.last_message = context.last_message.max(*seq);
+        }
         let Input::Control {
             control,
             seq,
@@ -643,6 +678,7 @@ deno_core::extension!(
         op_control_value,
         op_set_control,
         op_declare_midi,
+        op_declare_osc,
         op_take_inputs,
         op_target,
         op_set_value,

@@ -24,8 +24,8 @@ use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
-    Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, MidiState, Script, ScriptError,
-    ScriptOptions, Ticker, TranspileCache,
+    Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, MidiState, OscState, Script,
+    ScriptError, ScriptOptions, Ticker, TranspileCache,
 };
 
 use serde_json::Value;
@@ -465,6 +465,7 @@ struct KnownState {
     /// The values of controls.
     controls: HashMap<ControlKey, ControlValue>,
     midi: HashMap<String, MidiState>,
+    osc: HashMap<String, OscState>,
 }
 
 /// Decides which version of the code is running.
@@ -633,9 +634,18 @@ impl Controller {
         let (controls, changes) = self.shared.controls.snapshot();
         let KnownInputs {
             midi,
+            osc,
             changes: inputs,
         } = self.shared.inputs.snapshot();
-        (KnownState { controls, midi }, changes, inputs)
+        (
+            KnownState {
+                controls,
+                midi,
+                osc,
+            },
+            changes,
+            inputs,
+        )
     }
 
     fn start_from_disk(&mut self, known: KnownState) -> Result<(Script, String), ScriptError> {
@@ -672,6 +682,7 @@ impl Controller {
                 start_value(control, known.controls.get(key).cloned())
             }),
             midi: Arc::new(move |name| known.midi.get(name).cloned().unwrap_or_default()),
+            osc: Arc::new(move |address| known.osc.get(address).cloned()),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)
@@ -745,9 +756,12 @@ impl Controller {
             loading.restart,
         );
         self.shared.inputs.commit(
+            self.generation,
             loaded.declarations.midi.clone(),
+            loaded.declarations.osc,
             loading.script.inbox(),
             loading.inputs,
+            loading.restart,
         );
         self.shared.frames.ticker.store(Some(Arc::new(ticker)));
         self.running = Some(Running {
@@ -953,6 +967,7 @@ impl Controller {
         let log = self.shared.log.clone();
         let frames = self.shared.frames.clone();
         let controls = self.shared.controls.clone();
+        let seen = self.shared.inputs.seen();
         let messages = self.messages.clone();
         let stopped = messages.clone();
         let mut places = Places::new(show.graph.clone(), &loaded.targets);
@@ -961,6 +976,7 @@ impl Controller {
                 let problem = |message| log.write(LogLevel::Error, message);
                 show.set_overlay(places.overlay(&update, problem));
                 controls.changed_by_code(generation, update.last_input, &update.controls);
+                seen(generation, update.last_message);
                 frames.add_cost(update.duration);
                 if !update.commands.is_empty() {
                     let commands = update.commands;
@@ -982,6 +998,9 @@ impl Controller {
                 Command::Blackout { on } => self.shared.engine.set_blackout(*on),
                 Command::Midi { device, data } => {
                     self.shared.inputs.send(*device, data.clone());
+                }
+                Command::Osc { to, address, args } => {
+                    self.shared.inputs.send_osc(to, address, args);
                 }
             }
         }

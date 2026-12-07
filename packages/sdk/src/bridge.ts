@@ -31,6 +31,14 @@ export type Command =
   | { type: 'blackout'; on: boolean }
   /** Sends a message to a MIDI device, by its number. */
   | { type: 'midi'; device: number; data: readonly number[] }
+  | { type: 'osc'; to: string; address: string; args: readonly OscArg[] }
+
+/** Matches `OscArg` in crates/iridian-core/src/show.rs. */
+export type OscArg =
+  | { type: 'int'; value: number }
+  | { type: 'float'; value: number }
+  | { type: 'text'; value: string }
+  | { type: 'bool'; value: boolean }
 
 /** Matches `ControlDeclaration` in crates/iridian-core/src/control.rs. */
 export interface ControlDeclaration {
@@ -99,6 +107,14 @@ export type Input =
       again: boolean
     }
   | { type: 'midiConnected'; device: number; connected: boolean }
+  | {
+      type: 'osc'
+      address: string
+      args: readonly (number | string | boolean | null)[]
+      /** Where it is from, and where answers go. */
+      from: string
+      again: boolean
+    }
 
 export type ControlInput =
   { type: 'set'; value: ControlValue } | { type: 'press'; pressed: boolean }
@@ -123,6 +139,13 @@ export interface Bridge {
     connected: boolean
     messages: readonly (readonly number[])[]
   }
+  /**
+   * Says that messages to an address are wanted, or to any. Returns the last one to that address, if
+   * any.
+   */
+  declareOsc(
+    address: string | null,
+  ): { args: readonly (number | string | boolean | null)[]; from: string } | null
   /** What has happened since the last time. */
   takeInputs(): Input[]
   /** Returns a number that stands for the target. */

@@ -126,6 +126,7 @@
     controlValue: (control) => ops.op_control_value(control),
     setControl: (control, value) => ops.op_set_control(control, value),
     declareMidi: (name) => ops.op_declare_midi(name, ...caller()),
+    declareOsc: (address) => ops.op_declare_osc(address),
     takeInputs: () => ops.op_take_inputs(),
     target: (target) => ops.op_target(target, ...caller()),
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),

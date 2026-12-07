@@ -12,7 +12,7 @@ mod script;
 mod watch;
 
 pub use error::ScriptError;
-pub use input::{Inbox, Input, MidiState};
+pub use input::{Inbox, Input, MidiState, OscState, OscValue};
 pub use loader::{Code, TranspileCache};
 pub use log::{LogEntry, LogLevel};
 pub use script::{

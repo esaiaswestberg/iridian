@@ -64,6 +64,15 @@ export {
   type MidiSend,
   type MidiValue,
 } from './midi'
+export {
+  osc,
+  type Osc,
+  type OscBindOptions,
+  type OscFloat,
+  type OscMessage,
+  type OscSignal,
+  type OscValue,
+} from './osc'
 export { output, type OutputControl } from './output'
 export { select, type Query } from './select'
 export { computed, onChange, signal, type Signal, type WritableSignal } from './signal'

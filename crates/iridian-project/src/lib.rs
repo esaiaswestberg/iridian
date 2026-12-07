@@ -8,7 +8,7 @@ mod state;
 mod watcher;
 
 pub use cid::sacn_cid;
-pub use inputs::{InputsConfig, MidiDeviceConfig};
+pub use inputs::{InputsConfig, MidiDeviceConfig, OscConfig};
 pub use manifest::{LOCAL_FILE, MANIFEST_FILE, Manifest, ManifestError, json_schema};
 pub use outputs::{ArtnetConfig, OutputConfig, SacnConfig, UniverseList, UsbConfig};
 pub use state::{STATE_FILE, SavedState};
