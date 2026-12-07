@@ -82,8 +82,16 @@ export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = Mo
   rotation?: VectorInput
   /** For selecting it along with others. */
   tags?: readonly string[]
+  /**
+   * How white emitters are used along with coloured ones. `'extract'` has them replace the white part
+   * of a colour, which is the default. `'add'` has them add to it, which makes it brighter and paler.
+   * With `'off'`, they are only used by `color.with()`.
+   */
+  white?: WhiteStrategy
 } & PatchOptions &
   ModeOption<D, M>
+
+export type WhiteStrategy = 'extract' | 'add' | 'off'
 
 /** Where the fixture is. */
 export type PatchOptions =
@@ -131,7 +139,12 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
   const { universe, address } = patchOf(id, options)
   const number = definitionNumber(definition)
   const mode = modeOf(definition, id, options.mode)
-  const { name = id, tags = [] } = options
+  const { name = id, tags = [], white = 'extract' } = options
+  if (!['extract', 'add', 'off'].includes(white)) {
+    throw new TypeError(
+      `The white of fixture '${id}' must be 'extract', 'add' or 'off', not ${bridge().inspect(white)}`,
+    )
+  }
   if (typeof name !== 'string') {
     throw new TypeError(`The name of fixture '${id}' must be a string`)
   }
@@ -150,6 +163,7 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
     position: [position.x, position.y, position.z],
     rotation: [rotation.x, rotation.y, rotation.z],
     tags,
+    options: { white },
   })
 
   const channels = definition.modes[mode] ?? []

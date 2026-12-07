@@ -57,6 +57,11 @@ fixture(Simple, { id: 'a', patch: 'one.two' })
 // @ts-expect-error: which is it?
 fixture(Simple, { id: 'a', patch: '1.1', universe: 1, address: 1 })
 
+// White emitters.
+fixture(Simple, { id: 'a', patch: '1.1', white: 'add' })
+// @ts-expect-error: no such way
+fixture(Simple, { id: 'a', patch: '1.1', white: 'on' })
+
 // Position, rotation and tags.
 const placed = fixture(Simple, {
   id: 'a',

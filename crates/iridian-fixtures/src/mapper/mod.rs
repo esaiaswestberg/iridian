@@ -1,6 +1,8 @@
 //! Turns the values of attributes into those of channels. See docs/architecture/fixture-model.md.
 
+mod additive;
 mod output;
+mod solve;
 #[cfg(test)]
 mod tests;
 
@@ -8,7 +10,17 @@ use crate::{
     Attribute, AttributePath, AttributeValue, AttributeValues, ChannelSpec, Color, ColorChannel,
     EmitterKind, FixtureDefinition, Strobe,
 };
+use additive::Additive;
+pub use additive::WhiteStrategy;
 use output::{Output, Ranged};
+use serde::{Deserialize, Serialize};
+
+/// What the code can choose about a fixture's channels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MapperOptions {
+    pub white: WhiteStrategy,
+}
 
 /// How a fixture's attributes set its channels. This is worked out once, when the code loads.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +29,8 @@ pub struct Mapper {
     defaults: Vec<u8>,
     dimmers: Vec<Output>,
     emitters: Vec<(EmitterKind, Output)>,
+    /// How colours are mixed from the emitters.
+    additive: Option<Additive>,
     shutters: Vec<Ranged>,
     /// What dims the fixture.
     dimming: Dimming,
@@ -36,7 +50,11 @@ enum Dimming {
 
 impl Mapper {
     /// The channels must be those of one of the definition's modes.
-    pub fn new(_definition: &FixtureDefinition, channels: &[ChannelSpec]) -> Self {
+    pub fn new(
+        definition: &FixtureDefinition,
+        channels: &[ChannelSpec],
+        options: MapperOptions,
+    ) -> Self {
         let mut mapper = Self {
             defaults: channels.iter().map(|c| c.default.unwrap_or(0)).collect(),
             ..Self::default()
@@ -53,6 +71,11 @@ impl Mapper {
                 }
                 _ => {}
             }
+        }
+        if !mapper.emitters.is_empty() {
+            let kinds = mapper.emitters.iter().map(|(emitter, _)| *emitter);
+            let additive = Additive::new(kinds.collect(), &definition.physical, options.white);
+            mapper.additive = Some(additive);
         }
         let visible = |(emitter, _): &(EmitterKind, Output)| *emitter != EmitterKind::Uv;
         mapper.dimming = if !mapper.dimmers.is_empty() {
@@ -93,19 +116,16 @@ impl Mapper {
             Dimming::Emitters => dimmer.unwrap_or(0.0).clamp(0.0, 1.0),
             _ => 1.0,
         };
+        let Some(additive) = &self.additive else {
+            return;
+        };
+        let levels = additive.levels(&color.unwrap_or(Color::WHITE));
         for (emitter, output) in &self.emitters {
             let has_default = output.default(&self.defaults) != 0;
             if color.is_none() && has_default && self.dimming != Dimming::Emitters {
                 continue;
             }
-            let color = color.unwrap_or(Color::WHITE);
-            let amount = color.emitters.get(*emitter).unwrap_or(match emitter {
-                EmitterKind::Red => color.rgb[0],
-                EmitterKind::Green => color.rgb[1],
-                EmitterKind::Blue => color.rgb[2],
-                _ => 0.0,
-            });
-            output.set(slots, amount * level);
+            output.set(slots, levels[*emitter as usize] * level);
         }
     }
 

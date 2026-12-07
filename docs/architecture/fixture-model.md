@@ -72,7 +72,9 @@ Each attribute has a **mapper** that is chosen per fixture and mode when the cod
 
 A value that nothing has set is the channel's `default`. Without one, the dimmer is 0, colour is white, and a shutter is open. A virtual dimmer is 0 whatever the defaults are, so every fixture is dark until its dimmer is set.
 
-**Colour solving** for additive emitters uses a least-squares fit against the emitters' chromaticities when they are known, and otherwise falls back to naive RGB/W extraction. White is extracted as `min(r, g, b)` with a configurable strategy.
+**Colour solving** for additive emitters uses a least-squares fit against the emitters' chromaticities when they are known, and otherwise falls back to naive RGB/W extraction. Solving needs the chromaticity of every emitter in the mode except UV and white, for which it assumes the usual ones. Emitters without a `luminance` count as equally powerful.
+
+White is extracted as `min(r, g, b)`, or what `fixture()` says: `white: 'add'` leaves red, green and blue as they are, and `'off'` does not use it. Amber and lime are extracted likewise. UV is only used when set with `color.with({ uv: 1 })`.
 
 ## Groups and intersections
 

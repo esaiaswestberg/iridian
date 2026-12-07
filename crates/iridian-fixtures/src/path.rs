@@ -70,6 +70,10 @@ impl EmitterKind {
         Self::Uv,
     ];
 
+    pub fn is_white(self) -> bool {
+        matches!(self, Self::White | Self::WarmWhite | Self::CoolWhite)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Red => "red",
