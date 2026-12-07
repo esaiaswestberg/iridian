@@ -11,6 +11,8 @@ use crate::OutputError;
 const START: u8 = 0x7e;
 const END: u8 = 0xe7;
 const SEND_DMX: u8 = 6;
+/// DMXking's own messages, for interfaces with two ports.
+const DMXKING_PORTS: &[u8] = &[100, 101];
 
 pub(super) struct ProLink {
     port: Box<dyn SerialPort>,
@@ -19,13 +21,11 @@ pub(super) struct ProLink {
 }
 
 impl ProLink {
-    pub fn open(path: &str, kind: UsbKind, _ports: usize) -> Result<Self, OutputError> {
+    pub fn open(path: &str, kind: UsbKind, ports: usize) -> Result<Self, OutputError> {
         // The speed only matters between the computer and a real serial port.
         let port = serialport::new(path, 57_600).timeout(WRITE_TIMEOUT).open();
         let port = port.map_err(|e| OutputError(format!("{path}: {e}")))?;
-        let labels = match kind {
-            UsbKind::EnttecPro => &[SEND_DMX],
-        };
+        let labels = labels(kind, ports);
         Ok(Self { port, labels })
     }
 }
@@ -45,6 +45,14 @@ impl Drop for ProLink {
     fn drop(&mut self) {
         // Closing would otherwise wait for an interface that is stuck.
         let _ = self.port.clear(ClearBuffer::All);
+    }
+}
+
+fn labels(kind: UsbKind, ports: usize) -> &'static [u8] {
+    match kind {
+        // Those with one port may not know the other messages.
+        UsbKind::Dmxking if ports > 1 => DMXKING_PORTS,
+        UsbKind::EnttecPro | UsbKind::Dmxking => &[SEND_DMX],
     }
 }
 
@@ -82,5 +90,24 @@ mod tests {
         assert_eq!(got[..5], [0x7e, 6, 0x01, 0x02, 0]);
         assert_eq!(got[5..517], slots);
         assert_eq!(got[517], 0xe7);
+    }
+
+    #[test]
+    fn both_ports_of_a_dmxking_interface_get_their_universe() {
+        let (ours, mut theirs) = serialport::TTYPort::pair().unwrap();
+        theirs.set_timeout(Duration::from_secs(5)).unwrap();
+        let mut link = ProLink {
+            port: Box::new(ours),
+            labels: labels(UsbKind::Dmxking, 2),
+        };
+        let mut got = [0; 518 * 2];
+        std::thread::scope(|s| {
+            s.spawn(|| link.send(&[Some(&[10; 512]), Some(&[20; 512])]).unwrap());
+            theirs.read_exact(&mut got).unwrap();
+        });
+        let (first, second) = got.split_at(518);
+        assert_eq!((first[1], first[5]), (100, 10));
+        assert_eq!((second[1], second[5]), (101, 20));
+        assert_eq!(labels(UsbKind::Dmxking, 1), [6]);
     }
 }
