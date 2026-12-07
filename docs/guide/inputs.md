@@ -9,14 +9,24 @@ Hardware names differ between machines, so `iridian.json` maps stable aliases to
 ```json
 "inputs": {
   "midi": { "APC40": "Akai APC40 mkII", "Pads": { "match": "Launchpad.*" } },
-  "osc":  { "port": 9000 },
-  "audio": { "device": "BlackHole 2ch", "channel": 1 }
+  "osc": { "port": 9000 }
 }
 ```
 
 A MIDI device is recognised by its exact name, or with `match` by a [regular expression](https://docs.rs/regex/latest/regex/#syntax) that is found in its name. `midi('Some device')` also works without an alias, if that is the name of the device. If a device is not there, the Log panel says which ones are.
 
 ## MIDI
+
+<!--
+```ts
+import { surface } from '@iridian/sdk'
+
+const main = surface('Main')
+const master = main.fader('Master', { at: [0, 0] })
+const speed = main.fader('Speed', { at: [1, 0], range: [60, 180] })
+const strobe = main.button('Strobe', { at: [2, 0] })
+```
+-->
 
 ```ts
 import { midi } from '@iridian/sdk'
@@ -25,13 +35,15 @@ const apc = midi('APC40')
 
 apc.cc(1, 48)                   // signal 0..1
 apc.note(1, 53)                 // signal: velocity 0..1, 0 when released
-apc.note(1, 53).onPress(v => ...)
-apc.pitchBend(1)
+apc.note(1, 53).onPress((velocity) => console.log(velocity))
+apc.pitchBend(1)                // signal 0..1
 apc.cc(1, 48).bind(master)      // two-way when feedback is enabled
 apc.note(1, 53).bind(strobe, { feedback: { on: 5, off: 0 } })   // LED colours via velocity
 apc.send.note(1, 53, 127)       // raw output, also .cc, .pitchBend, .programChange and .message
-apc.onMessage(msg => ...)       // anything
+apc.onMessage((message) => console.log(message))   // anything
 ```
+
+To find out what a fader or a pad sends, log all messages and move it.
 
 ### Bindings
 
@@ -50,7 +62,7 @@ Channels are numbered from 1, and notes and controllers from 0. Signals are from
 
 Iridian supports hot-plugging. A device that is disconnected and reconnected resumes its bindings. Keys that are held when it is disconnected are let go of. Everything else stays where it was, also when the code changes: a light that is set to a knob does not move when you save. `apc.connected` is a signal, too.
 
-**MIDI clock** in is a tempo source (`tempo.source = 'midi-clock'`, with `tempo.midiClockDevice = 'APC40'`). **MTC** is a transport source (see [Timeline](timeline.md)).
+These are planned: **MIDI clock** in is a tempo source (`tempo.source = 'midi-clock'`, with `tempo.midiClockDevice = 'APC40'`). **MTC** is a transport source (see [Timeline](timeline.md)).
 
 ## OSC
 
@@ -59,7 +71,7 @@ import { osc } from '@iridian/sdk'
 
 osc('/main/master')                    // signal from the first float argument
 osc('/main/master').bind(master)
-osc.on('/cue/*/go', (msg) => ...)      // wildcard
+osc.on('/cue/*/go', (message) => console.log(message.args))   // wildcard
 osc.send('192.168.1.20:53000', '/go', [])   // e.g. to QLab
 ```
 
@@ -91,7 +103,9 @@ Iridian only listens if the code uses `osc()` or `osc.on()`.
 
 ## Ableton Link
 
-```ts
+This is planned.
+
+```ts not-yet
 tempo.source = 'link'
 tempo.link.peers   // signal: number of peers
 tempo.link.quantum = 4
@@ -99,7 +113,9 @@ tempo.link.quantum = 4
 
 ## Audio analysis
 
-```ts
+This is planned.
+
+```ts not-yet
 import { audio } from '@iridian/sdk'
 
 audio.level          // signal 0..1, RMS

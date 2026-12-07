@@ -26,7 +26,17 @@ The programmer and "release all" do not exist yet.
 
 ## Choosing what persists through a reload
 
+<!--
 ```ts
-const fx = effect('Wave', { ..., keepRunningOnReload: true })   // default true
-main.fader('Master', { persist: true })                          // default true
+import { surface } from '@iridian/sdk'
+
+const main = surface('Main')
 ```
+-->
+
+```ts
+main.fader('Master', { at: [0, 0] })                              // keeps its value
+main.button('Blinder', { at: [1, 0], mode: 'toggle', persist: false })   // is off again
+```
+
+Once there are effects, they will go on as well, unless they have `keepRunningOnReload: false`.
