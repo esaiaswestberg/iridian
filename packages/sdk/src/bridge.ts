@@ -29,7 +29,21 @@ export interface Bridge {
   declareFixture(id: string, definition: number, patch: FixturePatch): void
   /** Returns a number that stands for the target. */
   target(target: Target): number
-  setValue(target: number, value: number): void
+  /** What the numbers mean depends on the target. */
+  setValue(target: number, a: number, b?: number): void
+  setColor(target: number, red: number, green: number, blue: number): void
+  /** Adds the level of an emitter to a colour that has just been set. */
+  setEmitter(target: number, emitter: number, level: number): void
+  /** The value that a target was last sent with, as numbers. Empty if it has none. */
+  output(target: number): number[]
+  /** Has a function called in every frame. See `runFrame` in frame.ts. */
+  onFrame(callback: (time: number, stopped: number, loading: boolean) => void): void
+  /** Says that a target is now set by a function. */
+  setFunction(target: number): void
+  /** Says that a target's function is about to be called, or -1 for something else. */
+  begin(target: number): void
+  /** Reports an error that a target's function has thrown. */
+  functionFailed(target: number, error: unknown): void
   /** Has an effect once the show has loaded successfully. */
   command(command: Command): void
   /** Describes a value, for error messages. */

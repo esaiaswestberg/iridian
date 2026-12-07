@@ -1,9 +1,10 @@
 import { bridge, checkInteger, checkNumber, clamp, type Target } from './bridge'
+import { assign } from './frame'
 
 /** One DMX channel, without any knowledge of what it does. */
 export interface RawChannel {
-  /** Sets the channel's value, from 0 to 255. */
-  set(value: number): void
+  /** Sets the channel's value, from 0 to 255, or to what a function returns in every frame. */
+  set(value: number | ((frame: { readonly time: number }) => number)): void
 }
 
 export interface Universe {
@@ -30,10 +31,13 @@ export function universe(number: number): Universe {
 
 export function rawChannel(channel: Target): RawChannel {
   const target = bridge().target(channel)
+  const write = (value: number) => {
+    checkNumber(value, 'A channel value')
+    bridge().setValue(target, clamp(value, 0, 255))
+  }
   return {
     set(value) {
-      checkNumber(value, 'A channel value')
-      bridge().setValue(target, clamp(value, 0, 255))
+      assign(target, value, write, (time) => ({ time }))
     },
   }
 }

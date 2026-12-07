@@ -1,0 +1,7 @@
+# These keep the processor busy, and check that packets arrive on time all the same.
+[test-groups]
+busy = { max-threads = 3 }
+
+[[profile.default.overrides]]
+filter = "package(iridian-show) and binary(functions)"
+test-group = "busy"

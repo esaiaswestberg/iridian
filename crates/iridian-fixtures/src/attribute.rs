@@ -165,6 +165,17 @@ pub struct Slot {
 }
 
 impl AttributeValue {
+    pub fn kind(&self) -> AttributeKind {
+        match self {
+            Self::Scalar(_) => AttributeKind::Scalar,
+            Self::Angle(_) => AttributeKind::Angle,
+            Self::Color(_) => AttributeKind::Color,
+            Self::Strobe(_) => AttributeKind::Strobe,
+            Self::Slot(_) => AttributeKind::Slot,
+            Self::Action(_) => AttributeKind::Action,
+        }
+    }
+
     /// A value between two of the same kind, which is `self` if `t` is 0 and `other` if it is 1.
     /// What has no values in between changes halfway.
     pub fn mix(&self, other: &Self, t: f32) -> Self {

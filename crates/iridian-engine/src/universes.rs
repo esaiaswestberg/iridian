@@ -77,6 +77,7 @@ mod tests {
         Tick {
             number,
             time: Duration::ZERO,
+            next: Duration::ZERO,
         }
     }
 

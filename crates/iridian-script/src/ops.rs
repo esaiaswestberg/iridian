@@ -6,19 +6,32 @@ use std::{
     sync::Arc,
 };
 
-use deno_core::{OpState, op2};
+use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
     Location,
-    show::{Command, Declarations, FixtureDeclaration, FixturePatch, Target, Write},
+    show::{Command, Declarations, FixtureDeclaration, FixturePatch, Target, Value, Write},
 };
-use iridian_fixtures::FixtureDefinition;
+use iridian_fixtures::{
+    AttributeKind, AttributeValue, Color, EmitterKind, FixtureDefinition, Slot, Strobe,
+};
 
-use crate::{LogEntry, LogLevel, error::locate};
+use crate::{
+    FrameUpdate, LogEntry, LogLevel,
+    error::locate,
+    watch::{FunctionInfo, Watch},
+};
 
 struct Context {
     project: PathBuf,
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
+    watch: Arc<Watch>,
+    /// The function to call in every frame.
+    on_frame: Option<v8::Global<v8::Function>>,
+    /// Whether the show has been declared.
+    loaded: bool,
+    /// Whether there are functions that set something in every frame.
+    animated: bool,
     definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
     commands: Vec<Command>,
@@ -30,14 +43,27 @@ struct Context {
 struct TargetValue {
     target: Target,
     /// Nothing until it is set.
-    value: Option<f64>,
+    value: Option<Value>,
+    /// The value when the engine was last told.
+    sent: Option<Value>,
+    /// Whether it has been set since the show was declared.
+    dynamic: bool,
     first_used_at: Option<Location>,
 }
 
-pub fn set_up(state: &mut OpState, project: &Path, log: Arc<dyn Fn(LogEntry) + Send + Sync>) {
+pub fn set_up(
+    state: &mut OpState,
+    project: &Path,
+    log: Arc<dyn Fn(LogEntry) + Send + Sync>,
+    watch: Arc<Watch>,
+) {
     state.put(Context {
         project: project.into(),
         log,
+        watch,
+        on_frame: None,
+        loaded: false,
+        animated: false,
         definitions: Vec::new(),
         fixtures: Vec::new(),
         commands: Vec::new(),
@@ -46,9 +72,52 @@ pub fn set_up(state: &mut OpState, project: &Path, log: Arc<dyn Fn(LogEntry) + S
     });
 }
 
-/// What the script has declared so far.
+/// The function to call in every frame.
+pub fn on_frame(state: &OpState) -> Option<v8::Global<v8::Function>> {
+    state.borrow::<Context>().on_frame.clone()
+}
+
+/// Whether there are functions that set something in every frame.
+pub fn is_animated(state: &OpState) -> bool {
+    state.borrow::<Context>().animated
+}
+
+/// Everything that has been referred to so far, in the order of the numbers it has.
+pub fn targets(state: &OpState) -> Vec<Target> {
+    let values = state.borrow::<Context>().values.iter();
+    values.map(|value| value.target.clone()).collect()
+}
+
+/// What has changed since the script was loaded. `known` is how many targets there were the last
+/// time.
+pub fn take_update(state: &mut OpState, known: &mut usize) -> FrameUpdate {
+    let context = state.borrow_mut::<Context>();
+    let mut values = Vec::new();
+    for (i, value) in context.values.iter_mut().enumerate() {
+        if value.dynamic
+            && let Some(current) = value.value
+        {
+            value.sent = value.value;
+            values.push((i, current));
+        }
+    }
+    let new = context.values[*known..].iter();
+    let new_targets = new.map(|value| value.target.clone()).collect();
+    *known = context.values.len();
+    FrameUpdate {
+        new_targets,
+        values,
+        commands: std::mem::take(&mut context.commands),
+    }
+}
+
+/// What the script has declared while loading.
 pub fn take_declarations(state: &mut OpState) -> Declarations {
     let context = state.borrow_mut::<Context>();
+    context.loaded = true;
+    for value in &mut context.values {
+        value.sent = value.value;
+    }
     let values = context.values.iter().filter_map(|value| {
         Some(Write {
             target: value.target.clone(),
@@ -106,10 +175,14 @@ fn op_declare_fixture(
     #[string] url: &str,
     #[smi] line: u32,
     #[smi] column: u32,
-) {
+) -> Result<(), JsErrorBox> {
     let context = state.borrow_mut::<Context>();
+    if context.loaded {
+        let message = format!("Fixture '{id}' comes too late. Add fixtures while the code loads");
+        return Err(JsErrorBox::generic(message));
+    }
     let Some(definition) = context.definitions.get(definition as usize).cloned() else {
-        return;
+        return Ok(());
     };
     context.fixtures.push(FixtureDeclaration {
         id,
@@ -117,6 +190,7 @@ fn op_declare_fixture(
         patch,
         declared_at: locate(&context.project, url, line.into(), column.into()),
     });
+    Ok(())
 }
 
 /// Returns a number for a target, to set its value with. Looking targets up once makes setting them
@@ -139,20 +213,160 @@ fn op_target(
     context.values.push(TargetValue {
         target,
         value: None,
+        sent: None,
+        dynamic: false,
         first_used_at: locate(&context.project, url, line.into(), column.into()),
     });
     index
 }
 
+/// Sets a target to a number. What it means depends on the target, and so does whether there is a
+/// second one. See `encode` in packages/sdk/src/attribute.ts.
 #[op2(fast)]
-fn op_set_value(state: &mut OpState, #[smi] target: u32, value: f64) {
-    if let Some(slot) = state
+fn op_set_value(state: &mut OpState, #[smi] target: u32, a: f64, b: f64) {
+    set(state, target, |target| {
+        let Target::Attribute { attribute, .. } = target else {
+            // `as` clamps.
+            return Value::Channel(a.round() as u8);
+        };
+        let number = a as f32;
+        Value::Attribute(match attribute.kind() {
+            AttributeKind::Scalar => AttributeValue::Scalar(number),
+            AttributeKind::Angle => AttributeValue::Angle(number),
+            AttributeKind::Strobe => AttributeValue::Strobe(match a {
+                OPEN => Strobe::Open,
+                CLOSED => Strobe::Closed,
+                _ => Strobe::Hertz(number.max(0.0)),
+            }),
+            AttributeKind::Slot => AttributeValue::Slot(Slot {
+                index: a as u16,
+                shake: (!b.is_nan()).then_some(b as f32),
+            }),
+            AttributeKind::Action => AttributeValue::Action((a >= 0.0).then_some(a as u16)),
+            AttributeKind::Color => AttributeValue::Color(Color::new([number; 3])),
+        })
+    });
+}
+
+const OPEN: f64 = -1.0;
+const CLOSED: f64 = -2.0;
+
+#[op2(fast)]
+fn op_set_color(state: &mut OpState, #[smi] target: u32, r: f64, g: f64, b: f64) {
+    let color = Color::new([r, g, b].map(|part| part as f32));
+    set(state, target, |_| {
+        Value::Attribute(AttributeValue::Color(color))
+    });
+}
+
+/// Adds the level of an emitter to a colour that has just been set.
+#[op2(fast)]
+fn op_set_emitter(state: &mut OpState, #[smi] target: u32, #[smi] emitter: u32, level: f64) {
+    let slot = state
         .borrow_mut::<Context>()
         .values
-        .get_mut(target as usize)
+        .get_mut(target as usize);
+    if let Some(slot) = slot
+        && let Some(Value::Attribute(AttributeValue::Color(color))) = &mut slot.value
+        && let Some(emitter) = EmitterKind::ALL.get(emitter as usize)
     {
-        slot.value = Some(value);
+        color.emitters.set(*emitter, level as f32);
     }
+}
+
+fn set(state: &mut OpState, target: u32, value: impl FnOnce(&Target) -> Value) {
+    let context = state.borrow_mut::<Context>();
+    if let Some(slot) = context.values.get_mut(target as usize) {
+        slot.value = Some(value(&slot.target));
+        slot.dynamic |= context.loaded;
+    }
+}
+
+/// The value that a target was last sent with, as numbers like those it is set to. Empty if it has
+/// none. A colour is followed by the levels of its emitters, with NaN for none.
+#[op2]
+#[serde]
+fn op_output(state: &mut OpState, #[smi] target: u32) -> Vec<f64> {
+    let values = &state.borrow::<Context>().values;
+    let Some(value) = values.get(target as usize).and_then(|value| value.sent) else {
+        return Vec::new();
+    };
+    let value = match value {
+        Value::Channel(value) => return vec![value.into()],
+        Value::Attribute(value) => value,
+    };
+    match value {
+        AttributeValue::Scalar(value) | AttributeValue::Angle(value) => vec![value.into()],
+        AttributeValue::Strobe(Strobe::Open) => vec![OPEN],
+        AttributeValue::Strobe(Strobe::Closed) => vec![CLOSED],
+        AttributeValue::Strobe(Strobe::Hertz(value)) => vec![value.into()],
+        AttributeValue::Slot(slot) => vec![slot.index.into()],
+        AttributeValue::Action(action) => vec![action.map_or(-1.0, Into::into)],
+        AttributeValue::Color(color) => {
+            let levels = EmitterKind::ALL.map(|e| color.emitters.get(e).unwrap_or(f32::NAN));
+            let all = color.rgb.into_iter().chain(levels);
+            all.map(Into::into).collect()
+        }
+    }
+}
+
+/// Registers the SDK's function that is called in every frame.
+#[op2]
+fn op_on_frame(state: &mut OpState, #[scoped] function: v8::Global<v8::Function>) {
+    state.borrow_mut::<Context>().on_frame = Some(function);
+}
+
+/// A target is now set by a function.
+#[op2(fast)]
+fn op_set_function(
+    state: &mut OpState,
+    #[smi] target: u32,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) {
+    let context = state.borrow_mut::<Context>();
+    let Some(value) = context.values.get(target as usize) else {
+        return;
+    };
+    context.animated = true;
+    let info = FunctionInfo {
+        sets: value.target.to_string(),
+        location: locate(&context.project, url, line.into(), column.into()),
+    };
+    context.watch.add_function(target, info);
+}
+
+/// The function for a target is about to be called. Negative if it is something else.
+#[op2(fast)]
+fn op_begin(state: &mut OpState, #[smi] target: i32) {
+    state.borrow::<Context>().watch.begin(target.into());
+}
+
+/// Reports what the function for a target has thrown.
+#[op2(fast)]
+fn op_function_failed(
+    state: &mut OpState,
+    #[smi] target: u32,
+    #[string] message: &str,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) {
+    let context = state.borrow::<Context>();
+    let function = context.watch.function(target.into());
+    let (sets, location) = match function {
+        Some(FunctionInfo { sets, location }) => (sets, location),
+        None => ("something".into(), None),
+    };
+    let thrown_at = locate(&context.project, url, line.into(), column.into());
+    (context.log)(LogEntry {
+        level: LogLevel::Error,
+        message: format!(
+            "{message}. This is in the function that sets {sets}, which keeps its value"
+        ),
+        location: thrown_at.or(location),
+    });
 }
 
 #[op2]
@@ -168,6 +382,13 @@ deno_core::extension!(
         op_declare_fixture,
         op_target,
         op_set_value,
+        op_set_color,
+        op_set_emitter,
+        op_output,
+        op_on_frame,
+        op_set_function,
+        op_begin,
+        op_function_failed,
         op_command
     ]
 );

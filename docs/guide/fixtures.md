@@ -65,7 +65,7 @@ There are three ways to set an attribute, all of which write into a **layer** (s
 
 ```ts
 wash1.dimmer.set(0.8)                         // constant
-wash1.dimmer.set(() => master.value)          // reactive: re-evaluated every frame
+wash1.dimmer.set(() => master.value)          // function: called in every frame
 wash1.color.set(sine({ bpm: 120, from: 'red', to: 'blue' }))   // generator
 ```
 
@@ -76,6 +76,23 @@ Reading:
 ```ts
 wash1.dimmer.output   // the final merged value currently being sent
 ```
+
+### Functions
+
+A function receives what it may need to compute a value:
+
+```ts
+wash1.dimmer.set(({ time }) => Math.sin(time * 2) / 2 + 0.5)
+wash1.dimmer.set(({ fixture }) => (fixture.position.x < 0 ? 1 : 0.5))
+```
+
+| | |
+|---|---|
+| `time` | Seconds since the project was opened. Saving does not reset it |
+| `index`, `count` | The fixture's place in the group being set, from 0, and how many places there are |
+| `fixture` | The fixture being set |
+
+A function can never hold up the lights. If it throws an error, the attribute keeps its last value. If it takes longer than a quarter of a second, it is not called again until you save. Either way, the **Log** panel tells you where.
 
 ## Raw channels
 

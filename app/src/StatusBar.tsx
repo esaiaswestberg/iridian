@@ -47,6 +47,8 @@ function ScriptStatus({ script }: { script: NonNullable<CoreState['script']> }) 
           {script.loadTime === null ? 'failed' : 'failed, last good version running'}
         </span>
       )
+    case 'stopped':
+      return <span className="error">stopped, holding the last values</span>
     case 'running':
       return <span className="status-value">loaded in {script.loadTime} ms</span>
   }

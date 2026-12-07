@@ -7,8 +7,9 @@ mod log;
 mod ops;
 mod resolve;
 mod script;
+mod watch;
 
 pub use error::ScriptError;
 pub use loader::TranspileCache;
 pub use log::{LogEntry, LogLevel};
-pub use script::{LOAD_LIMIT, Loaded, Script, ScriptOptions};
+pub use script::{FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, Loaded, Script, ScriptOptions, Ticker};

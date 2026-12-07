@@ -13,7 +13,11 @@ use iridian_core::{
 };
 use iridian_engine::{Clock, FakeClock, FrameRate, Pacer, Renderer, Tick};
 use iridian_project::Manifest;
-use iridian_script::{LOAD_LIMIT, LogEntry, Script, ScriptOptions, TranspileCache};
+use iridian_script::{
+    FRAME_LIMIT, LOAD_LIMIT, LogEntry, LogLevel, Script, ScriptOptions, TranspileCache,
+};
+
+use crate::frames::Places;
 
 const MAGIC: &[u8; 8] = b"IRIDREC1";
 
@@ -40,15 +44,18 @@ pub fn record(
     let manifest = Manifest::load(project).map_err(|e| problem(e.to_string()))?;
     let rate = FrameRate::new(manifest.frame_rate).map_err(|e| problem(e.to_string()))?;
 
+    let log: Arc<dyn Fn(LogEntry) + Send + Sync> = Arc::new(log);
     let (tx, rx) = mpsc::channel();
     let options = ScriptOptions {
         project: project.into(),
         entry: manifest.entry,
         cache: TranspileCache::default(),
         load_limit: LOAD_LIMIT,
-        log: Arc::new(log),
+        frame_limit: FRAME_LIMIT,
+        time: Arc::new(|| Duration::ZERO),
+        log: log.clone(),
     };
-    let _script = Script::start(options, move |result| drop(tx.send(result)))
+    let script = Script::start(options, move |result| drop(tx.send(result)))
         .map_err(|e| problem(format!("Could not start the script: {e}")))?;
     let loaded = rx
         .recv()
@@ -59,28 +66,66 @@ pub fn record(
                 location: e.location,
             }]
         })?;
-    let show = ShowGraph::build(&loaded.declarations)?;
+    let show = Arc::new(ShowGraph::build(&loaded.declarations)?);
+    let mut places = Places::new(show.clone(), &loaded.targets);
+    let (tx, updates) = mpsc::channel();
+    let stopped = tx.clone();
+    let ticker = script.run(
+        move |update| drop(tx.send(Ok(update))),
+        move |error| drop(stopped.send(Err(error))),
+    );
 
     let clock = FakeClock::new();
     let mut pacer = Pacer::new(rate, clock.now());
     let mut renderer = Renderer::new();
-    for command in &loaded.declarations.commands {
-        match command {
-            Command::Blackout { on } => renderer.set_blackout(*on),
-        }
-    }
+    execute(&mut renderer, &loaded.declarations.commands);
+    let mut overlay = Vec::new();
     let mut frames = Vec::new();
     for number in 0.. {
         let (time, _) = pacer.wait(&clock);
         if time > until {
             break;
         }
-        frames.push(renderer.render(&show, Tick { number, time }));
+        // The values for the first frame are from when it was loaded.
+        if loaded.animated && number > 0 {
+            ticker.tick(time);
+            let update = updates
+                .recv()
+                .map_err(|_| problem("The script ended unexpectedly".into()))?
+                .map_err(|e| {
+                    vec![Problem {
+                        message: e.message,
+                        location: e.location,
+                    }]
+                })?;
+            overlay = places.overlay(&update, |message| {
+                log(LogEntry {
+                    level: LogLevel::Error,
+                    message,
+                    location: None,
+                });
+            });
+            execute(&mut renderer, &update.commands);
+        }
+        let tick = Tick {
+            number,
+            time,
+            next: time,
+        };
+        frames.push(renderer.render(&show, &overlay, tick));
     }
     Ok(Recording {
         frame_rate: rate.hz(),
         frames,
     })
+}
+
+fn execute(renderer: &mut Renderer, commands: &[Command]) {
+    for command in commands {
+        match command {
+            Command::Blackout { on } => renderer.set_blackout(*on),
+        }
+    }
 }
 
 impl Recording {
