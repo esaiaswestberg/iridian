@@ -30,6 +30,16 @@ Where timecode comes from:
 
   `port` listens on another port than 6454, and `host` only on the network with that address, such as `127.0.0.1` for this computer.
 
+- `'ltc'`: an audio input. Unless `iridian.json` says which, it is the first channel of the input that is chosen in the system settings:
+
+  ```json
+  "inputs": {
+    "timecode": { "ltc": { "device": "Scarlett 2i2 USB", "channel": 2 } }
+  }
+  ```
+
+  macOS asks whether Iridian may use the microphone, which includes all audio inputs. LTC can only be followed forwards.
+
 The transport carries on when you save. `play()`, `pause()` and `seek()` **while the code loads** only count when the project has just been opened, and a source that was changed later stays until the code says a different one. The frame rate can only be set while the code loads.
 
 ## Audio tracks
