@@ -124,12 +124,29 @@ fn check(bad: &str, others_carry_on: bool, expected: &str) {
     let rig = Rig::new(&format!(
         "bad.dimmer.set(() => {{\n  if (++n > 40) {{ {bad} }}\n  return 0.5\n}})\nmarker.dimmer.set(0.2)"
     ));
-    let session = rig.open();
+    // Code that has stopped stays so.
+    let options = SessionOptions {
+        restart_after: Duration::MAX,
+        ..Default::default()
+    };
+    let session = Session::open_with(rig.dir.path(), rig.log.clone(), options).unwrap();
     rig.wait("output", |values| values[1..] == [128, 51]);
+    let state = match others_carry_on {
+        true => ScriptState::Running,
+        false => ScriptState::Stopped,
+    };
 
-    // Until it has happened, and well beyond.
-    let packets = rig.watch(Duration::from_secs(4));
-    assert!(packets.iter().all(|values| values[1..] == [128, 51]));
+    // Until it has happened, and well beyond. Some machines take longer to use up all memory.
+    let unaffected = |time| {
+        let packets = rig.watch(time);
+        assert!(packets.iter().all(|values| values[1..] == [128, 51]));
+    };
+    unaffected(Duration::from_secs(4));
+    let start = Instant::now();
+    while session.script().state != state && start.elapsed() < Duration::from_secs(30) {
+        unaffected(Duration::from_secs(1));
+    }
+    unaffected(Duration::from_secs(1));
     let late = rig.watch(Duration::from_secs(1));
     let moves = late.iter().any(|values| values[0] != late[0][0]);
     assert_eq!(moves, others_carry_on, "{:?}", rig.errors());
@@ -142,10 +159,6 @@ fn check(bad: &str, others_carry_on: bool, expected: &str) {
         let most = 1 + usize::from(expected == "cannot be stopped");
         assert!(errors.len() <= most, "{errors:?}");
     }
-    let state = match others_carry_on {
-        true => ScriptState::Running,
-        false => ScriptState::Stopped,
-    };
     assert_eq!(session.script().state, state);
 
     // Code that does not load changes nothing.
