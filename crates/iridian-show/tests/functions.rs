@@ -295,8 +295,10 @@ fn functions_are_called_before_the_first_frame() {
     assert!(packets.iter().all(|values| values[1..] == [255, 255]));
     assert!(packets.iter().any(|values| values[0] != packets[0][0]));
     assert_eq!(session.script().state, ScriptState::Failed);
-    assert_eq!(rig.errors().len(), 1);
-    assert!(rig.errors()[0].starts_with("src/main.ts:6:9: Error: early"));
+    let errors = rig.errors();
+    let early = |error: &String| error.starts_with("src/main.ts:6:9: Error: early");
+    // Saving can be noticed twice.
+    assert!(!errors.is_empty() && errors.iter().all(early), "{errors:?}");
 }
 
 #[test]
