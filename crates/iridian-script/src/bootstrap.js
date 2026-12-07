@@ -123,6 +123,9 @@
     declareSurface: (name, columns, rows, color) =>
       ops.op_declare_surface(name, columns, rows, color, ...caller()),
     declareControl: (control) => ops.op_declare_control(control, ...caller()),
+    controlValue: (control) => ops.op_control_value(control),
+    setControl: (control, value) => ops.op_set_control(control, value),
+    takeInputs: () => ops.op_take_inputs(),
     target: (target) => ops.op_target(target, ...caller()),
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
     setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),

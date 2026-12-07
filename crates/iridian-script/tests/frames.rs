@@ -6,21 +6,25 @@ use std::{
     time::Duration,
 };
 
-use iridian_core::show::Value;
+use iridian_core::{
+    control::{ControlInput, ControlValue},
+    show::Value,
+};
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, LOAD_LIMIT, LogEntry, Script, ScriptOptions, Ticker,
-    TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, Input, LOAD_LIMIT, LogEntry, Script, ScriptOptions,
+    Ticker, TranspileCache,
 };
 
 /// A script that has loaded. Time only passes when it is told to.
 struct Show {
     _dir: tempfile::TempDir,
-    _script: Script,
+    script: Script,
     ticker: Ticker,
     updates: mpsc::Receiver<FrameUpdate>,
     log: Arc<Mutex<Vec<LogEntry>>>,
     frame: u64,
+    inputs: u64,
 }
 
 impl Show {
@@ -29,7 +33,7 @@ impl Show {
         fs::create_dir(dir.path().join("src")).unwrap();
         let code = format!(
             "import * as sdk from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
-const {{ computed, fixture, group, onChange, signal }} = sdk
+const {{ computed, fixture, group, onChange, signal, surface }} = sdk
 const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
 {code}"
         );
@@ -45,6 +49,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             frame_limit: FRAME_LIMIT,
             frame_budget: FRAME_BUDGET,
             time: Arc::new(|| Duration::ZERO),
+            kept: Arc::new(|_, _| None),
             log: Arc::new({
                 let log = log.clone();
                 move |entry| log.lock().unwrap().push(entry)
@@ -57,11 +62,12 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
         let ticker = script.run(move |update| drop(tx.send(update)), |_| {});
         Self {
             _dir: dir,
-            _script: script,
+            script,
             ticker,
             updates,
             log,
             frame: 0,
+            inputs: 0,
         }
     }
 
@@ -70,6 +76,19 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
         self.frame += 1;
         self.ticker.tick(Duration::from_millis(self.frame * 100));
         self.updates.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    fn operate(&mut self, control: usize, input: ControlInput) {
+        self.inputs += 1;
+        self.script.inbox().push(Input::Control {
+            control,
+            seq: self.inputs,
+            input,
+        });
+    }
+
+    fn set(&mut self, control: usize, value: ControlValue) {
+        self.operate(control, ControlInput::Set { value });
     }
 
     /// What has been logged since the last time.
@@ -397,4 +416,90 @@ fn typed_arrays_that_are_no_longer_used_do_not_count() {
     let logged = show.logged();
     let budget = |line: &String| line.starts_with("The code takes");
     assert!(logged.iter().all(budget), "{logged:?}");
+}
+
+fn number(value: f64) -> ControlValue {
+    ControlValue::Number(value)
+}
+
+#[test]
+fn faders_drive_fixtures() {
+    let mut show = Show::new(
+        "const main = surface('Main')
+        const master = main.fader('Master', { at: [0, 0], default: 0.5 })
+        const speed = main.fader('Speed', { at: [1, 0], range: [60, 180] })
+        const turns = main.encoder('Turns', { at: [2, 0], range: null })
+        front.dimmer.set(master)
+        master.onChange((v, prev) => console.log('master', v, prev, speed.value))
+        console.log(master.value, speed.value, turns.value, master.label, speed.range)",
+    );
+    assert_eq!(dimmer(&show.next()), 0.5);
+    assert_eq!(show.logged(), ["0.5 60 0 Master [60, 180]"]);
+    // Both at once, so handlers see both.
+    show.set(0, number(0.25));
+    show.set(1, number(100.0));
+    let update = show.next();
+    assert_eq!(dimmer(&update), 0.25);
+    assert_eq!(update.controls, [(0, number(0.25)), (1, number(100.0))]);
+    assert_eq!(update.last_input, 2);
+    assert_eq!(show.logged(), ["master 0.25 0.5 100"]);
+    // It was not changed again.
+    assert_eq!(show.next().controls, []);
+}
+
+#[test]
+fn code_can_move_controls() {
+    let mut show = Show::new(
+        "const main = surface('Main')
+        const a = main.fader('A', { at: [0, 0] })
+        const b = main.fader('B', { at: [1, 0] })
+        a.onChange((v) => { b.value = v * 10 })
+        b.value = 0.5
+        const tell = (f: () => unknown) => { try { f() } catch (e) { console.log((e as Error).message) } }
+        tell(() => { a.value = 'x' as any })
+        tell(() => { a.value = NaN })
+        console.log(a.value, b.value)",
+    );
+    assert_eq!(
+        show.logged(),
+        [
+            "The value of 'A' on surface 'Main' must be a number, not \"x\"",
+            "The value of 'A' on surface 'Main' must be a number, not NaN",
+            "0 0.5"
+        ]
+    );
+    assert_eq!(show.next().controls, []);
+    show.set(0, number(0.02));
+    let update = show.next();
+    assert_eq!(update.controls, [(0, number(0.02)), (1, number(0.2))]);
+    // Values stay in range.
+    show.set(0, number(0.7));
+    assert_eq!(show.next().controls, [(0, number(0.7)), (1, number(1.0))]);
+}
+
+#[test]
+fn nonsense_faders_are_errors() {
+    let show = Show::new(
+        "const main = surface('Main')
+        const tell = (f: () => unknown) => { try { f() } catch (e) { console.log((e as Error).message) } }
+        tell(() => main.fader('A', { at: [0, 0], range: [1, 0] }))
+        tell(() => main.fader('A', { at: [0, 0], range: [0, 1], default: 2 }))
+        tell(() => main.fader('A', { at: [0, 0], step: 0 }))
+        tell(() => main.encoder('A', { at: [0, 0], range: [0, Infinity] }))
+        tell(() => (main as any).fader('A'))
+        setTimeout(() => tell(() => main.fader('A', { at: [0, 0] })))",
+    );
+    let mut show = show;
+    show.next();
+    assert_eq!(
+        show.logged(),
+        [
+            "The range of 'A' on surface 'Main' must go from a lower to a higher number, not from 1 to 0",
+            "The default of 'A' on surface 'Main' must be from 0 to 1, not 2",
+            "The step of 'A' on surface 'Main' must be more than 0, not 0",
+            "The range of 'A' on surface 'Main' must go from a lower to a higher number, not from 0 to Infinity",
+            "'A' on surface 'Main' needs options that say where it is, such as { at: [0, 0] }",
+            "'A' comes too late. Add controls while the code loads",
+        ]
+    );
 }

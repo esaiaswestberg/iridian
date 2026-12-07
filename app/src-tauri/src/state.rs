@@ -22,6 +22,7 @@ use crate::{
     project::Open,
     recent::Recent,
     status::{EngineView, Meter, ScriptView},
+    surfaces,
 };
 
 /// How often the UI is told what has changed.
@@ -38,6 +39,8 @@ pub struct State {
     meter: Mutex<Meter>,
     /// The universe that the UI is watching.
     pub watching: Mutex<Option<Watching>>,
+    /// To the UI's surfaces.
+    pub surfaces: Mutex<Option<surfaces::Watcher>>,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -92,6 +95,7 @@ impl State {
             menu: Mutex::new((false, true)),
             meter: Mutex::default(),
             watching: Mutex::new(None),
+            surfaces: Mutex::new(None),
             ui: Mutex::new(None),
         }
     }

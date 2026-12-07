@@ -10,7 +10,8 @@ use std::{
 use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
-    ControlDeclaration, Location, SurfaceDeclaration, Surfaces,
+    ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
+    control::{ControlInput, ControlValue},
     show::{
         Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Target, Value,
         Write,
@@ -21,7 +22,7 @@ use iridian_fixtures::{
 };
 
 use crate::{
-    FrameUpdate, LogEntry, LogLevel,
+    FrameUpdate, Inbox, Input, LogEntry, LogLevel,
     error::locate,
     watch::{FunctionInfo, FunctionKind, Watch},
 };
@@ -38,10 +39,26 @@ struct Context {
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
     surfaces: Surfaces,
+    /// By the position of the control.
+    controls: Vec<ControlState>,
+    kept: Arc<KeptValues>,
+    inbox: Inbox,
+    /// The last input to a control that the script knows of.
+    last_input: u64,
     commands: Vec<Command>,
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
     values: Vec<TargetValue>,
+}
+
+/// The value that a control had before, if any.
+pub type KeptValues =
+    dyn Fn(&ControlKey, &ControlDeclaration) -> Option<ControlValue> + Send + Sync;
+
+struct ControlState {
+    value: Option<ControlValue>,
+    /// Whether there is something about it that nobody has been told.
+    changed: bool,
 }
 
 struct TargetValue {
@@ -60,6 +77,8 @@ pub fn set_up(
     project: &Path,
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
     watch: Arc<Watch>,
+    kept: Arc<KeptValues>,
+    inbox: Inbox,
 ) {
     state.put(Context {
         project: project.into(),
@@ -71,6 +90,10 @@ pub fn set_up(
         fixtures: Vec::new(),
         groups: Vec::new(),
         surfaces: Surfaces::default(),
+        controls: Vec::new(),
+        kept,
+        inbox,
+        last_input: 0,
         commands: Vec::new(),
         targets: HashMap::new(),
         values: Vec::new(),
@@ -101,6 +124,11 @@ pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -
             values.push((i, current));
         }
     }
+    let controls = context.controls.iter_mut().enumerate();
+    let controls = controls.filter_map(|(i, control)| {
+        std::mem::take(&mut control.changed).then_some((i, control.value.clone()?))
+    });
+    let controls = controls.collect();
     let new = context.values[*known..].iter();
     let new_targets = new.map(|value| value.target.clone()).collect();
     *known = context.values.len();
@@ -108,8 +136,20 @@ pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -
         new_targets,
         values,
         commands: std::mem::take(&mut context.commands),
+        controls,
+        last_input: context.last_input,
         duration,
     }
+}
+
+/// The values of controls, by their position.
+pub fn take_controls(state: &mut OpState) -> Vec<Option<ControlValue>> {
+    let controls = state.borrow_mut::<Context>().controls.iter_mut();
+    let values = controls.map(|control| {
+        control.changed = false;
+        control.value.clone()
+    });
+    values.collect()
 }
 
 /// What the script has declared while loading.
@@ -288,9 +328,58 @@ fn op_declare_control(
         )));
     }
     control.declared_at = locate(&context.project, url, line.into(), column.into());
+    let kept = match context.surfaces.surfaces.is_empty() {
+        true => None,
+        false => (context.kept)(&context.surfaces.key(&control), &control),
+    };
+    context.controls.push(ControlState {
+        value: kept.or_else(|| control.kind.default_value()),
+        changed: false,
+    });
     let controls = &mut context.surfaces.controls;
     controls.push(control);
     Ok(controls.len() as u32 - 1)
+}
+
+#[op2]
+#[serde]
+fn op_control_value(state: &mut OpState, #[smi] control: u32) -> Option<ControlValue> {
+    let controls = &state.borrow::<Context>().controls;
+    controls.get(control as usize)?.value.clone()
+}
+
+/// The script has changed a control.
+#[op2]
+fn op_set_control(state: &mut OpState, #[smi] control: u32, #[serde] value: ControlValue) {
+    let controls = &mut state.borrow_mut::<Context>().controls;
+    if let Some(control) = controls.get_mut(control as usize) {
+        control.value = Some(value);
+        control.changed = true;
+    }
+}
+
+/// What has happened since this was last called.
+#[op2]
+#[serde]
+fn op_take_inputs(state: &mut OpState) -> Vec<Input> {
+    let context = state.borrow_mut::<Context>();
+    let inputs = context.inbox.take();
+    for input in &inputs {
+        let Input::Control {
+            control,
+            seq,
+            input,
+        } = input;
+        context.last_input = *seq;
+        if let Some(control) = context.controls.get_mut(*control) {
+            if let ControlInput::Set { value } = input {
+                control.value = Some(value.clone());
+            }
+            // Even if the script leaves it at that, it may have said something else before.
+            control.changed = true;
+        }
+    }
+    inputs
 }
 
 /// Returns a number for a target, to set its value with. Looking targets up once makes setting them
@@ -501,6 +590,9 @@ deno_core::extension!(
         op_add_to_group,
         op_declare_surface,
         op_declare_control,
+        op_control_value,
+        op_set_control,
+        op_take_inputs,
         op_target,
         op_set_value,
         op_set_color,

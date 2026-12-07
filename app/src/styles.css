@@ -528,3 +528,168 @@ input::placeholder {
 .swatches span {
   flex: 1;
 }
+
+.surfaces {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.surface-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  overflow-x: auto;
+}
+
+.surface-tabs button {
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 0 0;
+  white-space: nowrap;
+}
+
+.surface-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--accent, #4c7dff);
+  background: #181c26;
+}
+
+.surface {
+  --accent: #4c7dff;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px;
+}
+
+.control {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  background: #181c26;
+  contain: strict;
+}
+
+.control.label {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  color: #a0a8ba;
+  background: none;
+}
+
+.control [tabindex] {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: default;
+}
+
+.control [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.control-label,
+.control-value {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.control-label {
+  bottom: 2px;
+}
+
+.control-value {
+  top: 2px;
+  font-variant-numeric: tabular-nums;
+  color: #a0a8ba;
+}
+
+.fader-track {
+  position: absolute;
+  background: #0c0f15;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.vertical .fader-track {
+  inset: 20px 20% 20px;
+}
+
+.horizontal .fader-track {
+  inset: 4px;
+}
+
+/* One beside the other, over the track, as it can be low. */
+.horizontal .control-label {
+  inset: auto 40% 50% 12px;
+  text-align: left;
+  transform: translateY(50%);
+}
+
+.horizontal .control-value {
+  inset: auto 12px 50% 60%;
+  text-align: right;
+  transform: translateY(50%);
+}
+
+/* Moved with transforms, as those need no layout. */
+.fader-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.5;
+}
+
+.vertical .fader-fill {
+  transform: translateY(calc((1 - var(--level)) * 100%));
+}
+
+.horizontal .fader-fill {
+  transform: translateX(calc((var(--level) - 1) * 100%));
+}
+
+.fader-cap {
+  position: absolute;
+  inset: 0;
+}
+
+.vertical .fader-cap {
+  border-top: 3px solid #e8ebf2;
+  transform: translateY(calc((1 - var(--level)) * (100% - 3px)));
+}
+
+.horizontal .fader-cap {
+  border-right: 3px solid #e8ebf2;
+  transform: translateX(calc((var(--level) - 1) * (100% - 3px)));
+}
+
+.encoder-knob {
+  position: absolute;
+  inset: 18px 0;
+  width: 100%;
+  height: calc(100% - 36px);
+}
+
+.encoder-knob circle {
+  fill: #0c0f15;
+  stroke: #3a4358;
+  stroke-width: 3;
+}
+
+.encoder-knob line {
+  stroke: var(--accent);
+  stroke-width: 8;
+  stroke-linecap: round;
+}

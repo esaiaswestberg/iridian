@@ -84,6 +84,7 @@ fn start(
         frame_limit: FRAME_LIMIT,
         frame_budget: FRAME_BUDGET,
         time: Arc::new(|| Duration::ZERO),
+        kept: Arc::new(|_, _| None),
         log: Arc::new(move |entry| log.lock().unwrap().push(entry)),
     };
     let script = Script::start(options, move |result| drop(tx.send(result))).unwrap();

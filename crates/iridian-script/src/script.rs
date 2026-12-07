@@ -18,13 +18,17 @@ use deno_core::{
     error::{CoreError, JsError},
     v8::{self, IsolateHandle},
 };
-use iridian_core::show::{Command, Declarations, Target, Value};
+use iridian_core::{
+    control::ControlValue,
+    show::{Command, Declarations, Target, Value},
+};
 use tokio::sync::Notify;
 
 use crate::{
-    Code, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
+    Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
-    memory, ops,
+    memory,
+    ops::{self, KeptValues},
     watch::{Cost, Ended, Watch},
 };
 
@@ -68,6 +72,8 @@ pub struct ScriptOptions {
     pub frame_budget: Duration,
     /// The time for functions that are called while loading.
     pub time: Arc<dyn Fn() -> Duration + Send + Sync>,
+    /// The value that a control starts with, if not its default.
+    pub kept: Arc<KeptValues>,
     /// Receives what is written with `console`.
     pub log: Arc<dyn Fn(LogEntry) + Send + Sync>,
 }
@@ -79,6 +85,8 @@ pub struct Loaded {
     /// Everything that the script has referred to. Updates refer to these by their position.
     pub targets: Vec<Target>,
     pub duration: Duration,
+    /// The values of controls, by their position.
+    pub controls: Vec<Option<ControlValue>>,
     /// What was loaded.
     pub code: Arc<Code>,
 }
@@ -91,6 +99,10 @@ pub struct FrameUpdate {
     /// All values that have ever changed since, by the target's position.
     pub values: Vec<(usize, Value)>,
     pub commands: Vec<Command>,
+    /// The controls that it has changed, or that were moved, by their position.
+    pub controls: Vec<(usize, ControlValue)>,
+    /// The last input to a control that it knew of.
+    pub last_input: u64,
     /// How long it took to compute.
     pub duration: Duration,
 }
@@ -113,6 +125,7 @@ struct Shared {
     /// Taken by whoever is first to tell that the script has stopped by itself.
     on_stopped: Mutex<Option<OnStopped>>,
     watch: Arc<Watch>,
+    inbox: Inbox,
 }
 
 /// Makes a script compute its values for a frame.
@@ -185,6 +198,7 @@ impl Script {
             on_frame: Mutex::default(),
             on_stopped: Mutex::default(),
             watch: Arc::new(Watch::new()),
+            inbox: Inbox::default(),
         });
         let script = Self {
             shared: shared.clone(),
@@ -238,6 +252,11 @@ impl Script {
                 watch_frames(&shared, frame_limit, running, &mut memory, &*log);
             })?;
         Ok(script)
+    }
+
+    /// For what happens outside.
+    pub fn inbox(&self) -> Inbox {
+        self.shared.inbox.clone()
     }
 
     /// Lets a script that has loaded set values in every frame. `on_frame` is called after each tick
@@ -394,7 +413,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         };
         let replay = options.code.is_some();
         let loader = Loader::new(&project, options.cache, options.code);
-        let mut runtime = create(shared, &project, loader.clone(), options.log.clone());
+        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept);
         let result = tokio::select! {
             result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.time) => result,
             // After being terminated, V8 may never say so.
@@ -412,10 +431,12 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         shared.watch.take_cost(Duration::MAX);
         let targets = ops::targets(&state.borrow());
         let known = targets.len();
+        let controls = ops::take_controls(&mut state.borrow_mut());
         let declarations = ops::take_declarations(&mut state.borrow_mut());
         shared.report(result.map(|()| Loaded {
             declarations,
             targets,
+            controls,
             duration: started.elapsed(),
             code: Arc::new(loader.code()),
         }));
@@ -564,6 +585,7 @@ fn create(
     project: &Path,
     loader: Rc<Loader>,
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
+    kept: Arc<KeptValues>,
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
@@ -580,6 +602,8 @@ fn create(
         project,
         log,
         shared.watch.clone(),
+        kept,
+        shared.inbox.clone(),
     );
     let isolate = runtime.v8_isolate().thread_safe_handle();
     *shared.isolate.lock().unwrap() = Some(isolate.clone());

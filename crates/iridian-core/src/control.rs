@@ -48,6 +48,70 @@ pub struct ControlDeclaration {
 pub enum ControlKind {
     /// A text.
     Label,
+    Fader {
+        range: [f64; 2],
+        default: f64,
+        unit: Option<String>,
+        step: Option<f64>,
+    },
+    Encoder {
+        /// Nothing if it can go on forever.
+        range: Option<[f64; 2]>,
+        default: f64,
+        unit: Option<String>,
+        step: f64,
+    },
+}
+
+impl ControlKind {
+    /// Whether there is anything to do with it.
+    pub fn is_operable(&self) -> bool {
+        *self != Self::Label
+    }
+
+    /// What it is set to unless it is moved.
+    pub fn default_value(&self) -> Option<ControlValue> {
+        match self {
+            Self::Label => None,
+            Self::Fader { default, .. } | Self::Encoder { default, .. } => {
+                Some(ControlValue::Number(*default))
+            }
+        }
+    }
+
+    /// The value that it has when it is set to one. Nothing if it cannot have anything like it.
+    pub fn accept(&self, value: &ControlValue) -> Option<ControlValue> {
+        match (self, value) {
+            (Self::Fader { range, .. }, ControlValue::Number(n)) => {
+                Some(ControlValue::Number(n.clamp(range[0], range[1])))
+            }
+            (Self::Encoder { range, .. }, ControlValue::Number(n)) => {
+                let [min, max] = range.unwrap_or([f64::MIN, f64::MAX]);
+                Some(ControlValue::Number(n.clamp(min, max)))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The value of a control.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ControlValue {
+    Number(f64),
+}
+
+/// Something that is done to a control.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ControlInput {
+    Set {
+        value: ControlValue,
+    },
+    /// A button is pressed or let go of.
+    Press {
+        pressed: bool,
+    },
 }
 
 /// What a control is known by, whatever else about it changes.
@@ -99,8 +163,9 @@ impl Surfaces {
                 Some(location) => format!(" (at {location})"),
                 None => String::new(),
             };
-            let labels = control.kind == ControlKind::Label;
-            if !labels && let Some(other) = ids.insert((control.surface, &control.id), control) {
+            if control.kind.is_operable()
+                && let Some(other) = ids.insert((control.surface, &control.id), control)
+            {
                 problem(format!(
                     "{on} has the id '{}', and so does '{}'{}. Give one of them another id",
                     control.id,
