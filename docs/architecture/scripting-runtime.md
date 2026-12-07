@@ -31,12 +31,22 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 
 The app bundles TypeScript 7's native compiler ([ADR-0013](../adr/0013-typescript-native-sidecar.md)). It runs as a language server in a separate process, giving the Monaco editor diagnostics and completion. Show Lock's Apply gate runs a fresh check of the whole project, which takes about 40 ms. Both use the same SDK typings.
 
+## A frame
+
+Each frame, the SDK does this, in order:
+
+1. **Take in** everything that has happened since the last frame (moved controls, MIDI, ...), all at once.
+2. **Call handlers:** events, timers, and then `onChange` until nothing changes any more. They see each other's changes immediately.
+3. **Call the functions that set attributes.** Signals are frozen meanwhile, so all of these see the same values. What they change takes effect at the end.
+
+Computed signals are pulled: reading one checks whether what it was computed from has changed. They are therefore never out of date, and there is nothing to unsubscribe from.
+
 ## Isolation and the watchdog
 
 - The script thread is separate from the engine thread. The engine never blocks on it.
 - Per-frame callbacks have a **time budget** (default 5 ms in total). Overruns are logged with the offending callback. The first frame after a load is exempt, because V8 has not optimised the code yet.
 - If loading takes more than **5 s**, the script is terminated and counts as failed to load.
-- If a single call exceeds a **hard limit** (250 ms), the watchdog calls `terminate_execution`. The function is not called again and what it sets keeps its value, while everything else carries on ([ADR-0016](../adr/0016-per-frame-functions.md)).
+- If a single call exceeds a **hard limit** (250 ms), the watchdog calls `terminate_execution`. The function is not called again and what it sets keeps its value, while everything else carries on. This applies to handlers too ([ADR-0016](../adr/0016-per-frame-functions.md)).
 - If that does not stop it, the script counts as stopped. Everything keeps its value until the code changes, which starts a new isolate without waiting for the old one.
 - The V8 heap limit is configured, and near-OOM stops the script in the same way. The limit is soft: native calls can exceed it, and typed arrays are not counted. The app therefore also monitors its own memory use, and recovers the same way if a script runs away.
 

@@ -1,8 +1,13 @@
 import { bridge, insideIridian } from './bridge'
+import { type Health, healthy, reportFailure, setFrameTime, stopCallback } from './callback'
+import { freeze, Readable, recover, settle, type Signal, thaw } from './signal'
+
+/** What something can be set to: a value, a signal, or a function that returns a value in every frame. */
+export type SourceInput<T, C> = T | Signal<T> | ((context: C) => T)
 
 /**
- * What something is set to: a value, or a function that returns one in every frame. The same source
- * can set several targets, such as all fixtures of a group.
+ * What something is set to. The same source can set several targets, such as all fixtures of a
+ * group.
  */
 export class Source<T, C> {
   readonly value: T | undefined
@@ -10,21 +15,12 @@ export class Source<T, C> {
   /** How the function is doing. */
   readonly health: Health
 
-  constructor(
-    input: T | ((context: C) => T),
-    health: Health = { stopped: false, failed: -Infinity },
-  ) {
+  constructor(input: SourceInput<T, C>, health: Health = healthy()) {
     this.health = health
-    if (typeof input === 'function') this.compute = input as (context: C) => T
-    else this.value = input
+    if (input instanceof Readable) this.compute = () => (input as Signal<T>).value
+    else if (typeof input === 'function') this.compute = input as (context: C) => T
+    else this.value = input as T
   }
-}
-
-interface Health {
-  /** Whether it took too long, and is not to be called again. */
-  stopped: boolean
-  /** When it last failed. */
-  failed: number
 }
 
 /** A function that sets a target in every frame. */
@@ -35,9 +31,6 @@ interface FrameFunction {
 
 /** By the number of the target they set. */
 const functions = new Map<number, FrameFunction>()
-
-/** An error is only reported if the function has worked for this long, in seconds. */
-const REPORT_AFTER = 5
 
 if (insideIridian) bridge().onFrame(runFrame)
 
@@ -84,6 +77,7 @@ export function once<T, C extends { time: number }>(source: Source<T, C>): Sourc
   }, source.health)
 }
 
+/** Called once all of the project's code has run. */
 const loadedListeners: (() => void)[] = []
 
 /** Calls a function once all of the project's code has run. */
@@ -91,17 +85,42 @@ export function onLoaded(listener: () => void): void {
   loadedListeners.push(listener)
 }
 
+/** What happens in every frame before functions are called, in this order. */
+const hooks: ((time: number) => void)[] = []
+
+export function onFrame(hook: (time: number) => void): void {
+  hooks.push(hook)
+}
+
 /**
- * Calls every function. Iridian calls this in every frame, and once when all code has run.
+ * Computes a frame. Iridian calls this in every frame, and once when all code has run.
+ *
+ * First, what has happened since the last frame is taken in, and handlers are called. They see each
+ * other's changes. Then everything that is set by functions is computed, and they all see the same
+ * values: what they change waits until they are done.
+ *
+ * This can be interrupted at any point, if something takes too long.
  *
  * @param time The time of the frame that this is for, in seconds.
- * @param stopped The target of the function that took too long in the last frame, or -1.
+ * @param stopped What took too long in the last frame: a target or a callback, or -1.
  * @param loading Whether errors are to be thrown, as the code is still loading.
  */
 function runFrame(time: number, stopped: number, loading: boolean): void {
   const iridian = bridge()
+  setFrameTime(time)
   const culprit = functions.get(stopped)
   if (culprit) culprit.health.stopped = true
+  stopCallback(stopped)
+  if (interrupted) {
+    recover()
+    thaw()
+  }
+  interrupted = true
+  if (!loading) {
+    for (const hook of hooks) hook(time)
+    settle()
+  }
+  freeze()
   // A copy, as functions may set others. One that kept adding to the original would never end.
   for (const [target, entry] of [...functions]) {
     const { health } = entry
@@ -112,10 +131,14 @@ function runFrame(time: number, stopped: number, loading: boolean): void {
     } catch (error) {
       if (loading) throw error
       // It may fail in every frame, and for every target.
-      if (time - health.failed > REPORT_AFTER) iridian.functionFailed(target, error)
-      health.failed = time
+      reportFailure(target, health, error)
     }
   }
   iridian.begin(-1)
+  thaw()
   if (loading) for (const listener of loadedListeners) listener()
+  interrupted = false
 }
+
+/** Whether the last frame was not computed to the end. */
+let interrupted = false

@@ -22,7 +22,7 @@ use iridian_fixtures::{
 use crate::{
     FrameUpdate, LogEntry, LogLevel,
     error::locate,
-    watch::{FunctionInfo, Watch},
+    watch::{FunctionInfo, FunctionKind, Watch},
 };
 
 struct Context {
@@ -33,8 +33,6 @@ struct Context {
     on_frame: Option<v8::Global<v8::Function>>,
     /// Whether the show has been declared.
     loaded: bool,
-    /// Whether there are functions that set something in every frame.
-    animated: bool,
     definitions: Vec<Arc<FixtureDefinition>>,
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
@@ -67,7 +65,6 @@ pub fn set_up(
         watch,
         on_frame: None,
         loaded: false,
-        animated: false,
         definitions: Vec::new(),
         fixtures: Vec::new(),
         groups: Vec::new(),
@@ -80,11 +77,6 @@ pub fn set_up(
 /// The function to call in every frame.
 pub fn on_frame(state: &OpState) -> Option<v8::Global<v8::Function>> {
     state.borrow::<Context>().on_frame.clone()
-}
-
-/// Whether there are functions that set something in every frame.
-pub fn is_animated(state: &OpState) -> bool {
-    state.borrow::<Context>().animated
 }
 
 /// Everything that has been referred to so far, in the order of the numbers it has.
@@ -373,21 +365,42 @@ fn op_set_function(
     let Some(value) = context.values.get(target as usize) else {
         return;
     };
-    context.animated = true;
     let info = FunctionInfo {
-        sets: value.target.to_string(),
+        kind: FunctionKind::Sets(value.target.to_string()),
         location: locate(&context.project, url, line.into(), column.into()),
     };
     context.watch.add_function(target, info);
 }
 
-/// The function for a target is about to be called. Negative if it is something else.
+/// Returns a number for a function that is called when something happens.
+#[op2(fast)]
+#[smi]
+fn op_callback(
+    state: &mut OpState,
+    #[string] what: String,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> u32 {
+    let context = state.borrow::<Context>();
+    context.watch.add_callback(FunctionInfo {
+        kind: FunctionKind::Callback(what),
+        location: locate(&context.project, url, line.into(), column.into()),
+    })
+}
+
+#[op2(fast)]
+fn op_forget(state: &mut OpState, #[smi] callback: u32) {
+    state.borrow::<Context>().watch.forget(callback);
+}
+
+/// The function for a target or a callback is about to be called. Negative if it is something else.
 #[op2(fast)]
 fn op_begin(state: &mut OpState, #[smi] target: i32) {
     state.borrow::<Context>().watch.begin(target.into());
 }
 
-/// Reports what the function for a target has thrown.
+/// Reports what the function for a target or a callback has thrown.
 #[op2(fast)]
 fn op_function_failed(
     state: &mut OpState,
@@ -398,18 +411,14 @@ fn op_function_failed(
     #[smi] column: u32,
 ) {
     let context = state.borrow::<Context>();
-    let function = context.watch.function(target.into());
-    let (sets, location) = match function {
-        Some(FunctionInfo { sets, location }) => (sets, location),
-        None => ("something".into(), None),
-    };
     let thrown_at = locate(&context.project, url, line.into(), column.into());
+    let Some(function) = context.watch.function(target.into()) else {
+        return;
+    };
     (context.log)(LogEntry {
         level: LogLevel::Error,
-        message: format!(
-            "{message}. This is in the function that sets {sets}, which keeps its value"
-        ),
-        location: thrown_at.or(location),
+        message: function.failed(message),
+        location: thrown_at.or(function.location),
     });
 }
 
@@ -433,6 +442,8 @@ deno_core::extension!(
         op_output,
         op_on_frame,
         op_set_function,
+        op_callback,
+        op_forget,
         op_begin,
         op_function_failed,
         op_command

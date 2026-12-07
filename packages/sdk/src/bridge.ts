@@ -48,10 +48,14 @@ export interface Bridge {
   onFrame(callback: (time: number, stopped: number, loading: boolean) => void): void
   /** Says that a target is now set by a function. */
   setFunction(target: number): void
-  /** Says that a target's function is about to be called, or -1 for something else. */
-  begin(target: number): void
-  /** Reports an error that a target's function has thrown. */
-  functionFailed(target: number, error: unknown): void
+  /** Returns a number that stands for a function that is called when something happens. */
+  callback(what: string): number
+  /** Says that a callback is no longer needed. */
+  forget(callback: number): void
+  /** Says that the function of a target or a callback is about to be called, or -1 for neither. */
+  begin(number: number): void
+  /** Reports an error that the function of a target or a callback has thrown. */
+  functionFailed(number: number, error: unknown): void
   /** Has an effect once the show has loaded successfully. */
   command(command: Command): void
   /** Describes a value, for error messages. */

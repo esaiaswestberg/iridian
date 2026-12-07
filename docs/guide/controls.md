@@ -44,29 +44,41 @@ main.label('Washes', { at: [0, 4] })
 
 ## Reactive values
 
-Every control is a **signal**. Read `.value` inside a function and Iridian re-evaluates the function whenever the value changes (or every frame, when used as an attribute source):
+Every control is a **signal**: a value that changes over time. Use signals where you would use a value, or read `.value` inside a function:
 
 ```ts
-washes.dimmer.set(() => master.value)
-chase.bpm = speed                 // pass the signal itself
-spots.pan.set(() => pos.value.x)
+washes.dimmer.set(master)              // pass the signal itself
+spots.pan.set(() => pos.value.x)       // called in every frame
 spots.tilt.set(() => pos.value.y)
+chase.bpm = speed
 ```
 
-Derive signals:
+Make signals of your own, or derive them from others:
 
 ```ts
-import { computed } from '@iridian/sdk'
-const half = computed(() => master.value * 0.5)
+import { computed, signal } from '@iridian/sdk'
+
+const song = signal(1)
+song.value += 1
+const half = computed(() => master.value * 0.5)   // follows master
 ```
 
-Events:
+A computed signal only depends on the signals that it reads, so don't use the time or random numbers in it. Use them in functions that set attributes instead.
+
+Call a function when something changes:
 
 ```ts
+import { onChange } from '@iridian/sdk'
+
+master.onChange((value, previous) => ...)
+onChange(() => master.value > 0.5, (loud) => ...)   // works for anything made of signals
 strobe.onPress(() => ...)
 strobe.onRelease(() => ...)
-master.onChange((v, prev) => ...)
 ```
+
+`onChange` returns a function that stops it.
+
+All functions that set attributes see the same values during a frame. If one of them changes a signal, the others notice in the next frame. Handlers such as those of `onChange` run before that, and see each other's changes at once.
 
 Controls can also be set from code, e.g. `master.value = 0`, and the UI updates to match.
 

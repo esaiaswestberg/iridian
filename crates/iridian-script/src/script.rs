@@ -66,8 +66,6 @@ pub struct Loaded {
     pub declarations: Declarations,
     /// Everything that the script has referred to. Updates refer to these by their position.
     pub targets: Vec<Target>,
-    /// Whether there are functions that set something in every frame, so the script needs ticks.
-    pub animated: bool,
     pub duration: Duration,
 }
 
@@ -249,13 +247,9 @@ fn watch_frames(
         if let Some(target) = shared.watch.check(limit, &isolate)
             && let Some(function) = shared.watch.function(target)
         {
-            let ms = limit.as_millis();
             log(LogEntry {
                 level: LogLevel::Error,
-                message: format!(
-                    "The function that sets {} took more than {ms} ms, so it was stopped. It keeps its value until the code changes",
-                    function.sets
-                ),
+                message: function.stopped(limit),
                 location: function.location,
             });
         }
@@ -319,12 +313,10 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         shared.watch.idle();
         let targets = ops::targets(&state.borrow());
         let known = targets.len();
-        let animated = ops::is_animated(&state.borrow());
         let declarations = ops::take_declarations(&mut state.borrow_mut());
         shared.report(result.map(|()| Loaded {
             declarations,
             targets,
-            animated,
             duration: started.elapsed(),
         }));
         if !failed {
