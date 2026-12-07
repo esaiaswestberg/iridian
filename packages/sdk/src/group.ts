@@ -10,6 +10,7 @@ import {
 import { bridge } from './bridge'
 import type { AnyFixture } from './fixture'
 import { onLoaded, Source } from './frame'
+import { onFixtureAdded, rig } from './rig'
 
 /** An attribute of several fixtures at once. */
 export interface GroupAttribute<In> {
@@ -20,6 +21,16 @@ export interface GroupAttribute<In> {
 /** Some fixtures, in order. */
 export interface FixtureSet<F extends AnyFixture> extends Iterable<F> {
   readonly fixtures: readonly F[]
+  /**
+   * Those that a function returns true for:
+   *
+   * ```ts
+   * washes.where((fixture) => fixture.position.y > 5)
+   * all.where((fixture) => fixture.has('pan')).pan.set(0)
+   * ```
+   */
+  where<G extends F>(predicate: (fixture: F) => fixture is G): Group<G>
+  where(predicate: (fixture: F) => boolean): Group<F>
 }
 
 /** Several fixtures that can be used like one. It has the attributes that all of them have. */
@@ -70,7 +81,8 @@ export function group<M extends Member>(name: string, members: readonly M[]): Gr
   const number = bridge().declareGroup(name)
   const list = Array.from(members as readonly (AnyFixture | Selection)[])
   const flat = () => list.flatMap((m) => (m instanceof Selection ? m.fixtures : [m]))
-  const group = new Selection(`Group '${name}'`, () => inOrder(flat()))
+  const live = list.some((m) => m instanceof Selection && m.live)
+  const group = new Selection(`Group '${name}'`, () => inOrder(flat()), live)
   onLoaded(() => {
     for (const { id } of group.fixtures) bridge().addToGroup(number, id)
   })
@@ -89,33 +101,71 @@ export function inOrder(fixtures: readonly AnyFixture[]): Placed[] {
 }
 
 /** What groups are made of. It has all attributes, but the types only show those that work. */
-export class Selection implements FixtureSet<AnyFixture> {
+export class Selection {
   /** For error messages. */
   readonly #what: string
-  readonly #resolve: () => readonly Placed[]
+  readonly #find: () => readonly Placed[]
+  /** Whether fixtures that are added later may become part of it. */
+  readonly live: boolean
+  #places: ReadonlyMap<AnyFixture, Placed> = new Map()
+  /** How many fixtures there were when that was found. */
+  #known = -1
 
-  constructor(what: string, resolve: () => readonly Placed[]) {
+  constructor(what: string, find: () => readonly Placed[], live: boolean) {
     this.#what = what
-    this.#resolve = resolve
+    this.#find = find
+    this.live = live
+  }
+
+  #resolve(): ReadonlyMap<AnyFixture, Placed> {
+    if (this.#known !== rig.length) {
+      this.#places = new Map(this.#find().map((placed) => [placed.fixture, placed]))
+      this.#known = rig.length
+    }
+    return this.#places
   }
 
   get fixtures(): readonly AnyFixture[] {
-    return this.#resolve().map(({ fixture }) => fixture)
+    return [...this.#resolve().keys()]
   }
 
   [Symbol.iterator](): Iterator<AnyFixture> {
-    return this.fixtures[Symbol.iterator]()
+    return this.#resolve().keys()
+  }
+
+  /** A view of this with other fixtures, or in another order. */
+  #view(change: (places: readonly Placed[]) => readonly Placed[]): Selection {
+    return new Selection(this.#what, () => change([...this.#resolve().values()]), this.live)
+  }
+
+  where(predicate: (fixture: AnyFixture) => boolean): Selection {
+    return this.#view((places) => inOrder(places.map((p) => p.fixture).filter((f) => predicate(f))))
   }
 
   /** @internal */
   setAttribute(name: AttributeName, value: unknown): void {
     const source: AttributeSource = new Source(value)
-    for (const { fixture, ...place } of this.#resolve()) {
-      if (!fixture.has(name)) {
-        throw new Error(`${this.#what} has no ${name}, because fixture '${fixture.id}' has none`)
+    const done = new Set<AnyFixture>()
+    const apply = () => {
+      for (const fixture of this.#resolve().keys()) {
+        if (done.has(fixture)) continue
+        done.add(fixture)
+        if (!fixture.has(name)) {
+          throw new Error(`${this.#what} has no ${name}, because fixture '${fixture.id}' has none`)
+        }
+        const place = () => this.#resolve().get(fixture)
+        ;(fixture[name] as SettableAttribute).setAt(source, {
+          get index() {
+            return place()?.index ?? 0
+          },
+          get count() {
+            return place()?.count ?? 1
+          },
+        })
       }
-      ;(fixture[name] as SettableAttribute).setAt(source, place)
     }
+    apply()
+    if (this.live) onFixtureAdded(apply)
   }
 }
 

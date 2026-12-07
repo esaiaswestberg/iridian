@@ -918,3 +918,81 @@ fn groups_that_make_no_sense_are_rejected() {
         assert!(error.starts_with(expected), "{error}");
     }
 }
+
+#[test]
+fn fixtures_can_be_selected() {
+    let (_, logged) = with_rig(
+        "import { select } from '@iridian/sdk'
+const [d] = [1].map(() => fixture(Dimmer, { id: 'd', patch: '1.4', tags: ['x', 'y'], position: [1, 5, 0] }))
+fixture(RgbPar, { id: 'e', patch: '1.21', mode: '3ch', tags: ['x'], position: [-1, 3, 0] })
+const bar = fixture(ledBar(2), { id: 'bar', patch: '1.31', mode: 'rgb', tags: ['y'] })
+ids(select({}))
+ids(select({ tag: 'x' }))
+ids(select({ tag: ['x', 'y'] }))
+ids(select({ type: RgbPar }))
+ids(select({ type: ledBar(2) }))
+ids(select({ has: 'color' }))
+ids(select({ has: ['color', 'dimmer'], tag: 'x' }))
+ids(select({ region: { x: [-5, 0], y: [1, 5] } }))
+ids(select({ region: { x: [0.1, Infinity] } }))
+ids(select({ tag: 'y', cells: true }))
+ids(select({ tag: 'x' }).where((f) => f.position.y > 4))
+ids(group('g', [a, par]).where((f) => f.has('color')))
+for (const wrong of [{ tags: 'x' }, { has: 'colour' }, { tag: 5 }, { region: { x: 5 } }]) {
+  try { select(wrong as any); console.log('? fine') } catch (e) { console.log('?', (e as Error).message) }
+}",
+    )
+    .unwrap();
+    let logged: Vec<_> = logged
+        .iter()
+        .map(|l| l.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            "a b c par d e bar",
+            "d e",
+            "d",
+            "par e",
+            "bar",
+            "par e bar",
+            "e",
+            "e",
+            "d",
+            "d bar.cells[0] bar.cells[1]",
+            "d",
+            "par",
+            "? Fixtures cannot be selected by 'tags'",
+            "? There is no attribute 'colour'",
+            "? Fixtures are selected by a tag or a list of them, not 5",
+            "? A region must be like { x: [0, 5] }, with x, y and z, not { x: 5 }",
+        ]
+    );
+}
+
+#[test]
+fn selections_include_what_is_added_later() {
+    let (loaded, _) = with_rig(
+        "import { select } from '@iridian/sdk'
+const tagged = select({ tag: 'x', has: 'dimmer' })
+tagged.dimmer.set(0.1)
+const some = group('some', [a, tagged])
+some.where((f) => f.id !== 'f').dimmer.set(({ index, count }) => index + count / 10)
+const add = (id: string, address: number) => fixture(Dimmer, { id, universe: 2, address, tags: ['x'] })
+add('d', 1)
+add('e', 2).dimmer.set(0.7)
+add('f', 3)
+select({ tag: 'x', has: 'dimmer' }).where((f) => f.id === 'd')",
+    )
+    .unwrap();
+    assert_eq!(
+        values(&loaded),
+        [
+            "the dimmer of 'a' = 0.3",
+            "the dimmer of 'd' = 1.0",
+            "the dimmer of 'e' = 0.7",
+            "the dimmer of 'f' = 0.1",
+        ]
+    );
+    assert_eq!(loaded.declarations.groups[0].members, ["a", "d", "e", "f"]);
+}

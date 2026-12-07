@@ -343,14 +343,15 @@ export class OwnAttribute implements SettableAttribute {
     this.setAt(new Source(value), ALONE)
   }
 
-  setAt(source: AttributeSource, { index, count }: GroupPlace, fixture = this.#fixture): void {
+  setAt(source: AttributeSource, place: GroupPlace, fixture = this.#fixture): void {
     const target = this.#number()
     const what = `The ${this.#address.attribute} of fixture '${this.#fixture.id}'`
     assign<unknown, FrameContext>(
       target,
       source,
       (value) => this.#codec.write(target, value as never, what),
-      (time) => ({ time, index, count, fixture }),
+      // The place may change, if fixtures are added to the group later.
+      (time) => ({ time, index: place.index, count: place.count, fixture }),
     )
   }
 
