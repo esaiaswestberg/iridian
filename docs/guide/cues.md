@@ -38,7 +38,7 @@ song1.release(2)
 - **Tracking:** with `tracking: true`, a value persists until a later cue changes it. With `false`, each cue is a complete state and anything not set is released. `washes.dimmer.release()` in a cue releases what earlier ones have set, and so does `release: true` for everything.
 - **GO** goes to the next cue. It does nothing at the last one, unless that has `release: true`: then it starts over. **BACK** goes to the previous cue, in the time that its own `fade` says.
 - **Fades:** A fade starts from whatever there is, even in the middle of another. What a cue does not change finishes its own fade. `fade` applies to every attribute, and per-attribute overrides are possible: `{ fade: 2, fades: { color: 0.5 } }`. `delay` waits before the fade begins.
-- **Follow:** `{ follow: 3 }` automatically goes to the next cue 3 s after this one completes. `{ follow: 'beat' }` goes on the next beat.
+- **Follow:** `{ follow: 3 }` automatically goes to the next cue 3 s after this one completes, which is when all of its fades are done. `{ follow: 'beat' }` goes on the next beat of the [tempo](effects.md#tempo).
 - Values can be signals or generators: `washes.dimmer.set(() => master.value)` inside a cue is allowed.
 
 - **Layers:** everything that a cue sets is in the layer of its stack. If several stacks in a layer set the same attribute, the one that was started last is on top.

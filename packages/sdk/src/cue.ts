@@ -1,5 +1,5 @@
-import { layerOwner, type SetOptions } from './attribute'
-import { bridge, checkNumber, insideIridian, type Owner } from './bridge'
+import { allAttributes, type AttributeName, layerOwner, type SetOptions } from './attribute'
+import { bridge, checkNumber, type CueTiming, insideIridian, type Owner } from './bridge'
 import { Callback, now } from './callback'
 import { isLoading, onFrame, onRecord } from './frame'
 import { play } from './playback'
@@ -9,6 +9,15 @@ import { State } from './signal'
 export interface CueOptions {
   /** How long it takes to fade, in seconds. Defaults to 0. */
   fade?: number
+  /** How long some attributes take instead, such as `{ color: 0.5 }`. */
+  fades?: { readonly [A in AttributeName]?: number }
+  /** How long it waits before it starts to fade, in seconds. Defaults to 0. */
+  delay?: number
+  /**
+   * Goes to the next cue by itself when this one is complete: after some seconds, or on the next
+   * beat.
+   */
+  follow?: number | 'beat'
   /** Whether it releases everything that was set by the cues before. Defaults to `false`. */
   release?: boolean
 }
@@ -97,8 +106,17 @@ export function cue(name: string, options: CueOptions | (() => void) = {}, look?
   if (typeof options !== 'object' || (options as unknown) === null) throw wrong('options', options)
   const run = look ?? (() => undefined)
   if (typeof run !== 'function') throw wrong('function', run)
-  const { fade = 0 } = options
+  const { fade = 0, fades = {}, delay = 0, follow = 0 } = options
   checkNumber(fade, `The fade of cue '${name}'`)
+  checkNumber(delay, `The delay of cue '${name}'`)
+  for (const [attribute, fade] of Object.entries(fades)) {
+    if (!allAttributes.includes(attribute as AttributeName)) {
+      throw new TypeError(`There is no attribute '${attribute}' for cue '${name}' to fade`)
+    }
+    checkNumber(fade, `The fade of ${attribute} in cue '${name}'`)
+  }
+  if (typeof follow === 'string' && (follow as string) !== 'beat') throw wrong('follow', follow)
+  if (follow !== 'beat') checkNumber(follow, `The follow of cue '${name}'`)
   return new OwnCue(name, options, run)
 }
 
@@ -200,8 +218,16 @@ class OwnCueStack<Name extends string> implements CueStack<Name> {
       const owner: Owner = { type: 'cue', stack: this.name, cue: name }
       const recording = new Recording(owner)
       record(recording, look)
-      const { fade = 0, release = false } = options
-      const timing = { name, fade: seconds(fade), release }
+      const { fade = 0, fades = {}, delay = 0, follow, release = false } = options
+      const timing: CueTiming = {
+        name,
+        fade: seconds(fade),
+        fades: Object.fromEntries(Object.entries(fades).map(([a, fade]) => [a, seconds(fade)])),
+        delay: seconds(delay),
+        follow:
+          follow === undefined ? null : follow === 'beat' ? 'beat' : { after: seconds(follow) },
+        release,
+      }
       bridge().addCue(this.#number, timing, [...recording.releases], recording.commands)
       const { actions } = recording
       if (actions.length === 0) continue

@@ -1,6 +1,6 @@
 //! What a script says the show is.
 
-use std::{fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition, MapperOptions};
 use serde::Deserialize;
@@ -76,15 +76,31 @@ pub struct CueDeclaration {
 }
 
 /// What is said about a cue.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CueTiming {
     /// Different from those of the others in its stack.
     pub name: String,
     /// How long it takes to fade, in seconds.
     pub fade: f64,
+    /// How long some attributes take instead.
+    pub fades: BTreeMap<Attribute, f64>,
+    /// How long it waits before that, in seconds.
+    pub delay: f64,
+    /// When the next cue follows by itself.
+    pub follow: Option<Follow>,
     /// Whether it releases everything that was set before it.
     pub release: bool,
+}
+
+/// When a cue follows another that is complete.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Follow {
+    /// After some seconds.
+    After(f64),
+    /// On the next beat.
+    Beat,
 }
 
 /// A call to `midi()`.

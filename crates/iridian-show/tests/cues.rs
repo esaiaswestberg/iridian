@@ -193,6 +193,111 @@ fn positions_and_fades_carry_on_when_the_code_is_loaded_again() {
 }
 
 #[test]
+fn cues_wait_and_attributes_take_their_own_time() {
+    let rig = Rig::new(&song(
+        "sdk.cue('A', { delay: 0.5, fade: 1, fades: { pan: 0.2 } }, () => { m.pan.set(270); m.dimmer.set(1) }),
+  sdk.cue('B', { delay: 0.5, fade: 0.5 }, () => { m.dimmer.set(0) })",
+        "layer: 'cues'",
+    ).replace("const song", "const Mover = sdk.defineFixture({ name: 'M', manufacturer: 'T', shape: 'other', modes: { m: [{ name: 'p', attribute: 'pan' }, { name: 'd', attribute: 'dimmer' }] } } as any)
+const m = fixture(Mover, { id: 'm', mode: 'm', universe: 1, address: 2 } as any) as any
+const song"));
+    // The mover takes the place of the last two dimmers.
+    let main = std::fs::read_to_string(rig.path().join("src/main.ts")).unwrap();
+    rig.save_file("src/main.ts", &main.replace("[1, 2, 3].map", "[1].map"));
+    std::thread::sleep(Duration::from_millis(500));
+    let session = rig.open();
+    rig.wait("nothing", |values| values[1..] == [128, 0]);
+    let start = std::time::Instant::now();
+    rig.press(&session, "Go", true);
+    rig.press(&session, "Go", false);
+    let time_of = |what: &str, condition: fn([u8; 3]) -> bool, expected: f64| {
+        rig.wait(what, condition);
+        let time = start.elapsed().as_secs_f64();
+        assert!((-0.05..0.25).contains(&(time - expected)), "{what}: {time}");
+    };
+    time_of("the start", |values| values[1..] != [128, 0], 0.5);
+    time_of("the pan", |values| values[1] == 255, 0.7);
+    time_of("the middle", |values| values[2] > 127, 1.0);
+    time_of("the end", |values| values[2] == 255, 1.5);
+    // It stays as it is until the delay is over.
+    rig.press(&session, "Go", true);
+    let packets = rig.watch(Duration::from_millis(400));
+    assert!(packets.iter().all(|values| values[2] == 255), "{packets:?}");
+    time_of("the fade out", |values| values[2] < 255, 2.0);
+    time_of("nothing", |values| values[2] == 0, 2.5);
+}
+
+/// When the first value changed, in seconds since it first did.
+fn changes(rig: &Rig, time: Duration) -> Vec<(u8, f64)> {
+    let start = std::time::Instant::now();
+    let mut changes: Vec<(u8, f64)> = Vec::new();
+    while start.elapsed() < time {
+        let value = rig.next()[0];
+        if changes.last().is_none_or(|(last, _)| *last != value) {
+            changes.push((value, start.elapsed().as_secs_f64()));
+        }
+    }
+    changes
+}
+
+#[test]
+fn cues_follow_after_some_time() {
+    let rig = Rig::new(&song(
+        "sdk.cue('A', { follow: 0.4 }, () => a.dimmer.set(0.2)),
+  sdk.cue('B', { delay: 0.3, follow: 0.2 }, () => a.dimmer.set(0.4)),
+  sdk.cue('C', () => a.dimmer.set(0.6))",
+        "layer: 'cues'",
+    ));
+    let session = rig.open();
+    rig.wait("nothing", |values| values[0] == 0);
+    rig.press(&session, "Go", true);
+    let changes = changes(&rig, Duration::from_secs(2));
+    let values: Vec<_> = changes.iter().map(|(value, _)| *value).collect();
+    assert!(values.ends_with(&[51, 102, 153]), "{changes:?}");
+    // 0.4 seconds and then the delay.
+    let changes = &changes[changes.len() - 3..];
+    let first = changes[0].1;
+    for ((_, time), expected) in changes[1..].iter().zip([0.7, 0.9]) {
+        assert!((time - first - expected).abs() < 0.12, "{changes:?}");
+    }
+    rig.wait_for(&session, "At", ControlValue::Text("C".into()));
+}
+
+#[test]
+fn cues_follow_on_the_beat() {
+    let rig = Rig::new(&format!(
+        "sdk.tempo.bpm = 120\nb.dimmer.set(sdk.square())\n{}",
+        song(
+            "sdk.cue('A', { follow: 'beat' }, () => a.dimmer.set(0.2)),
+  sdk.cue('B', { follow: 'beat' }, () => a.dimmer.set(0.4)),
+  sdk.cue('C', { fade: 0.6, follow: 'beat' }, () => c.dimmer.set(1)),
+  sdk.cue('D', () => a.dimmer.set(0.8))",
+            "layer: 'cues'",
+        )
+    ));
+    let session = rig.open();
+    // Between two beats.
+    rig.wait("a beat", |values| values[1] == 255);
+    rig.wait("half a beat", |values| values[1] == 0);
+    rig.press(&session, "Go", true);
+    let packets = rig.watch(Duration::from_secs(3));
+    let mut beats = 0;
+    let mut changes = Vec::new();
+    for pair in packets.windows(2) {
+        if pair[0][1] < pair[1][1] {
+            beats += 1;
+        }
+        if pair[0][0] != pair[1][0] {
+            // Exactly on a beat.
+            changes.push((pair[1][0], beats, pair[0][1] < pair[1][1]));
+        }
+    }
+    // The first is by hand, and may have been seen already. The fade takes more than a beat.
+    changes.retain(|(value, ..)| *value != 51);
+    assert_eq!(changes, [(102, 1, true), (204, 4, true)], "{packets:?}");
+}
+
+#[test]
 fn mistakes_are_reported() {
     for (code, expected) in [
         (

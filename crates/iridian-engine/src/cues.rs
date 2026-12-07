@@ -1,14 +1,16 @@
 //! Cue stacks that are running.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::Arc,
 };
 
 use iridian_core::{
     Place, ShowGraph,
-    graph::{Cue, CueStack, PlaceOwner},
+    generator::Now,
+    graph::{CueStack, PlaceOwner},
     playback::{PlaybackCommand, StackStatus},
+    show::{CueTiming, Follow},
 };
 use iridian_fixtures::{Attribute, AttributeValue};
 
@@ -33,6 +35,8 @@ pub struct StackState {
     /// When the last fade started and ends, in seconds.
     started: f64,
     done: f64,
+    /// The beat on which the next cue follows, once that is known.
+    follow_beat: Option<f64>,
     steps: u64,
     recent: VecDeque<Arc<str>>,
 }
@@ -152,6 +156,7 @@ impl StackState {
             fades: HashMap::new(),
             started: 0.0,
             done: 0.0,
+            follow_beat: None,
             steps: 0,
             recent: VecDeque::new(),
         }
@@ -253,33 +258,87 @@ impl StackState {
         if self.recent.len() > RECENT {
             self.recent.pop_front();
         }
-        self.fade_to(Some(cue), time, cue.timing.fade);
+        self.fade_to(Some(&cue.state), time, &cue.timing);
         cue.actions.clone()
     }
 
     pub fn release(&mut self, time: f64, fade: f64) {
         self.current = None;
-        self.fade_to(None, time, fade);
+        let timing = CueTiming {
+            fade,
+            ..CueTiming::default()
+        };
+        self.fade_to(None, time, &timing);
     }
 
     /// Fades to what is set in a cue. What it has in common with the last one is not affected.
-    fn fade_to(&mut self, cue: Option<&Cue>, time: f64, length: f64) {
-        self.started = time;
-        self.done = time + length;
-        let state = cue.map(|cue| &cue.state);
+    fn fade_to(&mut self, state: Option<&BTreeMap<Spot, usize>>, time: f64, timing: &CueTiming) {
+        let start = time + timing.delay;
+        let length = |attribute| timing.fades.get(&attribute).copied().unwrap_or(timing.fade);
+        // Until all that changes is done.
+        let mut longest: Option<f64> = None;
+        let mut redirect = |fade: &mut Fade, to, attribute| {
+            let length = length(attribute);
+            fade.redirect(to, time, start, length);
+            longest = Some(longest.unwrap_or(0.0).max(length));
+        };
         for (spot, fade) in &mut self.fades {
             let to = state.and_then(|state| state.get(spot)).copied();
             if fade.to != to {
-                fade.redirect(to, time, time, length);
+                redirect(fade, to, spot.1);
             }
         }
         for (spot, write) in state.into_iter().flatten() {
             self.fades.entry(*spot).or_insert_with(|| {
                 let mut fade = Fade::new(None);
-                fade.redirect(Some(*write), time, time, length);
+                redirect(&mut fade, Some(*write), spot.1);
                 fade
             });
         }
+        self.started = time;
+        self.done = start + longest.unwrap_or(timing.fade);
+        self.follow_beat = None;
+    }
+
+    /// Goes to the next cue by itself, if it is time for that. Returns what else is to be done then.
+    ///
+    /// `pace` is how many beats there are per second.
+    pub fn follow(
+        &mut self,
+        stack: &CueStack,
+        now: Now,
+        pace: f64,
+        activation: u64,
+    ) -> Vec<PlaybackCommand> {
+        let mut actions = Vec::new();
+        // Frames can be late, and cues that take no time must not go on without end.
+        for _ in 0..=stack.cues.len() {
+            let Some(current) = self.current else { break };
+            let due = match stack.cues[current].timing.follow {
+                None => break,
+                Some(Follow::After(seconds)) => self.done + seconds,
+                Some(Follow::Beat) => {
+                    if now.time < self.done {
+                        break;
+                    }
+                    let beat = *self.follow_beat.get_or_insert_with(|| {
+                        let beat = now.beat - (now.time - self.done) * pace;
+                        // If it was done on a beat, the next one is meant.
+                        (beat + 1e-3).floor() + 1.0
+                    });
+                    now.time + (beat - now.beat) / pace
+                }
+            };
+            // The times of frames and beats are not exact.
+            if due > now.time + 1e-6 || self.next(stack).is_none() {
+                break;
+            }
+            // As if it had been exactly on time, but not before what came last.
+            let time = due.max(self.started);
+            let next = self.next(stack).unwrap_or(0);
+            actions.extend(self.go_to(stack, next, time, activation));
+        }
+        actions
     }
 
     /// Moves on to the next frame. Calls `merge` with every value that it has.
