@@ -21,6 +21,7 @@ use crate::{
     lock::LockView,
     menu,
     outputs::OutputsView,
+    playback::PlaybackView,
     project::Open,
     recent::Recent,
     status::{EngineView, Meter, ScriptView},
@@ -54,6 +55,7 @@ pub struct State {
 struct Ui {
     channel: Channel<Event>,
     last: Option<Snapshot>,
+    playback: Option<PlaybackView>,
     /// What the rig was made from.
     show: Option<Arc<ShowGraph>>,
     /// The number of the last log record.
@@ -89,6 +91,7 @@ pub enum Event {
     /// Boxed, as it is much larger than the others.
     State(Box<Snapshot>),
     Rig(RigView),
+    Playback(PlaybackView),
     Log(Vec<LogRecord>),
 }
 
@@ -175,6 +178,16 @@ impl State {
             let _ = ui.channel.send(Event::Rig(rig));
             ui.show = show;
         }
+        // Apart from the rest, as it changes all the time.
+        let playback = {
+            let open = self.open.lock().unwrap();
+            open.as_ref().map(|open| PlaybackView::of(&open.session))
+        };
+        let playback = playback.unwrap_or_default();
+        if ui.playback.as_ref() != Some(&playback) {
+            let _ = ui.channel.send(Event::Playback(playback.clone()));
+            ui.playback = Some(playback);
+        }
         let records = self.log.since(ui.logged);
         if let Some(last) = records.last() {
             ui.logged = last.number;
@@ -209,6 +222,7 @@ pub fn connect(state: tauri::State<State>, channel: Channel<Event>) {
     *state.ui.lock().unwrap() = Some(Ui {
         channel,
         last: None,
+        playback: None,
         show: None,
         logged: 0,
     });

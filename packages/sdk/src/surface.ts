@@ -23,6 +23,7 @@ import {
   XYControl,
   type XYValue,
 } from './control'
+import { type CueStack, OwnCueStack } from './cue'
 
 export interface SurfaceOptions {
   /** How many columns and rows it has, up to 64 each. Defaults to 12 × 8. */
@@ -58,6 +59,8 @@ export interface Surface {
   colorPicker(label: string, options: ColorPickerOptions): ColorPicker
   /** Adds a few options to choose from. */
   select<const T extends string>(label: string, options: SelectOptions<T>): Select<T>
+  /** Adds the cues of a stack, with GO and BACK. */
+  cueStack(stack: CueStack, options: CueStackControlOptions): void
 }
 
 const DEFAULT_GRID = [12, 8] as const
@@ -155,6 +158,11 @@ export interface SelectOptions<T extends string> extends ControlOptions {
   options: readonly T[]
   /** Its value at first. Defaults to the first one. */
   default?: NoInfer<T>
+}
+
+export interface CueStackControlOptions extends Placement {
+  /** A key for GO, such as `'Space'`. */
+  key?: string
 }
 
 class SurfaceWithControls implements Surface {
@@ -300,6 +308,15 @@ class SurfaceWithControls implements Surface {
       default: value,
     })
     return new SelectControl(number, label, what, choices)
+  }
+
+  cueStack(stack: CueStack, options: CueStackControlOptions): void {
+    if (!(stack instanceof OwnCueStack)) {
+      throw new TypeError(
+        `The cue stack on surface '${this.name}' must be one, not ${bridge().inspect(stack)}`,
+      )
+    }
+    this.#declare(stack.name, options, { type: 'cueStack', stack: stack.name })
   }
 }
 

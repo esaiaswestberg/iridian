@@ -78,6 +78,11 @@ pub enum ControlKind {
         options: Vec<String>,
         default: String,
     },
+    /// Shows a cue stack.
+    CueStack {
+        /// Its name.
+        stack: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,7 +105,7 @@ impl ControlKind {
     /// What it is set to unless it is moved.
     pub fn default_value(&self) -> Option<ControlValue> {
         match self {
-            Self::Label => None,
+            Self::Label | Self::CueStack { .. } => None,
             Self::Fader { default, .. } | Self::Encoder { default, .. } => {
                 Some(ControlValue::Number(*default))
             }

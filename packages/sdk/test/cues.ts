@@ -1,4 +1,4 @@
-import { cue, cueStack, group, signal, sine, type CueStack } from '../src'
+import { cue, cueStack, group, signal, sine, surface, type CueStack } from '../src'
 import { head, par } from './rig'
 
 const pars = group('cue pars', [par])
@@ -28,11 +28,15 @@ song.release(2)
 const current: 'Intro' | 'Verse' | 'Out' | null = song.current
 console.log(current)
 
+surface('cues').cueStack(song, { at: [0, 0], size: [4, 2], key: 'Space' })
+
 // @ts-expect-error: no such cue
 song.goTo('Chorus')
 // @ts-expect-error: use goTo()
 song.current = 'Verse'
 cue('x', { follow: 2 })
+// @ts-expect-error: not a cue stack
+surface('x').cueStack('Song', { at: [0, 0] })
 // @ts-expect-error: not a beat
 cue('x', { follow: 'bar' })
 // @ts-expect-error: no such attribute

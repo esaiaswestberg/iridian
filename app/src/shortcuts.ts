@@ -1,3 +1,4 @@
+import { play } from './core'
 import { allSurfaces, type ControlInfo, controlValue, pressControl, setControl } from './surfaces'
 
 /** Has a control shown and focused. */
@@ -42,6 +43,8 @@ function operate(surface: string, control: ControlInfo, code: string) {
     const at = kind.options.indexOf((controlValue(number) ?? kind.default) as string)
     const next = kind.options[(at + 1) % kind.options.length]
     if (next !== undefined) setControl(surface, control, next)
+  } else if (kind.type === 'cueStack') {
+    play({ type: 'go', stack: kind.stack })
   } else {
     focus?.(surface, control)
   }

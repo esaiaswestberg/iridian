@@ -46,6 +46,7 @@ export type ControlKind =
     }
   | { type: 'colorPicker'; default: LightColor }
   | { type: 'select'; options: string[]; default: string }
+  | { type: 'cueStack'; stack: string }
 
 export interface Point {
   readonly x: number

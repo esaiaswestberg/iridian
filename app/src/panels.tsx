@@ -4,6 +4,7 @@ import { DmxMonitor } from './DmxMonitor'
 import { FixturesPanel } from './FixturesPanel'
 import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
+import { PlaybackPanel } from './PlaybackPanel'
 import { SurfacesPanel } from './SurfacesPanel'
 
 const titles = {
@@ -32,6 +33,7 @@ const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   editor: EditorPanel,
   'dmx-monitor': DmxMonitor,
   fixtures: FixturesPanel,
+  playback: PlaybackPanel,
   outputs: OutputsPanel,
   log: LogPanel,
 }

@@ -298,6 +298,38 @@ fn cues_follow_on_the_beat() {
 }
 
 #[test]
+fn people_can_play_even_if_the_code_hangs() {
+    let rig = Rig::new(&song(
+        "sdk.cue('A', { fade: 0.2 }, () => { a.dimmer.set(1); wave.start() }),
+  sdk.cue('B', () => a.dimmer.set(0.2))",
+        "layer: 'cues'",
+    ).replace("const song", "const wave = sdk.effect('Wave', { target: b, attributes: { dimmer: sdk.sine({ from: 1, to: 1 }) } })\nconst song"));
+    rig.save_file(
+        "src/main.ts",
+        &(std::fs::read_to_string(rig.path().join("src/main.ts")).unwrap()
+            + "\nmain.cueStack(song, { at: [0, 2], size: [4, 2], key: 'Space' })
+main.button('Hang', { at: [4, 0] }).onPress(() => Promise.resolve().then(() => { while (true); }))"),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let session = rig.open();
+    rig.wait("nothing", |values| values == [0, 0, 0]);
+    rig.press(&session, "Hang", true);
+    let play = |json: &str| session.play(serde_json::from_str(json).unwrap());
+    play(r#"{ "type": "go", "stack": "Song" }"#);
+    rig.wait("the first cue", |values| values == [255, 255, 0]);
+    let status = session.playback();
+    let stack = &status.playback.stacks[0];
+    assert_eq!(stack.current.as_deref(), Some("A"));
+    assert_eq!(stack.next.as_deref(), Some("B"));
+    play(r#"{ "type": "stopEffect", "name": "Wave" }"#);
+    play(r#"{ "type": "goTo", "stack": "Song", "cue": "B" }"#);
+    rig.wait("the second cue", |values| values == [51, 0, 0]);
+    play(r#"{ "type": "back", "stack": "Song" }"#);
+    play(r#"{ "type": "releaseStack", "stack": "Song", "fade": 0 }"#);
+    rig.wait("nothing", |values| values[0] == 0);
+}
+
+#[test]
 fn mistakes_are_reported() {
     for (code, expected) in [
         (

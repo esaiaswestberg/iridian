@@ -1012,3 +1012,128 @@ input::placeholder {
   flex: 1;
   min-width: 0;
 }
+
+.playback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.playback h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.playback ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.playback header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.playback .cues {
+  max-height: 220px;
+}
+
+.cue-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.control .cue-stack {
+  height: 100%;
+  padding: 4px;
+}
+
+.cue-stack-name {
+  color: #a0a8ba;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (height < 110px) {
+  .cue-stack-name {
+    display: none;
+  }
+}
+
+.cues {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 3px;
+  background: #0c0f15;
+}
+
+.cues button,
+.effects li button {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  text-align: left;
+}
+
+.cues button > :first-child,
+.effects li button > :first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cues [aria-current],
+.effects .running {
+  color: #fff;
+  background: #24407e;
+}
+
+.progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: #7fa3ff;
+  transform-origin: left;
+}
+
+.transport {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.transport button {
+  flex: 1;
+  border: 1px solid #3a4358;
+}
+
+.transport .go {
+  flex: 2;
+  border-color: #2f8f4e;
+  color: #fff;
+  background: #1f6b39;
+}
+
+.transport .go:hover:not(:disabled) {
+  background: #2a8548;
+}
+
+.transport button:disabled,
+.playback header button:disabled {
+  opacity: 0.4;
+}

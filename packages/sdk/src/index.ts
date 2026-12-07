@@ -114,6 +114,7 @@ export { computed, onChange, signal, type Signal, type WritableSignal } from './
 export {
   surface,
   type ButtonOptions,
+  type CueStackControlOptions,
   type ColorPickerOptions,
   type ControlOptions,
   type EncoderOptions,
