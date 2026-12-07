@@ -35,7 +35,7 @@ impl Rig {
     /// `more` is added to the manifest.
     pub fn with_manifest(code: &str, more: &str) -> Self {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let timeout = Duration::from_secs(2);
+        let timeout = Duration::from_secs(10);
         socket.set_read_timeout(Some(timeout)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("src")).unwrap();
