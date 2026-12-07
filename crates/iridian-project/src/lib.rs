@@ -3,9 +3,11 @@
 mod cid;
 mod manifest;
 mod outputs;
+mod state;
 mod watcher;
 
 pub use cid::sacn_cid;
 pub use manifest::{LOCAL_FILE, MANIFEST_FILE, Manifest, ManifestError, json_schema};
 pub use outputs::{ArtnetConfig, OutputConfig, SacnConfig, UniverseList, UsbConfig};
+pub use state::{STATE_FILE, SavedState};
 pub use watcher::{ChangeSet, Watcher};

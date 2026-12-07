@@ -6,9 +6,10 @@ use std::{
 };
 
 use iridian_core::{
-    ControlDeclaration, ControlKey, Surfaces,
-    control::{ControlInput, ControlValue},
+    ControlDeclaration, ControlKey, ControlKind, Surfaces,
+    control::{ButtonMode, ControlInput, ControlValue},
 };
+use iridian_project::SavedState;
 use iridian_script::{Inbox, Input};
 
 /// All controls, and where what is done to them goes.
@@ -40,6 +41,10 @@ struct Kept {
     moved: u64,
     /// When it last changed, in changes.
     changed: u64,
+    /// Whether anyone has moved it since it got its default. If not, the code can give it another.
+    touched: bool,
+    /// Whether it is kept between launches.
+    saved: bool,
 }
 
 /// How many presses of buttons wait for new code, if what is running has stopped.
@@ -62,7 +67,52 @@ impl Controls {
     /// The value that a control had before, if it has one of the same name.
     pub fn kept(&self, key: &ControlKey) -> Option<ControlValue> {
         let state = self.0.lock().unwrap();
-        state.values.get(key).map(|kept| kept.value.clone())
+        let kept = state.values.get(key).filter(|kept| kept.touched)?;
+        Some(kept.value.clone())
+    }
+
+    /// Has controls start with what was saved.
+    pub fn restore(&self, saved: &SavedState) {
+        let mut state = self.0.lock().unwrap();
+        for (surface, controls) in &saved.controls {
+            for (id, value) in controls {
+                // A later version may have more kinds of them.
+                let Ok(value) = serde_json::from_value(value.clone()) else {
+                    continue;
+                };
+                let key = ControlKey {
+                    surface: surface.clone(),
+                    id: id.clone(),
+                };
+                let kept = Kept {
+                    value,
+                    moved: 0,
+                    changed: 0,
+                    touched: true,
+                    saved: true,
+                };
+                state.values.insert(key, kept);
+            }
+        }
+    }
+
+    /// Goes up whenever any value changes.
+    pub fn changes(&self) -> u64 {
+        self.0.lock().unwrap().changes
+    }
+
+    /// What is to be kept between launches.
+    pub fn to_save(&self) -> SavedState {
+        let state = self.0.lock().unwrap();
+        let mut saved = SavedState::default();
+        for (key, kept) in &state.values {
+            if kept.saved && kept.touched {
+                let controls = saved.controls.entry(key.surface.clone()).or_default();
+                let value = serde_json::to_value(&kept.value).expect("values are valid JSON");
+                controls.insert(key.id.clone(), value);
+            }
+        }
+        saved
     }
 
     /// How often controls have been moved so far.
@@ -106,10 +156,24 @@ impl Controls {
                             input,
                         });
                     } else {
-                        state.put(key, value, None);
+                        state.put(key.clone(), value, None);
                     }
                 }
-                _ => state.put(key, value, None),
+                Some(kept) => {
+                    let touched =
+                        kept.touched && start_value(control, Some(kept.value.clone())).is_some();
+                    state.put(key.clone(), value, None);
+                    state.values.get_mut(&key).expect("just put").touched = touched;
+                }
+                None => state.put(key.clone(), value, None),
+            }
+            if let Some(kept) = state.values.get_mut(&key) {
+                // Nobody can hold a button for that long.
+                let flash = ControlKind::Button {
+                    mode: ButtonMode::Flash,
+                    default: false,
+                };
+                kept.saved = control.persist && control.kind != flash;
             }
         }
         for (key, seq, pressed) in std::mem::take(&mut state.presses) {
@@ -144,6 +208,7 @@ impl Controls {
                     return;
                 };
                 state.put(key.clone(), value.clone(), Some(seq));
+                state.touch(key);
                 ControlInput::Set { value }
             }
             // What it does is up to the code.
@@ -186,7 +251,8 @@ impl Controls {
             let key = surfaces.key(control);
             let moved = state.values.get(&key).map_or(0, |kept| kept.moved);
             if moved <= seen {
-                state.put(key, value.clone(), None);
+                state.put(key.clone(), value.clone(), None);
+                state.touch(&key);
             }
         }
     }
@@ -234,13 +300,23 @@ impl State {
             Some(kept) if same => kept.changed,
             _ => self.changes,
         };
-        let moved = moved.or(kept.map(|kept| kept.moved)).unwrap_or(0);
         let kept = Kept {
             value,
-            moved,
+            moved: moved.or(kept.map(|kept| kept.moved)).unwrap_or(0),
             changed,
+            touched: kept.is_some_and(|kept| kept.touched),
+            saved: kept.is_some_and(|kept| kept.saved),
         };
         self.values.insert(key, kept);
+    }
+
+    fn touch(&mut self, key: &ControlKey) {
+        if let Some(kept) = self.values.get_mut(key)
+            && !kept.touched
+        {
+            kept.touched = true;
+            self.changes += 1;
+        }
     }
 }
 
