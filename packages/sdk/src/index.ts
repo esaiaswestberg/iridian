@@ -1,3 +1,5 @@
+import './timer'
+
 export {
   type Attribute,
   type AttributeName,
@@ -62,4 +64,16 @@ declare global {
   }
 
   var console: Console
+
+  /**
+   * Calls a function after some time, in milliseconds. It is called between two frames, so it can be
+   * up to a frame late. Saving stops all timers.
+   *
+   * Returns a number to stop it with.
+   */
+  function setTimeout(callback: () => unknown, delay?: number): number
+  /** Calls a function again and again, with some time in between, in milliseconds. */
+  function setInterval(callback: () => unknown, delay?: number): number
+  function clearTimeout(id: number | null | undefined): void
+  function clearInterval(id: number | null | undefined): void
 }

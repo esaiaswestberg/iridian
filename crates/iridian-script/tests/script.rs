@@ -249,7 +249,7 @@ fn imports_that_fail_say_why_and_where() {
 }
 
 #[test]
-fn nothing_but_the_language_and_the_console_is_available() {
+fn nothing_but_the_language_the_console_and_timers_is_available() {
     let logged = run("
         const standard = new Set(('Object Function Array Number parseFloat parseInt Infinity NaN undefined ' +
             'Boolean String Symbol Date Promise RegExp Error AggregateError EvalError RangeError ReferenceError ' +
@@ -258,7 +258,7 @@ fn nothing_but_the_language_and_the_console_is_available() {
             'Uint8ClampedArray BigUint64Array BigInt64Array DataView Map BigInt Set Iterator AsyncIterator WeakMap WeakSet ' +
             'WeakRef Proxy Reflect FinalizationRegistry SharedArrayBuffer DisposableStack AsyncDisposableStack Temporal ' +
             'WebAssembly decodeURI decodeURIComponent encodeURI encodeURIComponent escape unescape eval ' +
-            'isFinite isNaN console queueMicrotask').split(' '))
+            'isFinite isNaN console queueMicrotask setTimeout setInterval clearTimeout clearInterval').split(' '))
         console.log(Object.getOwnPropertyNames(globalThis).filter((name) => !standard.has(name)).join(' '))
     ");
     assert_eq!(logged, [""]);

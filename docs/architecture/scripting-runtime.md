@@ -10,7 +10,7 @@ User code is TypeScript, executed in **V8 via `deno_core`** ([ADR-0003](../adr/0
 - `@iridian/sdk` is provided by the runtime as a built-in module. The SDK's JS half calls into Rust through deno_core **ops**.
 - Bare specifiers resolve to `node_modules/`, for packages that contain ES modules. (Future: CommonJS packages, through a small shim.) `@fixtures/*` resolves to `fixtures/`.
 - **No** Node or Deno built-ins (`fs`, `net`, `process`, `fetch`). The sandbox can only reach the outside world through the SDK. (Future: a capability-gated `fetch` for HTTP integrations.)
-- Timers: `setTimeout`/`setInterval` are provided, driven by the engine clock.
+- Timers: `setTimeout`/`setInterval` are provided, driven by the engine clock. They are called in the first frame that is due after their time, and are gone after a reload. They don't start until the code has loaded, so top-level code can't `await` one.
 - `console.*` goes to the app's Log panel, with source locations.
 
 ## Lifecycle
