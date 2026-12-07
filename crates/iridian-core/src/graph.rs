@@ -3,7 +3,10 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, iter,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
 };
 
 use iridian_fixtures::{
@@ -15,8 +18,8 @@ use crate::{
     Location, Surfaces, UNIVERSE_SIZE, UniverseId,
     layer::{BUILT_IN, Layer, LayerDeclaration, PROGRAMMER},
     show::{
-        Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, Owner, Target, Value,
-        part_name,
+        Declarations, EffectDeclaration, FixtureDeclaration, FixturePatch, GroupDeclaration, Owner,
+        Target, Value, part_name,
     },
 };
 
@@ -86,9 +89,37 @@ pub struct PlacedWrite {
     pub value: Value,
 }
 
-/// A show in which everything makes sense.
+/// An effect of a show.
 #[derive(Clone, Debug, PartialEq)]
+pub struct Effect {
+    pub name: Arc<str>,
+    /// The position of its layer.
+    pub layer: usize,
+    /// How long it takes to fade, in seconds.
+    pub fade_in: f64,
+    pub fade_out: f64,
+    /// The numbers of parameters. See [`EffectDeclaration`].
+    pub size: usize,
+    pub speed: usize,
+    pub bpm: usize,
+    pub keep: bool,
+}
+
+/// Tells shows apart that are otherwise the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphId(u64);
+
+impl GraphId {
+    fn new() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Relaxed))
+    }
+}
+
+/// A show in which everything makes sense.
+#[derive(Clone, Debug)]
 pub struct ShowGraph {
+    pub id: GraphId,
     pub fixtures: Vec<Fixture>,
     /// How many parts all fixtures have.
     pub parts: usize,
@@ -96,6 +127,7 @@ pub struct ShowGraph {
     pub surfaces: Arc<Surfaces>,
     /// From the lowest to the highest.
     pub layers: Vec<Layer>,
+    pub effects: Vec<Effect>,
     pub writes: Vec<PlacedWrite>,
 }
 
@@ -135,9 +167,12 @@ impl ShowGraph {
         problems.extend(declarations.surfaces.check());
 
         let layers = check_layers(&declarations.layers, &mut problems);
+        let effects = check_effects(&declarations.effects, &layers, &mut problems);
         let mut show = Self {
+            id: GraphId::new(),
             parts,
             layers,
+            effects,
             writes: Vec::new(),
             groups: declarations.groups.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
@@ -375,6 +410,39 @@ fn check_layers(declarations: &[LayerDeclaration], problems: &mut Vec<Problem>) 
     layers
 }
 
+fn check_effects(
+    declarations: &[EffectDeclaration],
+    layers: &[Layer],
+    problems: &mut Vec<Problem>,
+) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    for declaration in declarations {
+        match find_layer(layers, &declaration.layer) {
+            Ok(layer) => effects.push(Effect {
+                name: declaration.name.as_str().into(),
+                layer,
+                fade_in: declaration.fade_in,
+                fade_out: declaration.fade_out,
+                size: declaration.size,
+                speed: declaration.speed,
+                bpm: declaration.bpm,
+                keep: declaration.keep,
+            }),
+            Err(message) => problems.push(Problem {
+                message,
+                location: declaration.declared_at.clone(),
+            }),
+        }
+    }
+    effects
+}
+
+/// The position of a layer.
+fn find_layer(layers: &[Layer], name: &str) -> Result<usize, String> {
+    let position = layers.iter().position(|layer| layer.name == name);
+    position.ok_or_else(|| format!("There is no layer '{name}'. Make one with layer('{name}')"))
+}
+
 /// Describes why a fixture cannot exist along with the others.
 fn conflict(fixture: &Fixture, others: &[Fixture]) -> Option<String> {
     let at = |other: &Fixture| match &other.declared_at {
@@ -420,8 +488,18 @@ impl ShowGraph {
                 cell,
                 attribute,
             } => {
-                let layer = match owner {
-                    Owner::Layer { name } => self.layer(name)?,
+                let (layer, source) = match owner {
+                    Owner::Layer { name } => {
+                        let layer = self.layer(name)?;
+                        (layer, PlaceOwner::Layer(layer))
+                    }
+                    Owner::Effect { name } => {
+                        let mut effects = self.effects.iter();
+                        let effect = effects.position(|effect| *effect.name == **name);
+                        let effect =
+                            effect.ok_or_else(|| format!("There is no effect '{name}'"))?;
+                        (self.effects[effect].layer, PlaceOwner::Effect(effect))
+                    }
                 };
                 if let Some(only) = &self.layers[layer].attributes
                     && !only.contains(attribute)
@@ -434,7 +512,7 @@ impl ShowGraph {
                 let has = attributes(&found.channels, *cell).contains(attribute);
                 return match part {
                     Some(part) if has => Ok(Place::Attribute {
-                        layer,
+                        owner: source,
                         part: found.first_part + part,
                         attribute: *attribute,
                     }),
@@ -469,17 +547,23 @@ impl ShowGraph {
 
     /// The position of a layer.
     pub fn layer(&self, name: &str) -> Result<usize, String> {
-        let position = self.layers.iter().position(|layer| layer.name == name);
-        position.ok_or_else(|| format!("There is no layer '{name}'. Make one with layer('{name}')"))
+        find_layer(&self.layers, name)
     }
+}
+
+/// What sets an attribute, by its position in the show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceOwner {
+    /// Code that writes to a layer.
+    Layer(usize),
+    Effect(usize),
 }
 
 /// Where a value goes in a show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Attribute {
-        /// The position of the layer.
-        layer: usize,
+        owner: PlaceOwner,
         /// The position of the part among those of all fixtures.
         part: usize,
         attribute: Attribute,
@@ -632,7 +716,7 @@ mod tests {
             (7, Place::Channel(universe, index))
         };
         let base = Place::Attribute {
-            layer: 0,
+            owner: PlaceOwner::Layer(0),
             part: 0,
             attribute: Attribute::Dimmer,
         };
@@ -692,7 +776,7 @@ mod tests {
         assert_eq!(
             show.resolve(&target("top", Attribute::Dimmer)),
             Ok(Place::Attribute {
-                layer: 4,
+                owner: PlaceOwner::Layer(4),
                 part: 0,
                 attribute: Attribute::Dimmer
             })

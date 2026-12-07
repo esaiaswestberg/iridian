@@ -1,3 +1,4 @@
+import { frameTime } from './callback'
 import { bridge, checkInteger, checkNumber, clamp, type Target } from './bridge'
 import { assign, Source } from './frame'
 import type { Signal } from './signal'
@@ -38,7 +39,7 @@ export function rawChannel(channel: Target): RawChannel {
   }
   return {
     set(value) {
-      assign(target, new Source(value), write, (time) => ({ time }))
+      assign(target, new Source(value), write, () => ({ time: frameTime() }))
     },
   }
 }

@@ -26,7 +26,7 @@ export class Source<T, C> {
 /** A function that sets a target in every frame. */
 interface FrameFunction {
   readonly health: Health
-  run(time: number): void
+  run(): void
 }
 
 /** By the number of the target they set. */
@@ -39,16 +39,21 @@ if (insideIridian) bridge().onFrame(runFrame)
  *
  * @param write Sets the target to a value. Throws if it is wrong.
  * @param context What functions receive.
+ * @param active Whether it matters what they return.
  */
 export function assign<T, C>(
   target: number,
   source: Source<T, C>,
   write: (value: T) => void,
-  context: (time: number) => C,
+  context: () => C,
+  active: () => boolean = () => true,
 ): void {
   const { compute } = source
   if (compute) {
-    const run = (time: number) => write(compute(context(time)))
+    const run = () => {
+      // Otherwise, the first frame in which it is would have nothing.
+      if (isLoading() || active()) write(compute(context()))
+    }
     functions.set(target, { health: source.health, run })
     bridge().setFunction(target)
   } else {
@@ -68,11 +73,11 @@ export function assignLater(target: number, set: () => boolean): void {
     return
   }
   const before = functions.get(target)
-  const run = (time: number) => {
+  const run = () => {
     if (set() || !before) functions.delete(target)
     else {
       functions.set(target, before)
-      before.run(time)
+      before.run()
     }
   }
   functions.set(target, { health: before?.health ?? healthy(), run })
@@ -85,10 +90,10 @@ export function unassign(target: number, fade: number): void {
   bridge().release(target, frameTime(), fade)
 }
 
-/** The function that sets a target, if any. It receives the time. */
-export function functionOf(target: number): ((time: number) => void) | undefined {
+/** The function that sets a target, if any. */
+export function functionOf(target: number): (() => void) | undefined {
   const entry = functions.get(target)
-  return entry && ((time) => entry.run(time))
+  return entry && (() => entry.run())
 }
 
 /** Has no function set a target any more. It keeps its value. */
@@ -97,14 +102,14 @@ export function hold(target: number): void {
 }
 
 /** A source whose function is only called once per frame, however many targets it sets. */
-export function once<T, C extends { time: number }>(source: Source<T, C>): Source<T, C> {
+export function once<T, C>(source: Source<T, C>): Source<T, C> {
   const { compute } = source
   if (!compute) return source
   let time: number | undefined
   let result: { value: T } | { error: unknown } | undefined
   return new Source<T, C>((context: C) => {
-    if (context.time !== time || !result) {
-      time = context.time
+    if (frameTime() !== time || !result) {
+      time = frameTime()
       try {
         result = { value: compute(context) }
       } catch (error) {
@@ -182,7 +187,7 @@ function runFrame(time: number, stopped: number, whileLoading: boolean): void {
     if (health.stopped || functions.get(target) !== entry) continue
     iridian.begin(target)
     try {
-      entry.run(time)
+      entry.run()
     } catch (error) {
       if (whileLoading) throw error
       // It may fail in every frame, and for every target.

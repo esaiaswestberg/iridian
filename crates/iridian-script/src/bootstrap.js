@@ -124,6 +124,7 @@
     declareGroup: (name) => ops.op_declare_group(name, ...caller()),
     addToGroup: (group, fixture) => ops.op_add_to_group(group, fixture),
     declareLayer: (layer) => ops.op_declare_layer(layer, ...caller()),
+    declareEffect: (effect) => ops.op_declare_effect(effect, ...caller()),
     declareSurface: (name, columns, rows, color) =>
       ops.op_declare_surface(name, columns, rows, color, ...caller()),
     declareControl: (control) => ops.op_declare_control(control, ...caller()),

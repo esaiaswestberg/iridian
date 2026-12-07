@@ -105,7 +105,7 @@ enum Message {
     Loaded {
         /// Which load this is about.
         generation: u64,
-        result: Result<Loaded, ScriptError>,
+        result: Box<Result<Loaded, ScriptError>>,
     },
     /// The running code wants something.
     Commands {
@@ -551,7 +551,7 @@ impl Controller {
                 Message::Apply => self.apply_changes(),
                 Message::Checked { attempt, result } => self.checked(attempt, result),
                 Message::Loaded { generation, result } if generation == self.generation => {
-                    self.loaded(result);
+                    self.loaded(*result);
                 }
                 // Of a load that has since been replaced by another.
                 Message::Loaded { .. } => {}
@@ -699,7 +699,10 @@ impl Controller {
         };
         let messages = self.messages.clone();
         Script::start(options, move |result| {
-            let _ = messages.send(Message::Loaded { generation, result });
+            let _ = messages.send(Message::Loaded {
+                generation,
+                result: Box::new(result),
+            });
         })
         .map_err(|e| problem(format!("Could not start the script: {e}")))
     }
@@ -1007,7 +1010,7 @@ impl Controller {
                     match command {
                         // Not by way of the session, which can be busy.
                         Command::Playback { seq, command } => {
-                            engine.send(command, Applied { generation, seq });
+                            engine.send(command, Some(Applied { generation, seq }));
                         }
                         command => commands.push(command),
                     }
@@ -1034,7 +1037,10 @@ impl Controller {
                         generation: self.generation,
                         seq: *seq,
                     };
-                    self.shared.engine.commands().send(command.clone(), from);
+                    self.shared
+                        .engine
+                        .commands()
+                        .send(command.clone(), Some(from));
                 }
                 Command::Midi { device, data } => {
                     self.shared.inputs.send(*device, data.clone());

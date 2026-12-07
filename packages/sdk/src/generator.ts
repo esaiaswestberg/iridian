@@ -6,14 +6,15 @@ import {
   type GeneratorSpec,
   type NumberSpec,
   type OperandSpec,
+  type Owner,
   type PhaseSpec,
   type WaveName,
 } from './bridge'
-import { frameTime, now } from './callback'
 import type { AnyFixture } from './fixture'
 import { assign, assignLater, functionOf, Source } from './frame'
 import type { FixtureSet } from './group'
 import { newParameter, type NumberInput, Parameter } from './parameter'
+import { clockOf, isActive } from './playback'
 import { Readable, type Signal } from './signal'
 
 declare const valueType: unique symbol
@@ -76,8 +77,8 @@ interface Destination {
   what: string
   /** Identifies the target, also once the code is loaded again. */
   key: string
-  /** Identifies what sets it. */
-  owner: string
+  /** What sets it. */
+  owner: Owner
   place: GroupPlace
   /** The id of the fixture or cell, and of the fixture that it is part of. */
   ids: readonly [string, string]
@@ -201,33 +202,35 @@ export class OwnGenerator<T> implements Generator<T> {
   }
 
   #assignCustom(source: Source<unknown, GeneratorContext>, to: Destination): void {
-    const { target, codec, what } = to
+    const { target, codec, what, owner } = to
     const { phase, scale } = this.#changes
     const otherwise = functionOf(target)
-    const compute = ({ time }: { time: number }) => {
+    const compute = () => {
       const place = this.#place(to)
       if (!place) return LEFT_OUT
-      let { beat } = now()
+      const clock = clockOf(owner)
+      let { beat } = clock
       for (const change of [...phase].reverse()) {
         if (change.type === 'fan') beat -= (place.index / place.count) * read(change.amount)
         else if (change.type === 'offset') beat += read(change.by)
         else beat = -beat
       }
-      let value = source.compute?.({ time, beat, ...place })
+      let value = source.compute?.({ time: clock.time, beat, ...place })
       for (const [low, high] of scale) {
         checkNumber(value, what)
         value = read(low) + (read(high) - read(low)) * value
       }
       return value
     }
-    assign<unknown, { time: number }>(
+    assign<unknown, unknown>(
       target,
-      new Source<unknown, { time: number }>(compute, source.health),
+      new Source<unknown, unknown>(compute, source.health),
       (value) => {
         if (value !== LEFT_OUT) codec.write(bridge(), target, value as never, what)
-        else otherwise?.(frameTime())
+        else otherwise?.()
       },
-      (time) => ({ time }),
+      () => undefined,
+      () => isActive(owner),
     )
   }
 
@@ -277,8 +280,9 @@ export class OwnGenerator<T> implements Generator<T> {
     const { rate } = spec.clock
     if (!Object.values(rate).some((value) => typeof value === 'object')) return spec
     // All that it sets share the same clock.
-    const shared = this.#keys.get(owner) ?? key
-    this.#keys.set(owner, shared)
+    const ownerKey = JSON.stringify(owner)
+    const shared = this.#keys.get(ownerKey) ?? key
+    this.#keys.set(ownerKey, shared)
     return { ...spec, key: shared }
   }
 }

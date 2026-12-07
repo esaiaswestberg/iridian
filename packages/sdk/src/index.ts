@@ -48,6 +48,13 @@ export {
   type WheelSlot,
 } from './definition'
 export {
+  effect,
+  type Effect,
+  type EffectAttributes,
+  type EffectOptions,
+  type EffectTarget,
+} from './effect'
+export {
   fixture,
   type AnyFixture,
   type Cell,

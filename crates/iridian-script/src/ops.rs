@@ -16,8 +16,8 @@ use iridian_core::{
     layer::LayerDeclaration,
     playback::Moment,
     show::{
-        Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration,
-        Release, Setting, Target, Value, Write,
+        Command, Declarations, EffectDeclaration, FixtureDeclaration, FixturePatch,
+        GroupDeclaration, MidiDeclaration, Release, Setting, Target, Value, Write,
     },
 };
 use iridian_fixtures::{
@@ -44,6 +44,7 @@ struct Context {
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
     layers: Vec<LayerDeclaration>,
+    effects: Vec<EffectDeclaration>,
     surfaces: Surfaces,
     /// By the position of the control.
     controls: Vec<ControlState>,
@@ -122,6 +123,7 @@ pub fn set_up(
         fixtures: Vec::new(),
         groups: Vec::new(),
         layers: Vec::new(),
+        effects: Vec::new(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
         kept,
@@ -223,6 +225,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         fixtures: std::mem::take(&mut context.fixtures),
         groups: std::mem::take(&mut context.groups),
         layers: std::mem::take(&mut context.layers),
+        effects: std::mem::take(&mut context.effects),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
         osc: context.uses_osc,
@@ -346,6 +349,32 @@ fn op_declare_layer(
     }
     layer.declared_at = locate(&context.project, url, line.into(), column.into());
     context.layers.push(layer);
+    Ok(())
+}
+
+#[op2]
+fn op_declare_effect(
+    state: &mut OpState,
+    #[serde] mut effect: EffectDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<(), JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    let error = |message| Err(JsErrorBox::generic(message));
+    let name = &effect.name;
+    if context.loaded {
+        return error(format!(
+            "Effect '{name}' comes too late. Make effects while the code loads"
+        ));
+    }
+    if let Some(other) = context.effects.iter().find(|other| other.name == *name) {
+        let at = other.declared_at.as_ref();
+        let at = at.map_or(String::new(), |location| format!(", at {location}"));
+        return error(format!("There is already an effect named '{name}'{at}"));
+    }
+    effect.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.effects.push(effect);
     Ok(())
 }
 
@@ -790,6 +819,16 @@ struct MomentInfo {
     bpm: f64,
     declared_bpm: Option<f32>,
     applied: u64,
+    effects: Vec<EffectInfo>,
+}
+
+#[derive(serde::Serialize)]
+struct EffectInfo {
+    name: String,
+    running: bool,
+    active: bool,
+    time: f64,
+    beat: f64,
 }
 
 /// The time of the frame that is being computed.
@@ -797,12 +836,20 @@ struct MomentInfo {
 #[serde]
 fn op_now(state: &mut OpState) -> MomentInfo {
     let now = &state.borrow::<Context>().now;
+    let effects = now.playback.effects.iter().map(|effect| EffectInfo {
+        name: effect.name.to_string(),
+        running: effect.running,
+        active: effect.running || effect.level > 0.0,
+        time: effect.time,
+        beat: effect.beat,
+    });
     MomentInfo {
         time: now.time.as_secs_f64(),
         beat: now.beat,
         bpm: now.bpm,
         declared_bpm: now.declared_bpm,
         applied: now.applied.seq,
+        effects: effects.collect(),
     }
 }
 
@@ -820,6 +867,7 @@ deno_core::extension!(
         op_declare_group,
         op_add_to_group,
         op_declare_layer,
+        op_declare_effect,
         op_declare_surface,
         op_declare_control,
         op_control_value,

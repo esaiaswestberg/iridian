@@ -13,7 +13,7 @@ export const healthy = (): Health => ({ stopped: false, failed: -Infinity })
 /** An error is only reported if the function has worked for this long, in seconds. */
 const REPORT_AFTER = 5
 
-const START: Moment = { time: 0, beat: 0, bpm: 120, declaredBpm: null, applied: 0 }
+const START: Moment = { time: 0, beat: 0, bpm: 120, declaredBpm: null, applied: 0, effects: [] }
 let current = insideIridian ? bridge().now() : START
 
 /** The frame that is being computed. */

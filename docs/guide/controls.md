@@ -81,6 +81,16 @@ spots.pan.set(() => pos.value.x)       // called in every frame
 spots.tilt.set(() => pos.value.y)
 ```
 
+[Effects](effects.md) and layers take signals as well, and buttons can run effects:
+
+```ts
+import { effect, sine } from '@iridian/sdk'
+
+const chase = effect('Chase', { target: washes, attributes: { dimmer: sine().fan() } })
+chase.bpm = speed
+strobe.bind(chase)                     // runs while the button is held
+```
+
 Make signals of your own, or derive them from others:
 
 ```ts

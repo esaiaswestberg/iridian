@@ -28,7 +28,7 @@ export type Target =
   | { type: 'universeChannel'; universe: number; channel: number }
 
 /** What sets an attribute. Matches `Owner` in crates/iridian-core/src/show.rs. */
-export type Owner = { type: 'layer'; name: string }
+export type Owner = { type: 'layer'; name: string } | { type: 'effect'; name: string }
 
 /** Matches `GeneratorSpec` in crates/iridian-script/src/generators.rs. */
 export interface GeneratorSpec {
@@ -83,7 +83,11 @@ export type Command =
   | { type: 'osc'; to: string; address: string; args: readonly OscArg[] }
 
 /** Matches `PlaybackCommand` in crates/iridian-core/src/playback.rs. */
-export type PlaybackCommand = { type: 'bpm'; bpm: number } | { type: 'tap'; at: number }
+export type PlaybackCommand =
+  | { type: 'bpm'; bpm: number }
+  | { type: 'tap'; at: number }
+  | { type: 'startEffect'; name: string; initial: boolean }
+  | { type: 'stopEffect'; name: string }
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
 export interface Moment {
@@ -94,6 +98,28 @@ export interface Moment {
   readonly declaredBpm: number | null
   /** The last playback command that Iridian has followed. */
   readonly applied: number
+  readonly effects: readonly {
+    readonly name: string
+    readonly running: boolean
+    /** Whether it is running or fading out. */
+    readonly active: boolean
+    /** Where it is, at its own speed. */
+    readonly time: number
+    readonly beat: number
+  }[]
+}
+
+/** Matches `EffectDeclaration` in crates/iridian-core/src/show.rs. */
+export interface EffectDeclaration {
+  name: string
+  layer: string
+  fadeIn: number
+  fadeOut: number
+  /** The numbers of parameters. */
+  size: number
+  speed: number
+  bpm: number
+  keep: boolean
 }
 
 /** Matches `OscArg` in crates/iridian-core/src/show.rs. */
@@ -190,6 +216,7 @@ export interface Bridge {
   declareGroup(name: string): number
   addToGroup(group: number, fixture: string): void
   declareLayer(layer: LayerDeclaration): void
+  declareEffect(effect: EffectDeclaration): void
   /** Returns a number that stands for the surface. */
   declareSurface(name: string, columns: number, rows: number, color: string | null): number
   /** Returns a number that stands for the control. */
