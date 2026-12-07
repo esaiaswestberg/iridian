@@ -35,6 +35,7 @@ use crate::{
     checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
+    lock::{self, FileChange, Files, LockStatus},
     outputs::OutputManager,
     saver::Saver,
 };
@@ -54,7 +55,7 @@ pub enum ScriptState {
     /// For the first time, or again.
     #[default]
     Loading,
-    /// The code on disk is running.
+    /// The code on disk is running, or with Show Lock an older version.
     Running,
     /// The code on disk could not be loaded. If an earlier version could, it is still running.
     Failed,
@@ -114,7 +115,24 @@ enum Message {
         generation: u64,
         error: ScriptError,
     },
+    /// Turns Show Lock on or off.
+    Lock(bool),
+    /// Has the changes applied that were made since Show Lock was turned on.
+    Apply,
+    /// The types of those changes have been checked.
+    Checked {
+        /// Which attempt to apply them this is about.
+        attempt: u64,
+        result: io::Result<Vec<Problem>>,
+    },
     Stop,
+}
+
+/// About Show Lock, for everybody to see.
+#[derive(Default)]
+struct Lock {
+    status: LockStatus,
+    changes: Vec<FileChange>,
 }
 
 struct Shared {
@@ -126,9 +144,13 @@ struct Shared {
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
     controls: Arc<Controls>,
+    lock: Mutex<Lock>,
     /// Whether the values of controls are kept between launches.
     persist_state: Arc<AtomicBool>,
 }
+
+/// How many reasons why changes were not applied are logged.
+const MOST_REPORTED: usize = 20;
 
 /// How much of the average the last frame makes up.
 const SMOOTHING: f64 = 0.1;
@@ -210,6 +232,7 @@ impl Session {
             script: Mutex::default(),
             frames,
             controls: Arc::default(),
+            lock: Mutex::default(),
             persist_state: Arc::new(manifest.persist_state.into()),
         });
         let saved = match manifest.persist_state {
@@ -231,8 +254,9 @@ impl Session {
             saved,
         )
         .map_err(OpenError::Engine)?;
-        let checks = options
-            .type_checker
+        let type_checker = options.type_checker;
+        let checks = type_checker
+            .clone()
             .map(|checker| Checks::start(checker, &shared.project, shared.log.clone()))
             .transpose()
             .map_err(OpenError::Engine)?;
@@ -247,6 +271,8 @@ impl Session {
                 Some(checks) => Box::new(checks.request()),
                 None => Box::new(|| {}),
             },
+            type_checker,
+            locked: None,
             entry: None,
             outdated: false,
             loading: None,
@@ -291,9 +317,31 @@ impl Session {
         &self.shared.name
     }
 
-    /// Loads the code again. If that fails, the version that is running carries on.
+    /// Loads the code again, unless Show Lock is on. If that fails, the version that is running
+    /// carries on.
     pub fn reload(&self) {
         let _ = self.messages.send(Message::Reload);
+    }
+
+    /// Turns Show Lock on or off. While it is on, changes to files do nothing until they are applied.
+    /// It cannot be turned on until some code runs.
+    pub fn set_locked(&self, locked: bool) {
+        let _ = self.messages.send(Message::Lock(locked));
+    }
+
+    /// Applies the changes made since Show Lock was turned on, if nothing is wrong with them. Until
+    /// that is certain, the code that is running carries on.
+    pub fn apply_changes(&self) {
+        let _ = self.messages.send(Message::Apply);
+    }
+
+    pub fn lock(&self) -> LockStatus {
+        self.shared.lock.lock().unwrap().status.clone()
+    }
+
+    /// The changes that Show Lock has not applied.
+    pub fn pending_changes(&self) -> Vec<FileChange> {
+        self.shared.lock.lock().unwrap().changes.clone()
     }
 
     /// The type errors of the code on disk.
@@ -421,6 +469,9 @@ struct Controller {
     restart_after: Duration,
     /// Has types checked in the background.
     check_types: Box<dyn Fn() + Send>,
+    type_checker: Option<TypeChecker>,
+    /// Nothing while Show Lock is off.
+    locked: Option<Locked>,
     /// Whether what runs is not the code on disk, as that could not be loaded.
     outdated: bool,
     /// The entry point of the latest load. Nothing if the manifest was invalid.
@@ -428,6 +479,15 @@ struct Controller {
     loading: Option<Loading>,
     /// The version of the code that the show is from.
     running: Option<Running>,
+}
+
+struct Locked {
+    /// What is running.
+    files: Files,
+    /// Counts up with each attempt to apply changes.
+    attempt: u64,
+    /// What is being applied, until its types have been checked.
+    checking: Option<Files>,
 }
 
 struct Running {
@@ -448,14 +508,29 @@ struct Loading {
     changes: u64,
     /// Whether this is the code that was running before, and not that on disk.
     restart: bool,
+    /// The changes that this is meant to apply, if Show Lock is on.
+    apply: Option<Staged>,
+}
+
+/// Changes while they are being checked.
+struct Staged {
+    files: Files,
+    manifest: Manifest,
 }
 
 impl Controller {
     fn run(mut self, messages: Receiver<Message>) {
         for message in messages {
             match message {
+                Message::Reload | Message::Manifest if self.locked.is_some() => {
+                    (self.check_types)();
+                    self.update_pending();
+                }
                 Message::Reload => self.reload(),
                 Message::Manifest => self.manifest_changed(),
+                Message::Lock(locked) => self.set_locked(locked),
+                Message::Apply => self.apply_changes(),
+                Message::Checked { attempt, result } => self.checked(attempt, result),
                 Message::Loaded { generation, result } if generation == self.generation => {
                     self.loaded(result);
                 }
@@ -492,6 +567,7 @@ impl Controller {
             started,
             changes,
             restart: false,
+            apply: None,
         });
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
     }
@@ -519,6 +595,7 @@ impl Controller {
             started: Instant::now(),
             changes,
             restart: true,
+            apply: None,
         });
         true
     }
@@ -587,13 +664,22 @@ impl Controller {
             return;
         };
         let restart = loading.restart;
+        let applying = loading.apply.is_some();
         let loaded = match result {
             Ok(loaded) => loaded,
+            Err(error) if applying => {
+                let problem = Problem {
+                    message: error.message,
+                    location: error.location,
+                };
+                return self.not_applied(vec![problem]);
+            }
             Err(error) if restart => return self.restart_failed(&error),
             Err(error) => return self.failed(&error),
         };
         let show = match ShowGraph::build(&loaded.declarations) {
             Ok(show) => show,
+            Err(problems) if applying => return self.not_applied(problems),
             Err(problems) => {
                 for problem in problems {
                     self.shared.log.problem(problem);
@@ -601,6 +687,25 @@ impl Controller {
                 return self.keep_going();
             }
         };
+        if let Some(staged) = loading.apply {
+            // What was checked must be what runs.
+            let project = &self.shared.project;
+            let same = |(file, text): (String, &str)| {
+                file.contains("node_modules/") || staged.files.get(&file).is_none_or(|t| t == text)
+            };
+            if lock::read_files(project) != staged.files || !loaded.code.files(project).all(same) {
+                return self.not_applied(vec![Problem {
+                    message: "Files were changed while they were being checked. Apply them again"
+                        .into(),
+                    location: None,
+                }]);
+            }
+            self.entry = Some(staged.manifest.entry.clone());
+            self.apply(&staged.manifest);
+            if let Some(locked) = &mut self.locked {
+                locked.files = staged.files;
+            }
+        }
         let diff = show
             .changes_since(&self.shared.engine.show().graph)
             .to_string();
@@ -639,11 +744,173 @@ impl Controller {
             frame_time: Duration::ZERO,
             type_errors: 0,
         };
-        let mut message = format!("Loaded in {:.0} ms", load_time.as_secs_f64() * 1e3);
+        let verb = if applying { "Applied" } else { "Loaded" };
+        let mut message = format!("{verb} in {:.0} ms", load_time.as_secs_f64() * 1e3);
         if !diff.is_empty() {
             message += &format!(": {diff}");
         }
         self.shared.log.write(LogLevel::Info, message);
+        if applying {
+            let mut lock = self.shared.lock.lock().unwrap();
+            lock.status.applying = false;
+            drop(lock);
+            self.update_pending();
+        }
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        if locked == self.locked.is_some() {
+            return;
+        }
+        let log = self.shared.log.clone();
+        if !locked {
+            self.locked = None;
+            let lock = std::mem::take(&mut *self.shared.lock.lock().unwrap());
+            log.write(LogLevel::Info, "Show Lock is off");
+            if lock.status.applying || !lock.changes.is_empty() {
+                self.reload();
+            }
+            return;
+        }
+        let Some(running) = &self.running else {
+            let message = "Show Lock can be turned on once some code runs";
+            return log.write(LogLevel::Warn, message);
+        };
+        let mut files = lock::read_files(&self.shared.project);
+        // That can be older, if what is on disk could not be loaded.
+        for (file, source) in running.code.files(&self.shared.project) {
+            if !file.contains("node_modules/") {
+                files.insert(file, source.into());
+            }
+        }
+        self.locked = Some(Locked {
+            files,
+            attempt: 0,
+            checking: None,
+        });
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|loading| !loading.restart)
+        {
+            self.loading = None;
+            self.generation += 1;
+        }
+        let mut script = self.shared.script.lock().unwrap();
+        let stopped = self.running.as_ref().is_some_and(|running| running.stopped);
+        script.state = match stopped {
+            true => ScriptState::Stopped,
+            false => ScriptState::Running,
+        };
+        drop(script);
+        self.outdated = false;
+        self.shared.lock.lock().unwrap().status.locked = true;
+        log.write(LogLevel::Info, "Show Lock is on");
+        self.update_pending();
+    }
+
+    /// Finds out what has changed since Show Lock was turned on.
+    fn update_pending(&self) {
+        let Some(locked) = &self.locked else { return };
+        let changes = lock::changes(&locked.files, &lock::read_files(&self.shared.project));
+        let mut lock = self.shared.lock.lock().unwrap();
+        if lock.changes != changes {
+            // They are about something else.
+            lock.status.problems.clear();
+        }
+        lock.status.pending = changes.iter().map(|change| change.file.clone()).collect();
+        lock.changes = changes;
+    }
+
+    fn apply_changes(&mut self) {
+        let mut lock = self.shared.lock.lock().unwrap();
+        if lock.status.applying {
+            return;
+        }
+        let Some(locked) = &mut self.locked else {
+            return;
+        };
+        lock.status.applying = true;
+        lock.status.problems.clear();
+        drop(lock);
+        locked.attempt += 1;
+        locked.checking = Some(lock::read_files(&self.shared.project));
+        let attempt = locked.attempt;
+        let messages = self.messages.clone();
+        let Some(checker) = self.type_checker.clone() else {
+            return self.checked(attempt, Ok(Vec::new()));
+        };
+        let project = self.shared.project.clone();
+        // Elsewhere, as code can have to be started again meanwhile.
+        let check = move || {
+            let result = checker.check(&project, || false);
+            let _ = messages.send(Message::Checked { attempt, result });
+        };
+        let thread = std::thread::Builder::new().name("apply".into());
+        if let Err(error) = thread.spawn(check) {
+            self.checked(attempt, Err(error));
+        }
+    }
+
+    /// Goes on to apply changes if there are no type errors.
+    fn checked(&mut self, attempt: u64, result: io::Result<Vec<Problem>>) {
+        let Some(locked) = &mut self.locked else {
+            return;
+        };
+        if locked.attempt != attempt {
+            return;
+        }
+        let Some(files) = locked.checking.take() else {
+            return;
+        };
+        let problem = |message| Problem {
+            message,
+            location: None,
+        };
+        match result {
+            Ok(problems) if problems.is_empty() => {}
+            Ok(problems) => return self.not_applied(problems),
+            Err(error) => {
+                let message = format!("Types could not be checked: {error}");
+                return self.not_applied(vec![problem(message)]);
+            }
+        }
+        let manifest = match Manifest::load(&self.shared.project) {
+            Ok(manifest) => manifest,
+            Err(error) => return self.not_applied(vec![problem(error.to_string())]),
+        };
+        let started = Instant::now();
+        let (kept, changes) = self.shared.controls.snapshot();
+        self.loading = None;
+        self.generation += 1;
+        let entry = manifest.entry.clone();
+        let script = match self.start(entry.clone(), None, kept) {
+            Ok(script) => script,
+            Err(error) => return self.not_applied(vec![problem(error.message)]),
+        };
+        self.loading = Some(Loading {
+            script,
+            entry,
+            started,
+            changes,
+            restart: false,
+            apply: Some(Staged { files, manifest }),
+        });
+    }
+
+    fn not_applied(&mut self, problems: Vec<Problem>) {
+        for problem in problems.iter().take(MOST_REPORTED) {
+            self.shared.log.problem(problem.clone());
+        }
+        let message = "The changes were not applied. What was running still is";
+        self.shared.log.write(LogLevel::Warn, message);
+        self.update_pending();
+        let mut lock = self.shared.lock.lock().unwrap();
+        lock.status.applying = false;
+        lock.status.problems = problems;
+        drop(lock);
+        // It may have stopped meanwhile.
+        self.restart();
     }
 
     /// Starts to output a show. Returns what its code is told of frames with.

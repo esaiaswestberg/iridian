@@ -8,6 +8,7 @@ mod files;
 mod fixtures;
 mod language_server;
 mod layout;
+mod lock;
 mod menu;
 mod outputs;
 mod panic;
@@ -42,6 +43,9 @@ pub fn run() {
             language_server::stop_language_server,
             layout::load_layout,
             layout::save_layout,
+            lock::apply_changes,
+            lock::pending_changes,
+            lock::set_locked,
             outputs::edit_output,
             outputs::set_output_enabled,
             panic::set_blackout,

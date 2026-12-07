@@ -2,26 +2,15 @@
 
 mod common;
 
-use std::{fs, path::Path, time::Duration};
+use std::{fs, time::Duration};
 
-use common::Rig;
+use common::{Rig, type_checked};
 use iridian_script::LogLevel;
-use iridian_show::{SessionOptions, TypeChecker};
-
-fn options() -> SessionOptions {
-    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/resources");
-    let checker = TypeChecker::find(&resources)
-        .expect("the compiler is missing: run `pnpm install` and `pnpm -r build`");
-    SessionOptions {
-        type_checker: Some(checker),
-        ..SessionOptions::default()
-    }
-}
 
 #[test]
 fn type_errors_are_warnings() {
     let rig = Rig::new("a.dimmer.set(1)");
-    let session = rig.open_with(options());
+    let session = rig.open_with(type_checked());
     rig.wait("output", |values| values[0] == 255);
     // This one runs. There is another in a file that is not used.
     rig.save_file("src/other.ts", "export const n: number = 'text'");
@@ -64,7 +53,7 @@ a.dimmer.set(0.2)",
 #[test]
 fn projects_get_what_editors_need() {
     let rig = Rig::new("a.dimmer.set(1)");
-    let session = rig.open_with(options());
+    let session = rig.open_with(type_checked());
     rig.wait("output", |values| values[0] == 255);
     drop(session);
     let config = fs::read_to_string(rig.path().join("tsconfig.json")).unwrap();
@@ -74,7 +63,7 @@ fn projects_get_what_editors_need() {
     // One that is there already stays as it is.
     let mine = r#"{ "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler" }, "include": ["src"] }"#;
     rig.save_file("tsconfig.json", mine);
-    let _session = rig.open_with(options());
+    let _session = rig.open_with(type_checked());
     rig.wait("help", |_| {
         let warnings = rig.messages(LogLevel::Warn);
         warnings
@@ -88,7 +77,7 @@ fn projects_get_what_editors_need() {
 #[test]
 fn checking_types_does_not_delay_the_output() {
     let rig = Rig::new("a.dimmer.set(1)");
-    let _session = rig.open_with(options());
+    let _session = rig.open_with(type_checked());
     rig.wait("output", |values| values[0] == 255);
     for i in 0..10 {
         rig.save(&format!("a.dimmer.set(1); export const n: string = {i}"));

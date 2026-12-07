@@ -18,6 +18,7 @@ use crate::{
     dmx::Watching,
     fixtures::RigView,
     language_server::LanguageServer,
+    lock::LockView,
     menu,
     outputs::OutputsView,
     project::Open,
@@ -35,8 +36,8 @@ pub struct State {
     pub recent: Mutex<Recent>,
     /// Whether any output may send. Outlives projects, so that opening one does not turn it back on.
     pub outputs_enabled: AtomicBool,
-    /// The blackout and output enable that the menu shows.
-    menu: Mutex<(bool, bool)>,
+    /// The blackout, output enable and Show Lock that the menu shows.
+    menu: Mutex<(bool, bool, bool)>,
     meter: Mutex<Meter>,
     /// The universe that the UI is watching.
     pub watching: Mutex<Option<Watching>>,
@@ -69,6 +70,7 @@ pub struct Snapshot {
     script: Option<ScriptView>,
     outputs: OutputsView,
     blackout: bool,
+    lock: LockView,
     /// Whether any may send.
     outputs_enabled: bool,
     /// Those in use.
@@ -97,7 +99,7 @@ impl State {
             open: Mutex::new(None),
             recent: Mutex::new(recent),
             outputs_enabled: AtomicBool::new(true),
-            menu: Mutex::new((false, true)),
+            menu: Mutex::new((false, true, false)),
             meter: Mutex::default(),
             watching: Mutex::new(None),
             surfaces: Mutex::new(None),
@@ -117,6 +119,9 @@ impl State {
                 path: session.project().into(),
             }),
             blackout: session.is_some_and(Session::blackout),
+            lock: session
+                .map(|session| session.lock().into())
+                .unwrap_or_default(),
             outputs_enabled: self.outputs_enabled.load(Relaxed),
             universes: session.map(universes).unwrap_or_default(),
             outputs: session.map(OutputsView::of).unwrap_or_default(),
@@ -137,9 +142,18 @@ impl State {
         open.as_ref().is_some_and(|open| open.session.blackout())
     }
 
+    pub fn locked(&self) -> bool {
+        let open = self.open.lock().unwrap();
+        open.as_ref().is_some_and(|open| open.session.lock().locked)
+    }
+
     /// Whether the menu shows something else than the current state.
     fn menu_is_outdated(&self) -> bool {
-        let current = (self.blackout(), self.outputs_enabled.load(Relaxed));
+        let current = (
+            self.blackout(),
+            self.outputs_enabled.load(Relaxed),
+            self.locked(),
+        );
         std::mem::replace(&mut *self.menu.lock().unwrap(), current) != current
     }
 

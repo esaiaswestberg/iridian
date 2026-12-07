@@ -396,7 +396,6 @@ input::placeholder {
 .panic {
   display: flex;
   gap: 4px;
-  margin-left: auto;
 }
 
 .panic button {
@@ -938,4 +937,78 @@ input::placeholder {
   min-height: 0;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.lock-button {
+  margin-left: auto;
+  border: 1px solid #2a3142;
+}
+
+.lock-button.locked {
+  border-color: #d08b1d;
+  color: #10131a;
+  background: #d08b1d;
+}
+
+.lock-button:disabled {
+  opacity: 0.4;
+}
+
+.lock-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 2px 12px;
+  color: #ffd590;
+  background: #4a3208;
+}
+
+.lock-banner span {
+  flex: 1;
+}
+
+.lock-banner .primary {
+  padding: 4px 16px;
+  color: #fff;
+}
+
+.lock-problems {
+  margin: 0;
+  padding: 6px 12px;
+  list-style: none;
+  background: #3a1c20;
+}
+
+.lock-problems li {
+  display: flex;
+  gap: 12px;
+  white-space: pre-wrap;
+}
+
+.lock-changes {
+  display: flex;
+  height: 40vh;
+  border-bottom: 1px solid #2a3142;
+}
+
+.lock-changes nav {
+  flex: 0 0 200px;
+  padding: 4px;
+  overflow: auto;
+}
+
+.lock-changes nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.lock-changes nav .active {
+  background: #2a3142;
+}
+
+.lock-diff {
+  flex: 1;
+  min-width: 0;
 }

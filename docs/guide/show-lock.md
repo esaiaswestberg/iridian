@@ -10,14 +10,19 @@ Iridian has two modes.
 
 ## Show Lock
 
-Turn it on from the toolbar or with a shortcut. A coloured banner indicates the locked state.
+Turn it on with **Show Lock** in the toolbar, or ⌘L. An orange banner indicates the locked state.
 
-- File changes are **detected but not applied**. A "Changes pending" indicator shows a diff of what changed.
-- **Apply** runs a full type-check and test-load in an isolated runtime. Only if both succeed is the new code swapped in, at the next frame boundary.
-- Type errors block Apply.
-- The built-in editor is read-only, unless you choose "Edit anyway". That still requires Apply.
+- File changes are **detected but not applied**, and neither are changes to `iridian.json`. The banner says which files have changed, and **Show changes** compares them with what is running.
+- **Apply** runs a full type-check and test-load in an isolated runtime. Only if both succeed is the new code swapped in, at the next frame boundary. State is preserved as with any reload. If anything is wrong, the banner says what, and what was running carries on as if nothing had happened.
+- Type errors block Apply, wherever in the project they are. So do files that change while they are being checked.
+- The built-in editor is read-only, unless you choose **Edit anyway**. That still requires Apply.
+- If the code that is running has to be [started again](../adr/0017-restarting-scripts.md), it is the version that was running, not the one on disk.
 - The manual programmer still works, because you need it for emergencies, but it is visually marked as live.
 - The panic actions (blackout, release all, output disable) are always available.
+
+Turning Show Lock off loads all changes at once, as in Programming mode, so Iridian asks first if there are any. It is off whenever a project is opened.
+
+The programmer and "release all" do not exist yet.
 
 ## Choosing what persists through a reload
 

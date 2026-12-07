@@ -56,6 +56,8 @@ const docs = new Map<string, Doc>()
 /** When each file was changed. Nothing until that is known. */
 let modified: Map<string, number> | undefined
 let server: LanguageServer | undefined
+/** Whether nothing may be changed. */
+let locked = false
 /** The editor, while there is one. */
 let editor: monaco.editor.IStandaloneCodeEditor | undefined
 const listeners = new Set<() => void>()
@@ -215,8 +217,8 @@ function add(path: string, disk: string) {
 }
 
 /** Whether a file can only be read. */
-export function isReadOnly(path: string) {
-  return path.startsWith('.') || path.includes('node_modules/')
+function isReadOnly(path: string) {
+  return locked || path.startsWith('.') || path.includes('node_modules/')
 }
 
 /** Shows a file in the editor, at a place if one is given. */
@@ -277,6 +279,13 @@ export function attach(element: HTMLElement) {
     if (editor === created) editor = undefined
     created.dispose()
   }
+}
+
+/** Keeps files from being changed, or no longer. */
+export function setReadOnly(readOnly: boolean) {
+  locked = readOnly
+  const path = workspace.active
+  if (path !== undefined) editor?.updateOptions({ readOnly: isReadOnly(path) })
 }
 
 /** Closes a tab. Changes that are not saved are lost. */

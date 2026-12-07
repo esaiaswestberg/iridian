@@ -43,6 +43,17 @@ pub struct Code {
     imports: HashMap<(String, String), String>,
 }
 
+impl Code {
+    /// The files that are part of it and inside a folder, by their paths from there.
+    pub fn files(&self, folder: &Path) -> impl Iterator<Item = (String, &str)> {
+        self.modules.iter().filter_map(move |(url, source)| {
+            let path = ModuleSpecifier::parse(url).ok()?.to_file_path().ok()?;
+            let path = path.strip_prefix(folder).ok()?.to_str()?;
+            Some((path.to_owned(), source.as_str()))
+        })
+    }
+}
+
 pub struct Loader {
     project: PathBuf,
     cache: TranspileCache,

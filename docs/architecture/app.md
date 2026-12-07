@@ -50,9 +50,13 @@ Shows what scripts write with `console`, and errors from loading and running the
 - **State** (core → UI): an initial snapshot, then diffs at most every 16 ms over a Tauri channel. High-rate binary data (visual frames, DMX monitor) uses dedicated binary channels.
 - The UI never computes show logic. A control the user moves sends a command, and the authoritative value comes back from the core.
 
+## Show Lock
+
+A banner with what [Show Lock](../guide/show-lock.md) keeps from being applied, a comparison with the code that is running, and Apply. The session decides what runs, not the UI: it keeps the files that it loaded, watches those on disk, and on Apply has their types checked in another process, loads them into a new isolate, makes sure that the files are still those that were checked, and only then replaces the running code. Frames are output all the while.
+
 ## Status bar
 
-Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the engine's frame rate and late frames, how long the script took to load or whether that failed, and an LED per output.
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate and late frames, how long the script took to load or whether that failed, and an LED per output.
 
 ## Panic controls
 

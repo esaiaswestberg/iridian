@@ -6,10 +6,9 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use iridian_core::Location;
 use serde::Serialize;
 
-use crate::state::State;
+use crate::{lock::ProblemView, state::State};
 
 /// Files that are larger are not code.
 const MAX_SIZE: u64 = 2_000_000;
@@ -30,13 +29,7 @@ pub struct File {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectFiles {
     files: Vec<File>,
-    type_errors: Vec<TypeError>,
-}
-
-#[derive(Serialize)]
-pub struct TypeError {
-    message: String,
-    location: Option<Location>,
+    type_errors: Vec<ProblemView>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -63,12 +56,8 @@ pub fn project_files(state: tauri::State<State>, project: PathBuf) -> Result<Pro
         Some(open) => open.session.type_errors(),
         None => Vec::new(),
     };
-    let type_errors = type_errors.into_iter().map(|problem| TypeError {
-        message: problem.message,
-        location: problem.location,
-    });
     Ok(ProjectFiles {
-        type_errors: type_errors.collect(),
+        type_errors: type_errors.into_iter().map(Into::into).collect(),
         files: list(&project),
     })
 }
