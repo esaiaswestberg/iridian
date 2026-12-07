@@ -543,6 +543,10 @@
         },
         "artnet": {
           "$ref": "#/$defs/ArtNetTimecodeConfig"
+        },
+        "ltc": {
+          "$ref": "#/$defs/AudioInputConfig",
+          "description": "The audio input that LTC is from."
         }
       },
       "description": "Where timecode comes from."
@@ -571,6 +575,25 @@
         }
       },
       "description": "How Art-Net timecode is received."
+    },
+    "AudioInputConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": ["string", "null"],
+          "description": "The name of a device. If left out, the input that is chosen in the system settings.",
+          "default": null
+        },
+        "channel": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 1,
+          "description": "Which of its channels. 1 if left out.",
+          "default": null
+        }
+      },
+      "description": "Where sound comes from."
     }
   }
 }

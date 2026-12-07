@@ -9,3 +9,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+cpal = "0.18.2"
+iridian-core = { version = "0.0.0", path = "../iridian-core" }

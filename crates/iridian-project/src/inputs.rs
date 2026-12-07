@@ -28,6 +28,19 @@ pub struct TimecodeConfig {
     /// out.
     pub mtc: Option<String>,
     pub artnet: ArtNetTimecodeConfig,
+    /// The audio input that LTC is from.
+    pub ltc: AudioInputConfig,
+}
+
+/// Where sound comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct AudioInputConfig {
+    /// The name of a device. If left out, the input that is chosen in the system settings.
+    pub device: Option<String>,
+    /// Which of its channels. 1 if left out.
+    #[schemars(range(min = 1))]
+    pub channel: Option<usize>,
 }
 
 /// How Art-Net timecode is received.
@@ -106,6 +119,9 @@ impl InputsConfig {
         }
         if self.timecode.artnet.port == Some(0) {
             return Err("inputs.timecode.artnet: a port must be at least 1".into());
+        }
+        if self.timecode.ltc.channel == Some(0) {
+            return Err("inputs.timecode.ltc: channels count from 1".into());
         }
         Ok(())
     }

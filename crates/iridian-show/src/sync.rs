@@ -11,6 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use iridian_audio::{
+    input::{Block, Input, InputConfig},
+    ltc::LtcDecoder,
+};
 use iridian_core::{
     playback::Moment,
     timecode::{Timecode, TimecodeRate},
@@ -21,7 +25,7 @@ use iridian_io_dmx::artnet::{self, ArtNet, ArtTimecode, TimecodeListener};
 use iridian_io_input::midi::{
     ClockTempo, Listener, Matcher, MidiClock, MidiTimecode, TimecodeFound, TimecodeParts,
 };
-use iridian_project::{ArtNetTimecodeConfig, InputsConfig};
+use iridian_project::{ArtNetTimecodeConfig, AudioInputConfig, InputsConfig};
 use iridian_script::LogLevel;
 
 use crate::{Log, inputs};
@@ -61,6 +65,7 @@ impl Sync {
             midi_clock: Slot::default(),
             mtc: Slot::default(),
             artnet: Slot::default(),
+            ltc: Slot::default(),
             network: Box::new(network),
         };
         let thread = std::thread::Builder::new()
@@ -123,6 +128,7 @@ struct Sources {
     midi_clock: Slot<Matcher, Listener>,
     mtc: Slot<Matcher, Listener>,
     artnet: Slot<ArtNetTimecodeConfig, TimecodeListener>,
+    ltc: Slot<InputConfig, Input>,
     /// Gets the app's connection to Art-Net.
     network: Box<dyn Fn() -> io::Result<Arc<ArtNet>> + Send>,
 }
@@ -161,6 +167,17 @@ impl Sources {
                 })
                 .ok()
         });
+        let ltc = moment.transport.source == ClockSource::Ltc;
+        let ltc = ltc.then(|| audio_input(&inputs.timecode.ltc));
+        self.ltc
+            .update(ltc, |input| hear(input, "LTC", log, follow_ltc(commands)));
+    }
+}
+
+fn audio_input(config: &AudioInputConfig) -> InputConfig {
+    InputConfig {
+        device: config.device.clone(),
+        channel: config.channel.unwrap_or(1),
     }
 }
 
@@ -358,6 +375,55 @@ impl Repeats {
             frame,
         })
     }
+}
+
+fn follow_ltc(commands: &EngineCommands) -> impl FnMut(Block) + use<> {
+    let commands = commands.clone();
+    let mut decoder: Option<(f64, LtcDecoder)> = None;
+    move |block| {
+        // It changes if another device is used.
+        if decoder.as_ref().is_none_or(|(rate, _)| *rate != block.rate) {
+            decoder = Some((block.rate, LtcDecoder::new(block.rate)));
+        }
+        let Some((_, decoder)) = &mut decoder else {
+            return;
+        };
+        decoder.push(block.samples, |timecode, end| {
+            let at = block.at + Duration::from_secs_f64(end as f64 / block.rate);
+            let frame = 1.0 / timecode.rate.fps();
+            commands.clock(
+                at,
+                ClockSample {
+                    source: ClockSource::Ltc,
+                    // The next one starts now.
+                    position: timecode.position() + frame,
+                    running: true,
+                    interval: frame,
+                    frame,
+                },
+            );
+        });
+    }
+}
+
+/// Listens to an audio input.
+fn hear(
+    input: &InputConfig,
+    what: &'static str,
+    log: &Arc<Log>,
+    on_block: impl FnMut(Block) + Send + 'static,
+) -> Option<Input> {
+    let problem = {
+        let log = log.clone();
+        move |message: String| {
+            let message = format!("{what} cannot be received: {message}");
+            log.write(LogLevel::Error, message);
+        }
+    };
+    let on_error = problem.clone();
+    Input::start(input.clone(), on_block, on_error)
+        .map_err(|error| problem(error.to_string()))
+        .ok()
 }
 
 fn listen(
