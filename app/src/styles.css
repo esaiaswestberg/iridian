@@ -1401,3 +1401,9 @@ input::placeholder {
   border-left: 1px solid #ff5d5d;
   pointer-events: none;
 }
+
+.timeline-play:disabled,
+.timeline button:disabled {
+  color: #566078;
+  background: transparent;
+}
