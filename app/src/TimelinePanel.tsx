@@ -215,6 +215,8 @@ function TransportControls() {
 /** The times, where the transport can be sent to one. */
 function Ruler({ view }: { view: View }) {
   const controllable = useControllable()
+  const position = usePlayback((playback) => Math.round(playback.transport.position))
+  const timecode = usePlayback((playback) => playback.transport.timecode)
   const { left, width, scale } = view
   const step = STEPS.find((step) => step * scale >= 80) ?? 3600
   const ticks = []
@@ -231,6 +233,18 @@ function Ruler({ view }: { view: View }) {
     <div
       className={controllable ? 'timeline-ruler controllable' : 'timeline-ruler'}
       style={{ height: RULER }}
+      role="slider"
+      aria-label="Position"
+      aria-valuenow={position}
+      aria-valuetext={timecode}
+      aria-disabled={!controllable}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+        if (!controllable || !step) return
+        event.preventDefault()
+        play({ type: 'transportSeek', to: Math.max(position + step, 0) })
+      }}
       onPointerDown={(event) => {
         if (!controllable || event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
