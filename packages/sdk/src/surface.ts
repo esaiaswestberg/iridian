@@ -5,14 +5,23 @@ import {
   type ControlDeclaration,
   type ControlKind,
 } from './bridge'
+import { color, type ColorInput } from './color'
 import {
   type Button,
+  ColorControl,
+  type ColorPicker,
   type Encoder,
   EventButton,
   type Fader,
+  fromColor,
   NumberControl,
+  type Select,
+  SelectControl,
   SwitchButton,
   type TriggerButton,
+  type XY,
+  XYControl,
+  type XYValue,
 } from './control'
 
 export interface SurfaceOptions {
@@ -43,6 +52,12 @@ export interface Surface {
   button(label: string, options: TriggerButtonOptions): TriggerButton
   /** Adds a button that is on or off. */
   button(label: string, options: ButtonOptions): Button
+  /** Adds an area with a point that can be moved, such as for pan and tilt. */
+  xy(label: string, options: XYOptions): XY
+  /** Adds colours to choose from. */
+  colorPicker(label: string, options: ColorPickerOptions): ColorPicker
+  /** Adds a few options to choose from. */
+  select<const T extends string>(label: string, options: SelectOptions<T>): Select<T>
 }
 
 const DEFAULT_GRID = [12, 8] as const
@@ -117,6 +132,26 @@ export interface ButtonOptions extends ControlOptions {
 
 export interface TriggerButtonOptions extends ControlOptions {
   mode: 'trigger'
+}
+
+export interface XYOptions extends ControlOptions {
+  /** The lowest and the highest value from left to right. Defaults to 0 and 1. */
+  x?: readonly [number, number]
+  /** The lowest and the highest value from bottom to top. Defaults to 0 and 1. */
+  y?: readonly [number, number]
+  /** Its value at first. Defaults to the middle. */
+  default?: XYValue
+}
+
+export interface ColorPickerOptions extends ControlOptions {
+  /** Its value at first. Defaults to white. */
+  default?: ColorInput
+}
+
+export interface SelectOptions<T extends string> extends ControlOptions {
+  options: readonly T[]
+  /** Its value at first. Defaults to the first one. */
+  default?: NoInfer<T>
 }
 
 class SurfaceWithControls implements Surface {
@@ -206,6 +241,57 @@ class SurfaceWithControls implements Surface {
     return mode === 'trigger'
       ? new EventButton(number, label)
       : new SwitchButton(number, label, what, mode)
+  }
+
+  xy(label: string, options: XYOptions): XY {
+    const what = `'${label}' on surface '${this.name}'`
+    const x = checkRange(options?.x ?? [0, 1], `${what} (x)`)
+    const y = checkRange(options?.y ?? [0, 1], `${what} (y)`)
+    const value = options?.default ?? { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2 }
+    checkDefault(value.x, x, `${what} (x)`)
+    checkDefault(value.y, y, `${what} (y)`)
+    const number = this.#declare(label, options, {
+      type: 'xy',
+      x,
+      y,
+      default: { x: value.x, y: value.y },
+    })
+    return new XYControl(number, label, what, { x, y })
+  }
+
+  colorPicker(label: string, options: ColorPickerOptions): ColorPicker {
+    const what = `'${label}' on surface '${this.name}'`
+    const value = fromColor(color(options?.default ?? 'white'))
+    const number = this.#declare(label, options, { type: 'colorPicker', default: value })
+    return new ColorControl(number, label, what)
+  }
+
+  select<const T extends string>(label: string, options: SelectOptions<T>): Select<T> {
+    const what = `'${label}' on surface '${this.name}'`
+    const choices: readonly T[] = Array.isArray(options?.options)
+      ? (options.options as readonly T[])
+      : []
+    const first = choices[0]
+    if (first === undefined || !choices.every((choice) => typeof choice === 'string')) {
+      throw new TypeError(
+        `The options of ${what} must be texts, such as ['a', 'b'], not ${bridge().inspect(options?.options)}`,
+      )
+    }
+    if (new Set(choices).size < choices.length) {
+      throw new TypeError(`${what} has the same option twice`)
+    }
+    const value = options.default ?? first
+    if (!choices.includes(value)) {
+      throw new TypeError(
+        `The default of ${what} must be one of its options, not ${bridge().inspect(value)}`,
+      )
+    }
+    const number = this.#declare(label, options, {
+      type: 'select',
+      options: choices,
+      default: value,
+    })
+    return new SelectControl(number, label, what, choices)
   }
 }
 

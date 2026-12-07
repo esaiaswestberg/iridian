@@ -11,6 +11,8 @@ import {
   type ControlKind,
   controlValue,
   hold,
+  type LightColor,
+  type Point,
   pressControl,
   release,
   setControl,
@@ -42,7 +44,7 @@ function format(value: number, range: [number, number] | null, unit: string | nu
   if (unit === null && range?.[0] === 0 && range[1] === 1) return `${Math.round(value * 100)}%`
   const span = range ? range[1] - range[0] : Math.max(Math.abs(value) * 10, 10)
   const text = value.toFixed(span > 50 ? 0 : span > 5 ? 1 : 2)
-  return unit === null ? text : `${text} ${unit}`.replace(' °', '°')
+  return !unit ? text : `${text} ${unit}`.replace(' °', '°')
 }
 
 /**
@@ -302,6 +304,191 @@ export function Button({ surface, control, kind }: ControlProps<'button'>) {
       }}
     >
       {control.label}
+    </div>
+  )
+}
+
+/**
+ * An area with a point that can be moved.
+ *
+ * @param x From 0 on the left to 1 on the right.
+ * @param y From 0 at the bottom to 1 at the top.
+ */
+function Area(props: {
+  control: ControlInfo
+  className: string
+  text: string
+  x: number
+  y: number
+  pointColor?: string
+  onMove: (x: number, y: number) => void
+  onReset: () => void
+}) {
+  const { control, className, text, x, y, pointColor, onMove, onReset } = props
+  const pointer = useRef<number>(undefined)
+  const area = useRef<HTMLDivElement>(null)
+  const move = (e: PointerEvent) => {
+    const box = area.current?.getBoundingClientRect()
+    if (!box) return
+    onMove(
+      clamp((e.clientX - box.left) / box.width, 0, 1),
+      clamp((box.bottom - e.clientY) / box.height, 0, 1),
+    )
+  }
+  const end = (e: PointerEvent) => {
+    if (pointer.current !== e.pointerId) return
+    pointer.current = undefined
+    release(control.number)
+  }
+  return (
+    <div
+      className="area-body"
+      role="group"
+      tabIndex={0}
+      aria-label={`${control.label}: ${text}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || pointer.current !== undefined) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        pointer.current = e.pointerId
+        hold(control.number)
+        move(e)
+      }}
+      onPointerMove={(e) => {
+        if (pointer.current === e.pointerId) move(e)
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const steps = keySteps(e) / 100
+        if (steps === 0) return
+        e.preventDefault()
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onMove(clamp(x + steps, 0, 1), y)
+        else onMove(x, clamp(y + steps, 0, 1))
+      }}
+    >
+      <div ref={area} className={`area ${className}`}>
+        <div
+          className="area-point"
+          style={{ left: `${x * 100}%`, top: `${(1 - y) * 100}%`, background: pointColor }}
+        />
+      </div>
+      <span className="control-label">
+        {control.label} <span className="area-value">{text}</span>
+      </span>
+    </div>
+  )
+}
+
+export function XY({ surface, control, kind }: ControlProps<'xy'>) {
+  const value = (useControlValue(control.number) as Point | undefined) ?? kind.default
+  const { x, y } = kind
+  const part = (value: number, [min, max]: [number, number]) => (value - min) / (max - min)
+  const at = (part: number, [min, max]: [number, number]) => min + part * (max - min)
+  return (
+    <Area
+      control={control}
+      className="xy"
+      text={`${format(value.x, x, '')}, ${format(value.y, y, '')}`}
+      x={part(value.x, x)}
+      y={part(value.y, y)}
+      onMove={(px, py) => setControl(surface, control, { x: at(px, x), y: at(py, y) })}
+      onReset={() => setControl(surface, control, kind.default)}
+    />
+  )
+}
+
+const toLight = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+const toScreen = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+
+/** Hue and saturation, from 0 to 1. Black and white have no hue. */
+function hueAndSaturation({ red, green, blue }: LightColor): [number | undefined, number] {
+  const [r, g, b] = [toScreen(red), toScreen(green), toScreen(blue)]
+  const max = Math.max(r, g, b)
+  const range = max - Math.min(r, g, b)
+  if (range < 1e-4) return [undefined, 0]
+  const hue = max === r ? (g - b) / range : max === g ? 2 + (b - r) / range : 4 + (r - g) / range
+  return [((hue + 6) % 6) / 6, range / max]
+}
+
+function fromHue(hue: number, saturation: number): LightColor {
+  const part = (offset: number) => {
+    const k = (offset + hue * 6) % 6
+    return toLight(1 - saturation * clamp(Math.min(k, 4 - k), 0, 1))
+  }
+  return { red: part(5), green: part(3), blue: part(1) }
+}
+
+function cssColor({ red, green, blue }: LightColor) {
+  const [r, g, b] = [red, green, blue].map((v) => Math.round(toScreen(v) * 255))
+  return `rgb(${r} ${g} ${b})`
+}
+
+export function ColorPicker({ surface, control, kind }: ControlProps<'colorPicker'>) {
+  const value = (useControlValue(control.number) as LightColor | undefined) ?? kind.default
+  // Where the point is if the colour does not say.
+  const [lastHue, setLastHue] = useState(0)
+  const [hue, saturation] = hueAndSaturation(value)
+  // Red is at both ends.
+  const x = hue === undefined || (hue === 0 && lastHue === 1) ? lastHue : hue
+  return (
+    <Area
+      control={control}
+      className="colors"
+      text=""
+      x={x}
+      y={saturation}
+      pointColor={cssColor(value)}
+      onMove={(x, y) => {
+        setLastHue(x)
+        setControl(surface, control, fromHue(x, y))
+      }}
+      onReset={() => setControl(surface, control, kind.default)}
+    />
+  )
+}
+
+export function Select({ surface, control, kind }: ControlProps<'select'>) {
+  const value = (useControlValue(control.number) as string | undefined) ?? kind.default
+  const { options } = kind
+  const [columns, rows] = control.size
+  const set = (option: string) => setControl(surface, control, option)
+  // One button needs about as much room as a control.
+  const roomy = columns * rows >= options.length
+  return (
+    <div className="select-body">
+      {roomy ? (
+        <div
+          className="select-options"
+          role="radiogroup"
+          aria-label={control.label}
+          style={columns >= rows ? { gridAutoFlow: 'column', gridAutoColumns: '1fr' } : {}}
+        >
+          {options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={option === value}
+              onClick={() => set(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <select
+          aria-label={control.label}
+          value={value}
+          onChange={(e) => set(e.currentTarget.value)}
+        >
+          {options.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      )}
+      <span className="select-label">{control.label}</span>
     </div>
   )
 }

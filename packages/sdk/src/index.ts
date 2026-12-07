@@ -21,11 +21,15 @@ export {
 } from './color'
 export {
   type Button,
+  type ColorPicker,
   type Control,
   type Encoder,
   type Fader,
   type Pressable,
+  type Select,
   type TriggerButton,
+  type XY,
+  type XYValue,
 } from './control'
 export {
   defineFixture,
@@ -57,13 +61,16 @@ export { computed, onChange, signal, type Signal, type WritableSignal } from './
 export {
   surface,
   type ButtonOptions,
+  type ColorPickerOptions,
   type ControlOptions,
   type EncoderOptions,
   type FaderOptions,
   type Placement,
+  type SelectOptions,
   type Surface,
   type SurfaceOptions,
   type TriggerButtonOptions,
+  type XYOptions,
 } from './surface'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'

@@ -1,5 +1,5 @@
 import { type CSSProperties, useState } from 'react'
-import { Button, Encoder, Fader } from './controls'
+import { Button, ColorPicker, Encoder, Fader, Select, XY } from './controls'
 import { type ControlInfo, type Surface, useSurfaces } from './surfaces'
 
 export function SurfacesPanel() {
@@ -79,5 +79,11 @@ function ControlContent({ surface, control }: { surface: string; control: Contro
       return <Encoder surface={surface} control={control} kind={control.kind} />
     case 'button':
       return <Button surface={surface} control={control} kind={control.kind} />
+    case 'xy':
+      return <XY surface={surface} control={control} kind={control.kind} />
+    case 'colorPicker':
+      return <ColorPicker surface={surface} control={control} kind={control.kind} />
+    case 'select':
+      return <Select surface={surface} control={control} kind={control.kind} />
   }
 }

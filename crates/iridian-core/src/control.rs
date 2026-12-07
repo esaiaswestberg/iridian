@@ -1,6 +1,6 @@
 //! Surfaces and the controls on them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +66,18 @@ pub enum ControlKind {
         /// Whether a toggle is on at first.
         default: bool,
     },
+    Xy {
+        x: [f64; 2],
+        y: [f64; 2],
+        default: Point,
+    },
+    ColorPicker {
+        default: LightColor,
+    },
+    Select {
+        options: Vec<String>,
+        default: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +107,9 @@ impl ControlKind {
             Self::Button { mode, default } => {
                 (*mode != ButtonMode::Trigger).then_some(ControlValue::Bool(*default))
             }
+            Self::Xy { default, .. } => Some(ControlValue::Point(*default)),
+            Self::ColorPicker { default } => Some(ControlValue::Color(default.clone())),
+            Self::Select { default, .. } => Some(ControlValue::Text(default.clone())),
         }
     }
 
@@ -111,6 +126,23 @@ impl ControlKind {
             (Self::Button { mode, .. }, ControlValue::Bool(_)) => {
                 (*mode != ButtonMode::Trigger).then(|| value.clone())
             }
+            (Self::Xy { x, y, .. }, ControlValue::Point(point)) => {
+                Some(ControlValue::Point(Point {
+                    x: point.x.clamp(x[0], x[1]),
+                    y: point.y.clamp(y[0], y[1]),
+                }))
+            }
+            (Self::ColorPicker { .. }, ControlValue::Color(color)) => {
+                Some(ControlValue::Color(LightColor {
+                    red: color.red.clamp(0.0, 1.0),
+                    green: color.green.clamp(0.0, 1.0),
+                    blue: color.blue.clamp(0.0, 1.0),
+                    emitters: color.emitters.clone(),
+                }))
+            }
+            (Self::Select { options, .. }, ControlValue::Text(text)) => {
+                options.contains(text).then(|| value.clone())
+            }
             _ => None,
         }
     }
@@ -122,6 +154,26 @@ impl ControlKind {
 pub enum ControlValue {
     Bool(bool),
     Number(f64),
+    Text(String),
+    Point(Point),
+    Color(LightColor),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// As in the SDK: in amounts of light, from 0 to 1.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LightColor {
+    pub red: f64,
+    pub green: f64,
+    pub blue: f64,
+    /// The levels of emitters that it says something about.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub emitters: BTreeMap<String, f64>,
 }
 
 /// Something that is done to a control.

@@ -58,9 +58,30 @@ export type ControlKind =
       step: number
     }
   | { type: 'button'; mode: 'flash' | 'toggle' | 'trigger'; default: boolean }
+  | {
+      type: 'xy'
+      x: readonly [number, number]
+      y: readonly [number, number]
+      default: Point
+    }
+  | { type: 'colorPicker'; default: LightColor }
+  | { type: 'select'; options: readonly string[]; default: string }
+
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
+/** In amounts of light, from 0 to 1. */
+export interface LightColor {
+  readonly red: number
+  readonly green: number
+  readonly blue: number
+  readonly emitters?: Readonly<Record<string, number>>
+}
 
 /** Matches `ControlValue` in crates/iridian-core/src/control.rs. */
-export type ControlValue = number | boolean
+export type ControlValue = number | boolean | string | Point | LightColor
 
 /** Matches `Input` in crates/iridian-script/src/input.rs. */
 export type Input = { type: 'control'; control: number; input: ControlInput }
