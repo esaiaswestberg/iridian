@@ -1,4 +1,15 @@
 export {
+  color,
+  hsv,
+  kelvin,
+  mix,
+  rgb,
+  type Color,
+  type ColorInput,
+  type ColorName,
+  type EmitterLevels,
+} from './color'
+export {
   defineFixture,
   type AttributePath,
   type CellLayout,
