@@ -5,3 +5,8 @@ busy = { max-threads = 2 }
 [[profile.default.overrides]]
 filter = "package(iridian-show)"
 test-group = "busy"
+
+# These also measure when, so nothing else may run.
+[[profile.default.overrides]]
+filter = "binary_id(/^iridian-show::(midi|timecode|ltc|audio|link)$/)"
+threads-required = "num-test-threads"
