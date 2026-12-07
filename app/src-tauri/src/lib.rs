@@ -13,6 +13,7 @@ mod menu;
 mod outputs;
 mod panic;
 mod playback;
+mod programmer;
 mod project;
 mod recent;
 mod state;
@@ -52,6 +53,10 @@ pub fn run() {
             panic::set_blackout,
             panic::set_outputs_enabled,
             playback::play,
+            programmer::clear_programmer,
+            programmer::part_values,
+            programmer::program,
+            programmer::programmer_code,
             project::choose_project,
             project::open_project,
             state::connect,

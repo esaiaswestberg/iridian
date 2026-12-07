@@ -6,9 +6,9 @@ use iridian_core::{
     ShowGraph,
     generator::Now,
     graph::{CueStack, Effect, GraphId},
-    playback::{EffectStatus, PlaybackCommand, PlaybackStatus},
+    playback::{EffectStatus, PlaybackCommand, PlaybackStatus, Programmed, ProgrammerEdit},
 };
-use iridian_fixtures::Attribute;
+use iridian_fixtures::{Attribute, AttributeValue};
 
 use crate::cues::StackState;
 
@@ -23,6 +23,10 @@ pub struct Playback {
     pub stacks: Vec<StackState>,
     /// The fixture and the cell of each part, and the cues of each stack.
     parts: Vec<(String, Option<usize>)>,
+    /// What is set by hand.
+    programmer: Arc<Programmed>,
+    /// Where that is in the show.
+    pub programmed: Vec<(usize, Attribute, AttributeValue)>,
     cues: Vec<Vec<Arc<str>>>,
     /// Goes up whenever something is started.
     activations: u64,
@@ -158,6 +162,7 @@ impl Playback {
         });
         self.effects = effects.collect();
         self.adopt_stacks(show);
+        self.place_programmed(show);
     }
 
     fn adopt_stacks(&mut self, show: &ShowGraph) {
@@ -192,6 +197,21 @@ impl Playback {
             }
         });
         self.stacks = stacks.collect();
+    }
+
+    /// Finds what is set by hand in the show.
+    fn place_programmed(&mut self, show: &ShowGraph) {
+        let placed = self.programmer.iter().filter_map(|(place, value)| {
+            let mut fixtures = show.fixtures.iter();
+            let fixture = fixtures.find(|fixture| fixture.id == place.fixture)?;
+            let part = fixture
+                .parts
+                .iter()
+                .position(|part| part.cell == place.cell)?;
+            fixture.parts[part].initial.get(place.attribute)?;
+            Some((fixture.first_part + part, place.attribute, *value))
+        });
+        self.programmed = placed.collect();
     }
 
     /// Follows a command, at a time in seconds. Returns what else is to be done.
@@ -231,6 +251,20 @@ impl Playback {
                 }
             }
             PlaybackCommand::Bpm { .. } | PlaybackCommand::Tap { .. } => {}
+            PlaybackCommand::Program(edits) => {
+                let programmer = Arc::make_mut(&mut self.programmer);
+                for ProgrammerEdit { place, value } in edits {
+                    match value {
+                        Some(value) => programmer.insert(place.clone(), *value),
+                        None => programmer.remove(place),
+                    };
+                }
+                self.place_programmed(show);
+            }
+            PlaybackCommand::ClearProgrammer => {
+                self.programmer = Arc::default();
+                self.programmed.clear();
+            }
             PlaybackCommand::Go { stack, initial } => {
                 if let Some((state, stack)) = self.stack(show, stack)
                     && (state.fresh || !initial)
@@ -356,6 +390,7 @@ impl Playback {
         PlaybackStatus {
             effects: effects.collect(),
             stacks: stacks.collect(),
+            programmer: self.programmer.clone(),
         }
     }
 }

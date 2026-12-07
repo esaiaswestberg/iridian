@@ -8,6 +8,7 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   const script = useCore((core) => core.script)
   const locked = useCore((core) => core.lock.locked)
   const bpm = usePlayback((playback) => playback.bpm)
+  const programmed = usePlayback((playback) => playback.programmer.length)
   const outputs = useCore((core) => core.outputs.list)
   if (!api || !engine || !script) return <footer className="status-bar" />
 
@@ -23,6 +24,11 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
       <span>
         Tempo <span className="status-value">{bpm.toFixed(1)} BPM</span>
       </span>
+      {programmed > 0 && (
+        <button type="button" className="warning" onClick={() => showPanel(api, 'programmer')}>
+          Programmer: {programmed} set by hand
+        </button>
+      )}
       <button type="button" onClick={() => showPanel(api, 'log')}>
         Script <ScriptStatus script={script} />
         {script.typeErrors > 0 && (

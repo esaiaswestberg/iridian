@@ -74,6 +74,14 @@ impl Layer {
         }
     }
 
+    /// The one for what is done by hand.
+    pub(crate) fn programmer() -> Self {
+        Self {
+            blend: Some(Blend::Ltp),
+            ..Self::built_in(PROGRAMMER, 100.0)
+        }
+    }
+
     /// How it treats an attribute.
     pub fn blend(&self, attribute: Attribute) -> Blend {
         self.blend.unwrap_or(Blend::usual(attribute))

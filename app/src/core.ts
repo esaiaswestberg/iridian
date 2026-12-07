@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { useSyncExternalStore } from 'react'
+import type { LightColor } from './surfaces'
 
 /** What the core tells the UI. Matches `Snapshot` in src-tauri/src/state.rs. */
 export interface CoreState {
@@ -104,8 +105,28 @@ export interface Fixture {
   end: number
   position: [number, number, number]
   tags: string[]
+  /** Itself, followed by its cells. */
+  parts: Part[]
   location: Location | null
 }
+
+/** A fixture or one of its cells. */
+export interface Part {
+  name: string
+  attributes: Attribute[]
+}
+
+/** An attribute, and what it can be set to. Matches `AttributeView` in src-tauri/src/programmer.rs. */
+export interface Attribute {
+  name: string
+  kind: 'number' | 'color' | 'strobe' | 'options'
+  /** The lowest and the highest number. */
+  range: [number, number]
+  options: string[]
+}
+
+/** The value of an attribute. Matches `ValueView` there. */
+export type AttributeValue = number | string | LightColor
 
 export interface Group {
   name: string
@@ -128,6 +149,15 @@ export interface Playback {
   bpm: number
   effects: Effect[]
   stacks: CueStack[]
+  /** What is set by hand. */
+  programmer: Programmed[]
+}
+
+export interface Programmed {
+  /** The name of the fixture or cell. */
+  part: string
+  attribute: string
+  value: AttributeValue
 }
 
 export interface Effect {
@@ -162,7 +192,7 @@ type CoreEvent =
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
-let playback: Playback = { bpm: 120, effects: [], stacks: [] }
+let playback: Playback = { bpm: 120, effects: [], stacks: [], programmer: [] }
 let log: LogRecord[] = []
 const listeners = new Set<() => void>()
 
@@ -210,6 +240,26 @@ export function usePlayback<T>(select: (playback: Playback) => T): T {
 
 export function play(command: PlaybackCommand) {
   void invoke('play', { command })
+}
+
+/** Sets an attribute of fixtures and cells by hand. Without a value, that is taken back. */
+export function program(parts: string[], attribute: string, value: AttributeValue | null) {
+  void invoke('program', { parts, attribute, value })
+}
+
+/** Takes back everything that is set by hand. */
+export function clearProgrammer() {
+  void invoke('clear_programmer')
+}
+
+/** Code for what is set by hand on fixtures and cells, or on all if none are given. */
+export function programmerCode(parts: string[]) {
+  return invoke<string>('programmer_code', { parts })
+}
+
+/** What a fixture or cell is sent. */
+export function partValues(part: string) {
+  return invoke<Record<string, AttributeValue>>('part_values', { part })
 }
 
 /** The values of all fixtures, in the order of the code. */

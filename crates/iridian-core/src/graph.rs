@@ -409,6 +409,7 @@ fn check_layers(declarations: &[LayerDeclaration], problems: &mut Vec<Problem>) 
         .iter()
         .filter(|(name, _)| declarations.iter().all(|layer| layer.name != *name))
         .map(|(name, priority)| Layer::built_in(name, *priority))
+        .chain([Layer::programmer()])
         .collect();
     for declaration in declarations {
         let LayerDeclaration { name, priority, .. } = declaration;
@@ -442,7 +443,7 @@ fn check_effects(
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
     for declaration in declarations {
-        match find_layer(layers, &declaration.layer) {
+        match layer_for_code(layers, &declaration.layer) {
             Ok(layer) => effects.push(Effect {
                 name: declaration.name.as_str().into(),
                 layer,
@@ -475,7 +476,7 @@ fn check_stacks(
             actions: cue.actions.clone(),
             state: BTreeMap::new(),
         });
-        match find_layer(layers, &declaration.layer) {
+        match layer_for_code(layers, &declaration.layer) {
             Ok(layer) => stacks.push(CueStack {
                 name: declaration.name.as_str().into(),
                 layer,
@@ -489,6 +490,16 @@ fn check_stacks(
         }
     }
     stacks
+}
+
+/// The position of a layer that code can set values in.
+fn layer_for_code(layers: &[Layer], name: &str) -> Result<usize, String> {
+    if name == PROGRAMMER {
+        return Err(format!(
+            "The layer '{name}' is only for what is set by hand"
+        ));
+    }
+    find_layer(layers, name)
 }
 
 /// The position of a layer.
@@ -544,7 +555,7 @@ impl ShowGraph {
             } => {
                 let (layer, source) = match owner {
                     Owner::Layer { name } => {
-                        let layer = self.layer(name)?;
+                        let layer = layer_for_code(&self.layers, name)?;
                         (layer, PlaceOwner::Layer(layer))
                     }
                     Owner::Effect { name } => {
@@ -871,7 +882,7 @@ mod tests {
         ];
         let show = ShowGraph::build(&declarations).unwrap();
         let names: Vec<_> = show.layers.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["fx", "base", "also", "cues", "top"]);
+        assert_eq!(names, ["fx", "base", "also", "cues", "top", "programmer"]);
 
         let target = |layer: &str, attribute| Target::Attribute {
             owner: Owner::Layer { name: layer.into() },

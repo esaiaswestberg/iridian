@@ -35,6 +35,12 @@ Lists the fixtures with their patch, mode, position, tags and the values they ha
 
 Lists the cue stacks, with the current cue, the next one, how far the fade is, GO and BACK. Clicking a cue goes to it. Below are the effects, which can be started and stopped. All of it goes straight to the engine, so it works even if the code hangs.
 
+## Programmer
+
+Sets fixtures by hand, for focusing and testing. Select fixtures, cells or groups, and set what they can do. What is set is on top of everything else until it is cleared, also when the code changes or hangs, as the engine keeps it by the ids of fixtures. The status bar says so while there is anything, and in Show Lock the panel is marked as live.
+
+**Export as code** turns what is set on the selection, or on everything if there is none, into code to paste into a cue or anywhere else.
+
 ## Editor
 
 Edits the project's files. Folders and files that start with a dot are left out, and so is `node_modules`, but following a definition into them works, to read. Files are saved with ⌘S, and then reload like those saved elsewhere.

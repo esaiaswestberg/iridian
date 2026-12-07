@@ -1,7 +1,12 @@
 //! What the engine plays by itself, so that it carries on whatever the script does.
 
-use std::{collections::VecDeque, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 
+use iridian_fixtures::{Attribute, AttributeValue};
 use serde::Deserialize;
 
 /// The tempo until something sets it, in beats per minute.
@@ -51,6 +56,12 @@ pub enum PlaybackCommand {
         #[serde(default)]
         initial: bool,
     },
+    /// Sets values by hand, or takes them back. Code cannot do this.
+    #[serde(skip)]
+    Program(Vec<ProgrammerEdit>),
+    /// Takes back everything that was set by hand.
+    #[serde(skip)]
+    ClearProgrammer,
     /// Takes back everything that a stack sets.
     ReleaseStack {
         stack: String,
@@ -58,6 +69,26 @@ pub enum PlaybackCommand {
         fade: f64,
     },
 }
+
+/// Something to set by hand.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgrammerEdit {
+    pub place: ProgrammerPlace,
+    /// Nothing to take it back.
+    pub value: Option<AttributeValue>,
+}
+
+/// An attribute that can be set by hand. It may not be in the show.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ProgrammerPlace {
+    /// The id.
+    pub fixture: String,
+    pub cell: Option<usize>,
+    pub attribute: Attribute,
+}
+
+/// What is set by hand.
+pub type Programmed = BTreeMap<ProgrammerPlace, AttributeValue>;
 
 /// A point in time, and how the engine is doing.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +112,7 @@ pub struct PlaybackStatus {
     pub effects: Vec<EffectStatus>,
     /// In the order of the show.
     pub stacks: Vec<StackStatus>,
+    pub programmer: Arc<Programmed>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

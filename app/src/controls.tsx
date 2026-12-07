@@ -394,16 +394,18 @@ export function Button({ surface, control, kind }: ControlProps<'button'>) {
  * @param y From 0 at the bottom to 1 at the top.
  */
 function Area(props: {
-  control: ControlInfo
+  label: string
   className: string
   text: string
   x: number
   y: number
   pointColor?: string
   onMove: (x: number, y: number) => void
-  onReset: () => void
+  onReset?: () => void
+  onHold?: () => void
+  onRelease?: () => void
 }) {
-  const { control, className, text, x, y, pointColor, onMove, onReset } = props
+  const { label, className, text, x, y, pointColor, onMove, onReset, onHold, onRelease } = props
   const pointer = useRef<number>(undefined)
   const area = useRef<HTMLDivElement>(null)
   const move = (e: PointerEvent) => {
@@ -417,19 +419,19 @@ function Area(props: {
   const end = (e: PointerEvent) => {
     if (pointer.current !== e.pointerId) return
     pointer.current = undefined
-    release(control.number)
+    onRelease?.()
   }
   return (
     <div
       className="area-body"
       role="group"
       tabIndex={0}
-      aria-label={`${control.label}: ${text}`}
+      aria-label={`${label}: ${text}`}
       onPointerDown={(e) => {
         if (e.button !== 0 || pointer.current !== undefined) return
         e.currentTarget.setPointerCapture(e.pointerId)
         pointer.current = e.pointerId
-        hold(control.number)
+        onHold?.()
         move(e)
       }}
       onPointerMove={(e) => {
@@ -454,7 +456,7 @@ function Area(props: {
         />
       </div>
       <span className="control-label">
-        {control.label} <span className="area-value">{text}</span>
+        {label} <span className="area-value">{text}</span>
       </span>
     </div>
   )
@@ -467,7 +469,9 @@ export function XY({ surface, control, kind }: ControlProps<'xy'>) {
   const at = (part: number, [min, max]: [number, number]) => min + part * (max - min)
   return (
     <Area
-      control={control}
+      label={control.label}
+      onHold={() => hold(control.number)}
+      onRelease={() => release(control.number)}
       className="xy"
       text={`${format(value.x, x, '')}, ${format(value.y, y, '')}`}
       x={part(value.x, x)}
@@ -504,8 +508,16 @@ function cssColor({ red, green, blue }: LightColor) {
   return `rgb(${r} ${g} ${b})`
 }
 
-export function ColorPicker({ surface, control, kind }: ControlProps<'colorPicker'>) {
-  const value = (useControlValue(control.number) as LightColor | undefined) ?? kind.default
+/** Colours to choose from. */
+export function ColorArea(props: {
+  label: string
+  value: LightColor
+  onChange: (value: LightColor) => void
+  onReset?: () => void
+  onHold?: () => void
+  onRelease?: () => void
+}) {
+  const { value, onChange, ...rest } = props
   // Where the point is if the colour does not say.
   const [lastHue, setLastHue] = useState(0)
   const [hue, saturation] = hueAndSaturation(value)
@@ -513,7 +525,7 @@ export function ColorPicker({ surface, control, kind }: ControlProps<'colorPicke
   const x = hue === undefined || (hue === 0 && lastHue === 1) ? lastHue : hue
   return (
     <Area
-      control={control}
+      {...rest}
       className="colors"
       text=""
       x={x}
@@ -521,9 +533,22 @@ export function ColorPicker({ surface, control, kind }: ControlProps<'colorPicke
       pointColor={cssColor(value)}
       onMove={(x, y) => {
         setLastHue(x)
-        setControl(surface, control, fromHue(x, y))
+        onChange(fromHue(x, y))
       }}
+    />
+  )
+}
+
+export function ColorPicker({ surface, control, kind }: ControlProps<'colorPicker'>) {
+  const value = (useControlValue(control.number) as LightColor | undefined) ?? kind.default
+  return (
+    <ColorArea
+      label={control.label}
+      value={value}
+      onChange={(value) => setControl(surface, control, value)}
       onReset={() => setControl(surface, control, kind.default)}
+      onHold={() => hold(control.number)}
+      onRelease={() => release(control.number)}
     />
   )
 }

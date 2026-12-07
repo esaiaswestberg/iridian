@@ -10,7 +10,7 @@ use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots,
     generator::{Clocks, Now, Scope},
     graph::PlaceOwner,
-    layer::{self, Merge},
+    layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
 };
@@ -155,6 +155,9 @@ impl Renderer {
             .advance(show, now, self.tempo.bpm(), |n| number(parameters, n));
         for index in 0..show.layers.len() {
             self.merge_layer(show, overlay, index, now);
+            if show.layers[index].name == PROGRAMMER {
+                self.merge_programmer(show, index);
+            }
         }
         let master = self.parameter(GRAND_MASTER).unwrap_or(1.0).clamp(0.0, 1.0);
         for fixture in &show.fixtures {
@@ -308,6 +311,15 @@ impl Renderer {
             self.merge_values(show, overlay, bucket, layer, weight, source.now, now.time);
         }
         self.sources = sources;
+    }
+
+    /// Puts what is set by hand on top of the layers below.
+    fn merge_programmer(&mut self, show: &ShowGraph, layer: usize) {
+        let values = std::mem::take(&mut self.playback.programmed);
+        for (part, attribute, value) in &values {
+            self.merge(show, layer, *part, *attribute, *value, 1.0);
+        }
+        self.playback.programmed = values;
     }
 
     /// Puts the values of a cue stack on top of those below.

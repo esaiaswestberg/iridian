@@ -4,7 +4,10 @@ use iridian_core::playback::{PlaybackCommand, StackStatus};
 use iridian_show::Session;
 use serde::Serialize;
 
-use crate::state::State;
+use crate::{
+    programmer::{self, ProgrammedView},
+    state::State,
+};
 
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct PlaybackView {
@@ -13,6 +16,8 @@ pub struct PlaybackView {
     /// In the order of the code.
     effects: Vec<EffectView>,
     stacks: Vec<StackView>,
+    /// What is set by hand.
+    programmer: Vec<ProgrammedView>,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -56,6 +61,7 @@ impl PlaybackView {
             bpm: (moment.bpm * 10.0).round() / 10.0,
             effects: effects.collect(),
             stacks: stacks.collect(),
+            programmer: programmer::view(&show, &moment.playback.programmer),
         }
     }
 }
