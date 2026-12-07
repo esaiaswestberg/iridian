@@ -5,7 +5,23 @@ Iridian has two playback models that work together:
 - **Generators and effects:** functions of time and beat, composed with operators. Covered on this page.
 - **Cue stacks:** classic stored looks with crossfades. See [Cue stacks](cues.md).
 
-Both write into **layers**, which the engine merges every frame.
+Both write into **layers**, which the engine merges every frame. [club-show](https://github.com/esaiaswestberg/iridian/tree/main/examples/club-show) is an example of all of it.
+
+<!--
+```ts
+import { fixture, gen, group, surface } from '@iridian/sdk'
+import { ledBar, MovingWash } from '@iridian/fixtures-generic'
+
+const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
+const bars = group('bars', [fixture(ledBar(8), { id: 'bar1', patch: '1.101', mode: 'rgb' })])
+const main = surface('Main')
+const speed = main.fader('Speed', { at: [0, 0], range: [60, 180] })
+const fader = main.fader('Level', { at: [1, 0] })
+const master = main.fader('Master', { at: [2, 0] })
+const fxButton = main.button('Effect', { at: [3, 0] })
+const tapButton = main.button('Tap', { at: [4, 0], mode: 'trigger' })
+```
+-->
 
 ## Generators
 
