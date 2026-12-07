@@ -17,7 +17,7 @@ Outputs are configured in `iridian.json` (or in the **Outputs & devices** panel,
 | `artnet` | Art-Net 4. Unicast to `host` or broadcast. Supports ArtPoll discovery and ArtSync |
 | `sacn` | E1.31. Multicast or unicast, configurable priority and source name, with universe sync |
 | `enttec-pro` | Enttec DMX USB Pro / Pro Mk2 (first port only) |
-| `open-dmx` | Enttec Open DMX and other plain FTDI adapters (timing is best-effort) |
+| `open-dmx` | Enttec Open DMX and other plain FTDI adapters. They cannot be told from other serial adapters, so they need a `device` |
 | `dmxking` | DMXking ultraDMX family, with one or two universes |
 | `udmx` | Anyma uDMX and clones |
 | `eurolite` | Eurolite USB-DMX512 PRO. The MK2 cannot be told from other serial adapters, so it needs a `device` |
@@ -58,6 +58,8 @@ When an output is disabled or the project closes, Iridian ends its sACN streams,
 USB interfaces need no drivers. Set `device` to the serial number of the interface, which is usually printed on it, or to the path of its serial port, such as `/dev/cu.usbserial-EN123456`. If it is `"auto"` or left out, Iridian uses the only interface of that type, and asks for a serial number if there are several.
 
 An interface can be unplugged and plugged in again at any time. Many interfaces keep sending the last values they got by themselves, even after the output is disabled.
+
+Open DMX interfaces do nothing by themselves, so the computer times every frame. They get at most about 39 frames per second, and fewer if the computer is busy, which may be seen as flicker. They stop sending when the output is disabled, and most fixtures then go dark or hold. For shows that matter, use an interface that does its own timing.
 
 > USB output has been tested without hardware only ([#156](https://github.com/esaiaswestberg/iridian/issues/156)). The second port of the Pro Mk2 does not work yet, as [Enttec provides its API only on request](https://support.enttec.com/legacy-product/dmx-usb-pro-mk2-70314/dmx-usb-pro-mk2-api).
 

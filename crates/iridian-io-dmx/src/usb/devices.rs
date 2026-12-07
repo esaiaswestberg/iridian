@@ -9,13 +9,14 @@ pub enum UsbKind {
     EnttecPro,
     Dmxking,
     Eurolite,
+    OpenDmx,
 }
 
 impl UsbKind {
     /// How many universes an interface can have.
     pub fn max_universes(self) -> usize {
         match self {
-            Self::EnttecPro | Self::Eurolite => 1,
+            Self::EnttecPro | Self::Eurolite | Self::OpenDmx => 1,
             Self::Dmxking => 2,
         }
     }
@@ -25,6 +26,7 @@ impl UsbKind {
             Self::EnttecPro => "Enttec DMX USB Pro",
             Self::Dmxking => "DMXking interface",
             Self::Eurolite => "Eurolite USB-DMX512 PRO",
+            Self::OpenDmx => "Open DMX interface",
         }
     }
 
@@ -37,6 +39,8 @@ impl UsbKind {
             Self::Dmxking => device.is_dmxking(),
             // The MK2 looks like any other serial adapter.
             Self::Eurolite => device.id == EUROLITE,
+            // Most also look like any other serial adapter.
+            Self::OpenDmx => device.product.contains("open dmx"),
         }
     }
 }
@@ -44,6 +48,7 @@ impl UsbKind {
 /// The ultraDMX MAX, which has an id of its own.
 const DMXKING_MAX: (u16, u16) = (0x1fc9, 0x0094);
 
+const SERIAL_ADAPTER: (u16, u16) = (0x0403, 0x6001);
 const EUROLITE: (u16, u16) = (0x04d8, 0xfa63);
 
 /// A USB device with a serial port. The texts are in lower case.
@@ -97,7 +102,21 @@ pub(super) fn choose<'a>(
     }
     let found: Vec<_> = devices.iter().filter(|d| kind.recognises(d)).collect();
     match found[..] {
-        [] => Err(format!("no {} is plugged in", kind.name())),
+        [] => {
+            let mut error = format!("no {} was found", kind.name());
+            // It may be one of those that cannot be told from a device that is not for DMX at all.
+            let adapters = devices.iter().filter(|d| d.id == SERIAL_ADAPTER);
+            let others = [UsbKind::EnttecPro, UsbKind::Dmxking];
+            let serials: Vec<_> = adapters
+                .filter(|d| !others.iter().any(|kind| kind.recognises(d)))
+                .map(|d| d.serial.to_uppercase())
+                .collect();
+            if matches!(kind, UsbKind::Eurolite | UsbKind::OpenDmx) && !serials.is_empty() {
+                error += ". If it is one of these, set `device` to its serial number: ";
+                error += &serials.join(", ");
+            }
+            Err(error)
+        }
         [device] => Ok(device),
         // Guessing could send a universe to the wrong fixtures.
         _ => {
@@ -116,7 +135,7 @@ mod tests {
 
     fn device(manufacturer: &str, product: &str, serial: &str) -> SerialDevice {
         SerialDevice {
-            id: (0x0403, 0x6001),
+            id: SERIAL_ADAPTER,
             path: format!("/dev/cu.usbserial-{serial}"),
             serial: serial.into(),
             manufacturer: manufacturer.into(),
@@ -134,7 +153,7 @@ mod tests {
         let found = choose(UsbKind::EnttecPro, None, &devices).unwrap();
         assert_eq!(found.serial, "en3");
         let error = choose(UsbKind::EnttecPro, None, &devices[..2]).unwrap_err();
-        assert_eq!(error, "no Enttec DMX USB Pro is plugged in");
+        assert_eq!(error, "no Enttec DMX USB Pro was found");
     }
 
     #[test]
@@ -162,6 +181,18 @@ mod tests {
         assert_eq!(choose(UsbKind::Eurolite, None, &devices), Ok(&first));
         choose(UsbKind::Eurolite, None, &devices[..1]).unwrap_err();
         assert_eq!(choose(UsbKind::Eurolite, Some("A1"), &devices), Ok(&mk2));
+    }
+
+    #[test]
+    fn a_plain_serial_adapter_is_only_used_if_asked_for() {
+        let devices = [
+            device("ftdi", "ft232r usb uart", "a1"),
+            device("enttec", "dmx usb pro", "en2"),
+        ];
+        let error = choose(UsbKind::OpenDmx, None, &devices).unwrap_err();
+        assert!(error.ends_with("serial number: A1"), "{error}");
+        let found = choose(UsbKind::OpenDmx, Some("A1"), &devices);
+        assert_eq!(found, Ok(&devices[0]));
     }
 
     #[test]
