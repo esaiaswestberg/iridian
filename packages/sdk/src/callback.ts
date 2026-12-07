@@ -21,6 +21,13 @@ const START: Moment = {
   applied: 0,
   effects: [],
   stacks: [],
+  transport: {
+    source: 'internal',
+    position: 0,
+    timecode: '00:00:00:00',
+    playing: false,
+    signal: 'none',
+  },
 }
 let current = insideIridian ? bridge().now() : START
 

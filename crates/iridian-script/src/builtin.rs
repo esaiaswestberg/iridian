@@ -21,7 +21,7 @@ macro_rules! files {
 const FILES: &[(&str, &str)] = files! {
     "sdk":
         "index.ts" "attribute.ts" "binding.ts" "bridge.ts" "callback.ts" "color.ts" "control.ts" "cue.ts" "definition.ts" "effect.ts" "fixture.ts"
-        "frame.ts" "generator.ts" "group.ts" "input.ts" "layer.ts" "midi.ts" "osc.ts" "output.ts" "parameter.ts" "playback.ts" "recording.ts" "rig.ts" "select.ts" "signal.ts" "surface.ts" "tempo.ts" "timer.ts" "universe.ts"
+        "frame.ts" "generator.ts" "group.ts" "input.ts" "layer.ts" "midi.ts" "osc.ts" "output.ts" "parameter.ts" "playback.ts" "recording.ts" "rig.ts" "select.ts" "signal.ts" "surface.ts" "tempo.ts" "timer.ts" "transport.ts" "universe.ts"
         "vector.ts";
     "fixtures-generic": "index.ts";
 };

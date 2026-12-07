@@ -127,6 +127,7 @@
     declareEffect: (effect) => ops.op_declare_effect(effect, ...caller()),
     declareCueStack: (stack) => ops.op_declare_cue_stack(stack, ...caller()),
     addCue: (stack, timing, releases, actions) => ops.op_add_cue(stack, timing, releases, actions),
+    declareTransport: (transport) => ops.op_declare_transport(transport),
     declareSurface: (name, columns, rows, color) =>
       ops.op_declare_surface(name, columns, rows, color, ...caller()),
     declareControl: (control) => ops.op_declare_control(control, ...caller()),

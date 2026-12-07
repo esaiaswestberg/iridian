@@ -13,6 +13,7 @@ use iridian_core::{
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
+    transport::ClockSample,
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
@@ -20,6 +21,7 @@ use crate::{
     Tick, Universes,
     playback::{Playback, Source, SourceKind},
     tempo::Tempo,
+    transport::Transport,
 };
 
 /// Values that replace those that the show was loaded with.
@@ -54,6 +56,7 @@ pub struct Renderer {
     universes: Universes,
     blackout: bool,
     tempo: Tempo,
+    transport: Transport,
     /// The last tempo that was in its parameter.
     declared_bpm: Option<f32>,
     applied: Applied,
@@ -100,7 +103,7 @@ impl Renderer {
         from: Option<Applied>,
         time: Duration,
     ) {
-        self.playback.adopt(show);
+        self.adopt(show);
         self.follow(show, vec![command.clone()], time.as_secs_f64());
         // Code that is already replaced can still be running.
         if let Some(from) = from
@@ -108,6 +111,16 @@ impl Renderer {
         {
             self.applied = from;
         }
+    }
+
+    fn adopt(&mut self, show: &ShowGraph) {
+        self.playback.adopt(show);
+        self.transport.adopt(show);
+    }
+
+    /// A clock has said where it is, at a time in seconds.
+    pub fn receive_clock(&mut self, at: f64, sample: &ClockSample) {
+        self.transport.receive(at, sample);
     }
 
     /// Follows commands, and those that follow from them.
@@ -119,6 +132,7 @@ impl Renderer {
                 None => return,
                 Some(PlaybackCommand::Bpm { bpm }) => self.tempo.set_bpm(bpm, time),
                 Some(PlaybackCommand::Tap { at }) => self.tempo.tap(at),
+                Some(command) if self.transport.execute(&command, time) => {}
                 Some(command) => queue.extend(self.playback.execute(show, &command, time)),
             }
         }
@@ -133,16 +147,18 @@ impl Renderer {
             declared_bpm: self.declared_bpm,
             applied: self.applied,
             playback: Arc::new(self.playback.status(show, time)),
+            transport: self.transport.status(time.as_secs_f64()),
         }
     }
 
     pub fn render(&mut self, show: &ShowGraph, overlay: &[OverlayValue], tick: Tick) -> Frame {
         self.universes.clear();
-        self.playback.adopt(show);
+        self.adopt(show);
         self.prepare(show, overlay);
         self.follow_tempo(tick);
         self.frames += 1;
         let time = tick.time.as_secs_f64();
+        self.transport.step(time);
         let now = Now {
             frame: self.frames,
             time,

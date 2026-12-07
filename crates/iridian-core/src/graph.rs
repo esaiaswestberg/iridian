@@ -22,6 +22,7 @@ use crate::{
         CueStackDeclaration, CueTiming, Declarations, EffectDeclaration, FixtureDeclaration,
         FixturePatch, GroupDeclaration, Owner, Target, Value, part_name,
     },
+    transport::TransportConfig,
 };
 
 /// Something wrong with what a script declared.
@@ -141,6 +142,8 @@ impl GraphId {
 #[derive(Clone, Debug)]
 pub struct ShowGraph {
     pub id: GraphId,
+    /// Whether there is code for it, and not just nothing yet.
+    pub from_code: bool,
     pub fixtures: Vec<Fixture>,
     /// How many parts all fixtures have.
     pub parts: usize,
@@ -150,13 +153,17 @@ pub struct ShowGraph {
     pub layers: Vec<Layer>,
     pub effects: Vec<Effect>,
     pub cue_stacks: Vec<CueStack>,
+    pub transport: TransportConfig,
     pub writes: Vec<PlacedWrite>,
 }
 
 impl Default for ShowGraph {
     /// An empty show.
     fn default() -> Self {
-        Self::build(&Declarations::default()).expect("nothing can be wrong with it")
+        Self {
+            from_code: false,
+            ..Self::build(&Declarations::default()).expect("nothing can be wrong with it")
+        }
     }
 }
 
@@ -193,10 +200,12 @@ impl ShowGraph {
         let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
         let mut show = Self {
             id: GraphId::new(),
+            from_code: true,
             parts,
             layers,
             effects,
             cue_stacks,
+            transport: declarations.transport.clone(),
             writes: Vec::new(),
             groups: declarations.groups.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),

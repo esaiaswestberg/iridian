@@ -8,6 +8,8 @@ pub mod layer;
 mod location;
 pub mod playback;
 pub mod show;
+pub mod timecode;
+pub mod transport;
 
 pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaration, Surfaces};
 pub use frame::{Frame, InvalidUniverse, Slots, UNIVERSE_SIZE, UniverseFrame, UniverseId};

@@ -1,0 +1,299 @@
+//! Where the show is in time.
+
+use iridian_core::{
+    ShowGraph,
+    graph::GraphId,
+    playback::PlaybackCommand,
+    transport::{ClockSample, ClockSignal, ClockSource, TransportConfig, TransportStatus},
+};
+
+use crate::follower::{Follower, Outcome};
+
+/// Outlasts the code. All times are in seconds.
+#[derive(Default)]
+pub struct Transport {
+    /// Which show this is for.
+    show: Option<GraphId>,
+    /// How many versions of the code there have been.
+    versions: u64,
+    /// What the code says, and what is used instead if that was changed since.
+    declared: TransportConfig,
+    config: TransportConfig,
+    position: f64,
+    playing: bool,
+    /// When the position was last brought up to date.
+    last: f64,
+    follower: Follower,
+    /// Whether it has gone somewhere else since.
+    moved: bool,
+    /// How it got to where it is.
+    step: Step,
+}
+
+/// What has happened to the transport in a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Step {
+    /// Where it was before.
+    pub from: f64,
+    pub to: f64,
+    /// Whether it has gone there at once, without playing what is in between.
+    pub jumped: bool,
+    pub playing: bool,
+}
+
+impl Transport {
+    /// Starts to use another version of the show, if it is one. The transport carries on.
+    pub fn adopt(&mut self, show: &ShowGraph) {
+        if self.show == Some(show.id) {
+            return;
+        }
+        self.show = Some(show.id);
+        self.versions += u64::from(show.from_code);
+        let before = std::mem::replace(&mut self.declared, show.transport.clone());
+        let declared = self.declared.clone();
+        // What is still the same may have been changed since on purpose.
+        if declared.source != before.source {
+            self.set_source(declared.source);
+        }
+        if declared.freewheel != before.freewheel {
+            self.config.freewheel = declared.freewheel;
+        }
+        self.config.frame_rate = declared.frame_rate;
+    }
+
+    fn set_source(&mut self, source: ClockSource) {
+        if source != self.config.source {
+            self.config.source = source;
+            self.follower = Follower::default();
+            // Until there is timecode.
+            self.playing &= !source.is_external();
+        }
+    }
+
+    /// Follows a command, as of a time. Returns whether it is for the transport.
+    pub fn execute(&mut self, command: &PlaybackCommand, time: f64) -> bool {
+        let applies = |initial: bool| !initial || self.versions <= 1;
+        let external = self.config.source.is_external();
+        match command {
+            PlaybackCommand::TransportPlay { initial } => {
+                if applies(*initial) && !external {
+                    self.advance(time);
+                    self.playing = true;
+                }
+            }
+            PlaybackCommand::TransportPause { initial } => {
+                if applies(*initial) && !external {
+                    self.advance(time);
+                    self.playing = false;
+                }
+            }
+            PlaybackCommand::TransportSeek { to, initial } => {
+                if applies(*initial)
+                    && !external
+                    && let Ok(position) = to.resolve(self.config.frame_rate)
+                {
+                    self.advance(time);
+                    self.position = position;
+                    self.moved = true;
+                }
+            }
+            PlaybackCommand::TransportSource { source } => self.set_source(*source),
+            PlaybackCommand::TransportFreewheel { seconds } => self.config.freewheel = *seconds,
+            _ => return false,
+        }
+        true
+    }
+
+    /// A clock has said where it is, at a time.
+    pub fn receive(&mut self, at: f64, sample: &ClockSample) {
+        if sample.source == self.config.source
+            && sample.position.is_finite()
+            && self.follower.receive(at, sample) == Outcome::Moved
+        {
+            self.moved = true;
+        }
+    }
+
+    /// Brings the position up to date.
+    fn advance(&mut self, time: f64) {
+        let since = (time - self.last).max(0.0);
+        self.last = self.last.max(time);
+        if !self.config.source.is_external() {
+            if self.playing {
+                self.position += since;
+            }
+            return;
+        }
+        self.follower.advance(time, self.config.freewheel);
+        if let Some(position) = self.follower.position(time) {
+            // Small corrections must not make anything happen twice.
+            self.position = match self.moved || !self.playing {
+                true => position,
+                false => position.max(self.position),
+            };
+        }
+        self.playing = self.follower.is_running();
+    }
+
+    /// Moves on to the next frame.
+    pub fn step(&mut self, time: f64) -> Step {
+        self.advance(time);
+        let from = self.step.to;
+        self.step = Step {
+            from,
+            to: self.position,
+            jumped: std::mem::take(&mut self.moved) && self.position != from,
+            playing: self.playing,
+        };
+        self.step
+    }
+
+    /// How it is going to be at a time.
+    pub fn status(&self, time: f64) -> TransportStatus {
+        let external = self.config.source.is_external();
+        let speed = match external {
+            true => self.follower.speed(),
+            false => 1.0,
+        };
+        let ahead = match self.playing {
+            true => (time - self.last).max(0.0) * speed,
+            false => 0.0,
+        };
+        TransportStatus {
+            source: self.config.source,
+            frame_rate: self.config.frame_rate,
+            position: self.position + ahead,
+            playing: self.playing,
+            signal: match external {
+                true => self.follower.signal(time),
+                false => ClockSignal::None,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iridian_core::{show::Declarations, transport::TimeInput};
+
+    use super::*;
+
+    fn show(source: ClockSource) -> ShowGraph {
+        let transport = TransportConfig {
+            source,
+            ..Default::default()
+        };
+        let declarations = Declarations {
+            transport,
+            ..Default::default()
+        };
+        ShowGraph::build(&declarations).unwrap()
+    }
+
+    fn seek(to: f64) -> PlaybackCommand {
+        PlaybackCommand::TransportSeek {
+            to: TimeInput::Seconds(to),
+            initial: false,
+        }
+    }
+
+    const PLAY: PlaybackCommand = PlaybackCommand::TransportPlay { initial: false };
+    const PAUSE: PlaybackCommand = PlaybackCommand::TransportPause { initial: false };
+
+    #[test]
+    fn it_plays_pauses_and_seeks() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Internal));
+        assert_eq!(transport.step(5.0).to, 0.0);
+        transport.execute(&PLAY, 10.0);
+        assert_eq!(transport.step(10.0).to, 0.0);
+        let step = transport.step(11.0);
+        assert_eq!((step.from, step.to, step.jumped), (0.0, 1.0, false));
+        assert_eq!(transport.status(11.5).position, 1.5);
+        transport.execute(&seek(60.0), 12.0);
+        let step = transport.step(12.0);
+        assert_eq!((step.from, step.to, step.jumped), (1.0, 60.0, true));
+        assert_eq!(transport.step(12.5).to, 60.5);
+        transport.execute(&PAUSE, 13.0);
+        assert_eq!(transport.step(13.0).to, 61.0);
+        let step = transport.step(20.0);
+        assert_eq!((step.to, step.playing), (61.0, false));
+        assert_eq!(transport.status(30.0).timecode().to_string(), "00:01:01:00");
+    }
+
+    #[test]
+    fn it_carries_on_when_the_code_changes() {
+        let mut transport = Transport::default();
+        // Before there is any code.
+        transport.adopt(&ShowGraph::default());
+        let play = PlaybackCommand::TransportPlay { initial: true };
+        let start = PlaybackCommand::TransportSeek {
+            to: TimeInput::Timecode("00:00:10:00".into()),
+            initial: true,
+        };
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&start, 0.0);
+        transport.execute(&play, 0.0);
+        assert_eq!(transport.step(1.0).to, 11.0);
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&start, 2.0);
+        assert_eq!(transport.step(2.0).to, 12.0);
+        transport.execute(&PAUSE, 2.0);
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&play, 3.0);
+        assert!(!transport.step(3.0).playing);
+    }
+
+    #[test]
+    fn a_source_that_was_changed_stays_until_the_code_says_otherwise() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Mtc));
+        let source = ClockSource::Internal;
+        transport.execute(&PlaybackCommand::TransportSource { source }, 1.0);
+        transport.adopt(&show(ClockSource::Mtc));
+        assert_eq!(transport.status(1.0).source, ClockSource::Internal);
+        transport.adopt(&show(ClockSource::Ltc));
+        assert_eq!(transport.status(1.0).source, ClockSource::Ltc);
+    }
+
+    #[test]
+    fn it_follows_timecode() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&seek(5.0), 0.0);
+        transport.execute(&PLAY, 0.0);
+        transport.step(1.0);
+        transport.adopt(&show(ClockSource::Mtc));
+        // It stays where it is until there is some.
+        let step = transport.step(2.0);
+        assert_eq!((step.to, step.playing), (6.0, false));
+        transport.execute(&PLAY, 2.0);
+        transport.execute(&seek(99.0), 2.0);
+        assert_eq!(transport.step(2.0).to, 6.0);
+
+        let sample = |source, position| ClockSample {
+            source,
+            position,
+            running: true,
+            interval: 0.04,
+            frame: 0.04,
+        };
+        transport.receive(2.0, &sample(ClockSource::Ltc, 500.0));
+        assert_eq!(transport.step(2.1).to, 6.0);
+        let mut last = 0.0;
+        for i in 0..100 {
+            let time = 3.0 + f64::from(i) * 0.04;
+            transport.receive(time, &sample(ClockSource::Mtc, 100.0 + time));
+            let step = transport.step(time + 0.01);
+            assert!((step.to - 100.01 - time).abs() < 1e-3 && step.playing);
+            assert_eq!(step.jumped, i == 0);
+            assert!(step.to >= last);
+            last = step.to;
+        }
+        // The last one was at 6.96.
+        assert!((transport.step(7.5).to - 107.5).abs() < 1e-6);
+        let held = transport.step(8.5);
+        assert!((held.to - 107.96).abs() < 1e-6 && !held.playing && !held.jumped);
+        assert_eq!(transport.step(20.0).to, held.to);
+    }
+}

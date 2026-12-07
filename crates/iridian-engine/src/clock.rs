@@ -16,7 +16,11 @@ pub struct MonotonicClock(Instant);
 
 impl MonotonicClock {
     pub fn new() -> Self {
-        Self(Instant::now())
+        Self::since(Instant::now())
+    }
+
+    pub fn since(start: Instant) -> Self {
+        Self(start)
     }
 }
 

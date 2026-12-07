@@ -1,6 +1,9 @@
 //! Shows the UI effects and cue stacks, and plays them.
 
-use iridian_core::playback::{PlaybackCommand, StackStatus};
+use iridian_core::{
+    playback::{PlaybackCommand, StackStatus},
+    transport::{ClockSignal, ClockSource, TransportStatus},
+};
 use iridian_show::Session;
 use serde::Serialize;
 
@@ -18,6 +21,29 @@ pub struct PlaybackView {
     stacks: Vec<StackView>,
     /// What is set by hand.
     programmer: Vec<ProgrammedView>,
+    transport: TransportView,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize)]
+struct TransportView {
+    source: ClockSource,
+    timecode: String,
+    /// In seconds.
+    position: f64,
+    playing: bool,
+    signal: ClockSignal,
+}
+
+impl From<&TransportStatus> for TransportView {
+    fn from(status: &TransportStatus) -> Self {
+        Self {
+            source: status.source,
+            timecode: status.timecode().to_string(),
+            position: status.position,
+            playing: status.playing,
+            signal: status.signal,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -62,6 +88,7 @@ impl PlaybackView {
             effects: effects.collect(),
             stacks: stacks.collect(),
             programmer: programmer::view(&show, &moment.playback.programmer),
+            transport: (&moment.transport).into(),
         }
     }
 }

@@ -9,6 +9,8 @@ use std::{
 use iridian_fixtures::{Attribute, AttributeValue};
 use serde::Deserialize;
 
+use crate::transport::{ClockSource, TimeInput, TransportStatus};
+
 /// The tempo until something sets it, in beats per minute.
 pub const DEFAULT_BPM: f64 = 120.0;
 
@@ -74,6 +76,28 @@ pub enum PlaybackCommand {
         /// How long it takes, in seconds.
         fade: f64,
     },
+    /// Has the transport run, unless something else decides that.
+    TransportPlay {
+        /// Whether this is only for when the first code of a show is loaded.
+        #[serde(default)]
+        initial: bool,
+    },
+    TransportPause {
+        #[serde(default)]
+        initial: bool,
+    },
+    TransportSeek {
+        to: TimeInput,
+        #[serde(default)]
+        initial: bool,
+    },
+    TransportSource {
+        source: ClockSource,
+    },
+    /// Sets how long the transport carries on without timecode, in seconds.
+    TransportFreewheel {
+        seconds: f64,
+    },
 }
 
 /// Something to set by hand.
@@ -109,6 +133,7 @@ pub struct Moment {
     /// The last command that the engine has followed.
     pub applied: Applied,
     pub playback: Arc<PlaybackStatus>,
+    pub transport: TransportStatus,
 }
 
 /// How what is being played is doing.
@@ -166,6 +191,7 @@ impl Default for Moment {
             declared_bpm: None,
             applied: Applied::default(),
             playback: Arc::default(),
+            transport: TransportStatus::default(),
         }
     }
 }

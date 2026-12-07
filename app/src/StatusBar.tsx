@@ -1,5 +1,5 @@
 import type { DockviewApi } from 'dockview-react'
-import { type CoreState, useCore, usePlayback } from './core'
+import { type ClockSource, type CoreState, type Transport, useCore, usePlayback } from './core'
 import { showPanel } from './panels'
 
 /** See docs/architecture/app.md for what else it will show. */
@@ -8,6 +8,7 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   const script = useCore((core) => core.script)
   const locked = useCore((core) => core.lock.locked)
   const bpm = usePlayback((playback) => playback.bpm)
+  const transport = usePlayback((playback) => playback.transport)
   const programmed = usePlayback((playback) => playback.programmer.length)
   const outputs = useCore((core) => core.outputs.list)
   if (!api || !engine || !script) return <footer className="status-bar" />
@@ -21,6 +22,7 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
           {engine.fps ?? '–'} fps, {engine.late} late
         </span>
       </span>
+      <TransportStatus transport={transport} />
       <span>
         Tempo <span className="status-value">{bpm.toFixed(1)} BPM</span>
       </span>
@@ -51,6 +53,32 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
         ))}
       </button>
     </footer>
+  )
+}
+
+const SOURCES: Record<ClockSource, string> = {
+  internal: 'Internal',
+  audio: 'Audio',
+  mtc: 'MTC',
+  ltc: 'LTC',
+  'artnet-tc': 'Art-Net',
+}
+
+function TransportStatus({ transport }: { transport: Transport }) {
+  const { source, timecode, playing, signal } = transport
+  const external = source !== 'internal' && source !== 'audio'
+  const state = !external
+    ? playing
+      ? 'Playing'
+      : 'Paused'
+    : { none: 'No timecode', present: 'Following timecode', freewheel: 'Freewheeling' }[signal]
+  return (
+    <span title={state}>
+      {SOURCES[source]}{' '}
+      <span className={external && signal !== 'present' ? 'warning' : 'status-value'}>
+        {timecode}
+      </span>
+    </span>
   )
 }
 
