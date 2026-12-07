@@ -15,7 +15,7 @@ const song = cueStack('Song', {
       pars.dimmer.set(() => level.value)
       level.value = 0.5
     }),
-    cue('Out', { fade: 4, release: true }),
+    cue('Out', { delay: 1, fades: { color: 1 }, follow: 'beat', fade: 4, release: true }),
   ],
 })
 const any: CueStack = cueStack('Other', { cues: [cue('A')] })
@@ -32,6 +32,11 @@ console.log(current)
 song.goTo('Chorus')
 // @ts-expect-error: use goTo()
 song.current = 'Verse'
+cue('x', { follow: 2 })
+// @ts-expect-error: not a beat
+cue('x', { follow: 'bar' })
+// @ts-expect-error: no such attribute
+cue('x', { fades: { colour: 2 } })
 // @ts-expect-error: not a cue
 cueStack('x', { cues: ['Intro'] })
 // @ts-expect-error: not a number

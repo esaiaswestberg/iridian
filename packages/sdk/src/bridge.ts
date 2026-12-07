@@ -145,6 +145,9 @@ export interface EffectDeclaration {
 export interface CueTiming {
   name: string
   fade: number
+  fades: Readonly<Record<string, number>>
+  delay: number
+  follow: { after: number } | 'beat' | null
   release: boolean
 }
 

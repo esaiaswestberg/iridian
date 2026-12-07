@@ -273,6 +273,16 @@ impl Playback {
         Some((&mut self.stacks[i], &show.cue_stacks[i]))
     }
 
+    /// Has cues follow others, if it is time for that. Returns what else is to be done then.
+    pub fn follow(&mut self, show: &ShowGraph, now: Now, tempo: f64) -> Vec<PlaybackCommand> {
+        let mut actions = Vec::new();
+        for (state, stack) in self.stacks.iter_mut().zip(&show.cue_stacks) {
+            self.activations += 1;
+            actions.extend(state.follow(stack, now, tempo / 60.0, self.activations));
+        }
+        actions
+    }
+
     /// Moves on to the next frame.
     pub fn advance(
         &mut self,

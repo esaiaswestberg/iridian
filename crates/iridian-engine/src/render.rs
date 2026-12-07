@@ -148,6 +148,8 @@ impl Renderer {
             time,
             beat: self.tempo.beat(time),
         };
+        let actions = self.playback.follow(show, now, self.tempo.bpm());
+        self.follow(show, actions, time);
         let parameters = &self.parameters;
         self.playback
             .advance(show, now, self.tempo.bpm(), |n| number(parameters, n));
