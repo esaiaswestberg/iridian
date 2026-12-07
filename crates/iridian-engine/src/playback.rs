@@ -10,7 +10,10 @@ use iridian_core::{
 };
 use iridian_fixtures::{Attribute, AttributeValue};
 
-use crate::cues::StackState;
+use crate::{
+    chase::Found,
+    cues::{Location, StackState},
+};
 
 /// Everything that is started and stopped. It outlasts the code.
 #[derive(Default)]
@@ -79,6 +82,24 @@ impl EffectState {
             self.activated = activation;
             self.starting = !self.is_active();
             self.running = true;
+        }
+    }
+
+    /// Is as if it had been started or stopped some seconds ago.
+    fn locate(&mut self, effect: &Effect, running: bool, elapsed: f64, activation: u64) {
+        if running == self.running {
+            return;
+        }
+        let part = |fade: f64| match fade > 0.0 {
+            true => (elapsed / fade).clamp(0.0, 1.0),
+            false => 1.0,
+        };
+        if running {
+            self.start(activation);
+            self.level = self.level.max(part(effect.fade_in));
+        } else {
+            self.stop(None);
+            self.level = self.level.min(1.0 - part(effect.fade_out));
         }
     }
 
@@ -315,6 +336,48 @@ impl Playback {
         Vec::new()
     }
 
+    /// Goes to where the timeline is, at a time in seconds. Its own times start `origin` seconds later
+    /// than the engine's.
+    pub fn locate(&mut self, show: &ShowGraph, found: &Found, origin: f64, time: f64) {
+        let effects = self.effects.iter_mut().zip(&show.effects);
+        for ((state, effect), found) in effects.zip(&found.effects) {
+            if let Some((running, since)) = found {
+                self.activations += 1;
+                let elapsed = time - origin - since;
+                state.locate(effect, *running, elapsed, self.activations);
+            }
+        }
+        let stacks = self.stacks.iter_mut().zip(&show.cue_stacks);
+        let mut stacks: Vec<_> = stacks
+            .zip(&found.stacks)
+            .filter_map(|(stack, location)| Some((stack, location.as_ref()?)))
+            .collect();
+        // What is started later is on top.
+        stacks.sort_by(|(_, a), (_, b)| a.at.total_cmp(&b.at));
+        for ((state, stack), location) in stacks {
+            self.activations += 1;
+            let location = Location {
+                at: location.at + origin,
+                ..*location
+            };
+            state.locate(stack, &location, self.activations);
+        }
+    }
+
+    /// Starts and stops the effects that are parts of the timeline.
+    pub fn run_hidden(&mut self, show: &ShowGraph, running: &[bool]) {
+        let effects = self.effects.iter_mut().zip(&show.effects);
+        for ((state, effect), running) in effects.zip(running) {
+            if effect.hidden && state.running != *running {
+                self.activations += 1;
+                match running {
+                    true => state.start(self.activations),
+                    false => state.stop(None),
+                }
+            }
+        }
+    }
+
     fn stack<'a>(
         &mut self,
         show: &'a ShowGraph,
@@ -395,10 +458,12 @@ impl Playback {
     pub fn status(&self, show: &ShowGraph, time: Duration) -> PlaybackStatus {
         let last = self.last.map_or(0.0, |last| last.time);
         let ahead = (time.as_secs_f64() - last).max(0.0);
-        let effects = self.effects.iter().map(|state| EffectStatus {
+        let effects = self.effects.iter().zip(&show.effects);
+        let effects = effects.map(|(state, effect)| EffectStatus {
             name: state.name.clone(),
             running: state.running,
             level: state.level as f32,
+            hidden: effect.hidden,
             time: state.time + state.speed.0 * ahead,
             beat: state.beat + state.speed.1 * ahead,
         });

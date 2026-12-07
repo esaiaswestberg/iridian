@@ -87,7 +87,11 @@ const [a, b, c] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, univers
     /// The first three values of the next packet.
     pub fn next(&self) -> [u8; 3] {
         let mut buffer = [0; 1500];
+        let start = Instant::now();
         loop {
+            // Others still come if there is no show.
+            let late = start.elapsed() > Duration::from_secs(10);
+            assert!(!late, "no packets: {:?}", self.errors());
             let length = self.socket.recv(&mut buffer).expect("no packets");
             if length > 20 && buffer.starts_with(b"Art-Net\0\x00\x50") {
                 return buffer[18..21].try_into().unwrap();

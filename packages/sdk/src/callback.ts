@@ -27,6 +27,8 @@ const START: Moment = {
     timecode: '00:00:00:00',
     playing: false,
     signal: 'none',
+    fired: 0,
+    recent: [],
   },
 }
 let current = insideIridian ? bridge().now() : START

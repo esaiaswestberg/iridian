@@ -1,5 +1,7 @@
 //! Where the show is in time.
 
+use std::{collections::VecDeque, sync::Arc};
+
 use serde::{Deserialize, Serialize};
 
 use crate::timecode::{Timecode, TimecodeRate};
@@ -114,6 +116,10 @@ pub struct TransportStatus {
     pub position: f64,
     pub playing: bool,
     pub signal: ClockSignal,
+    /// How many events of the timeline there have been that the code has something to do for.
+    pub fired: u64,
+    /// The names of the last of them, up to now.
+    pub recent: VecDeque<Arc<str>>,
 }
 
 impl TransportStatus {

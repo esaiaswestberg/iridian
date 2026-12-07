@@ -20,6 +20,7 @@ use iridian_core::{
         FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration, Release, Setting,
         Target, Value, Write,
     },
+    timeline::{EventActions, EventDeclaration},
     transport::{ClockSignal, ClockSource, TransportConfig},
 };
 use iridian_fixtures::{
@@ -48,6 +49,7 @@ struct Context {
     layers: Vec<LayerDeclaration>,
     effects: Vec<EffectDeclaration>,
     cue_stacks: Vec<CueStackDeclaration>,
+    events: Vec<EventDeclaration>,
     transport: TransportConfig,
     surfaces: Surfaces,
     /// By the position of the control.
@@ -129,6 +131,7 @@ pub fn set_up(
         layers: Vec::new(),
         effects: Vec::new(),
         cue_stacks: Vec::new(),
+        events: Vec::new(),
         transport: TransportConfig::default(),
         surfaces: Surfaces::default(),
         controls: Vec::new(),
@@ -233,6 +236,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         layers: std::mem::take(&mut context.layers),
         effects: std::mem::take(&mut context.effects),
         cue_stacks: std::mem::take(&mut context.cue_stacks),
+        events: std::mem::take(&mut context.events),
         transport: context.transport.clone(),
         surfaces: context.surfaces.clone(),
         midi: std::mem::take(&mut context.midi_devices),
@@ -432,6 +436,35 @@ fn op_add_cue(
             releases,
             actions,
         });
+    }
+}
+
+/// Returns a number for an event, to say what it does with.
+#[op2]
+#[smi]
+fn op_declare_event(
+    state: &mut OpState,
+    #[serde] mut event: EventDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    if context.loaded {
+        return Err(JsErrorBox::generic(
+            "This comes too late. Call at() and between() while the code loads",
+        ));
+    }
+    event.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.events.push(event);
+    Ok(context.events.len() as u32 - 1)
+}
+
+/// Says what an event does.
+#[op2]
+fn op_set_event(state: &mut OpState, #[smi] event: u32, #[serde] actions: EventActions) {
+    if let Some(event) = state.borrow_mut::<Context>().events.get_mut(event as usize) {
+        event.actions = actions;
     }
 }
 
@@ -894,6 +927,8 @@ struct TransportInfo {
     timecode: String,
     playing: bool,
     signal: ClockSignal,
+    fired: u64,
+    recent: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -947,6 +982,13 @@ fn op_now(state: &mut OpState) -> MomentInfo {
             timecode: now.transport.timecode().to_string(),
             playing: now.transport.playing,
             signal: now.transport.signal,
+            fired: now.transport.fired,
+            recent: now
+                .transport
+                .recent
+                .iter()
+                .map(|name| name.to_string())
+                .collect(),
         },
     }
 }
@@ -968,6 +1010,8 @@ deno_core::extension!(
         op_declare_effect,
         op_declare_cue_stack,
         op_add_cue,
+        op_declare_event,
+        op_set_event,
         op_declare_transport,
         op_declare_surface,
         op_declare_control,

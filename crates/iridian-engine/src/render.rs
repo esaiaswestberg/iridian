@@ -13,15 +13,17 @@ use iridian_core::{
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
-    transport::ClockSample,
+    transport::{ClockSample, TransportStatus},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
 use crate::{
     Tick, Universes,
+    chase::{self, Beats},
     playback::{Playback, Source, SourceKind},
     tempo::Tempo,
-    transport::Transport,
+    timeline::TimelineState,
+    transport::{Step, Transport},
 };
 
 /// Values that replace those that the show was loaded with.
@@ -57,6 +59,7 @@ pub struct Renderer {
     blackout: bool,
     tempo: Tempo,
     transport: Transport,
+    timeline: TimelineState,
     /// The last tempo that was in its parameter.
     declared_bpm: Option<f32>,
     applied: Applied,
@@ -77,6 +80,8 @@ pub struct Renderer {
     /// The values that each layer and then each effect has.
     buckets: Vec<Vec<ValueRef>>,
     sources: Vec<Source>,
+    /// Whether each effect is a part of the timeline that is running.
+    running: Vec<bool>,
     cue_values: Vec<((usize, Attribute), (AttributeValue, f32))>,
 }
 
@@ -133,9 +138,44 @@ impl Renderer {
                 Some(PlaybackCommand::Bpm { bpm }) => self.tempo.set_bpm(bpm, time),
                 Some(PlaybackCommand::Tap { at }) => self.tempo.tap(at),
                 Some(command) if self.transport.execute(&command, time) => {}
-                Some(command) => queue.extend(self.playback.execute(show, &command, time)),
+                Some(command) => {
+                    if let PlaybackCommand::ReleaseAll { .. } = command {
+                        self.timeline.release(self.transport.position());
+                    }
+                    queue.extend(self.playback.execute(show, &command, time));
+                }
             }
         }
+    }
+
+    /// Has everything happen that the timeline says.
+    fn follow_timeline(&mut self, show: &ShowGraph, step: Step, time: f64) {
+        // When the transport was at its zero.
+        let origin = time - step.to;
+        if step.jumped {
+            self.timeline.jump(step.from);
+            let beats = Beats {
+                anchor: (step.to, self.tempo.beat(time)),
+                per_second: self.tempo.bpm() / 60.0,
+            };
+            let points = TimelineState::before(show, step.from);
+            let found = chase::find(show, points, step.from, beats);
+            self.playback.locate(show, &found, origin, time);
+            if let Some(bpm) = found.bpm {
+                self.tempo.set_bpm(bpm, time);
+            }
+        }
+        for (at, commands) in self.timeline.play(show, step) {
+            if !commands.is_empty() {
+                self.follow(show, commands.to_vec(), origin + at);
+            }
+        }
+        self.running.clear();
+        self.running.resize(show.effects.len(), false);
+        let running = &mut self.running;
+        self.timeline
+            .running(show, step.to, |effect| running[effect] = true);
+        self.playback.run_hidden(show, &self.running);
     }
 
     /// What is known of a time.
@@ -147,7 +187,11 @@ impl Renderer {
             declared_bpm: self.declared_bpm,
             applied: self.applied,
             playback: Arc::new(self.playback.status(show, time)),
-            transport: self.transport.status(time.as_secs_f64()),
+            transport: TransportStatus {
+                fired: self.timeline.fired,
+                recent: self.timeline.recent.clone(),
+                ..self.transport.status(time.as_secs_f64())
+            },
         }
     }
 
@@ -158,12 +202,13 @@ impl Renderer {
         self.follow_tempo(tick);
         self.frames += 1;
         let time = tick.time.as_secs_f64();
-        self.transport.step(time);
         let now = Now {
             frame: self.frames,
             time,
             beat: self.tempo.beat(time),
         };
+        let step = self.transport.step(time);
+        self.follow_timeline(show, step, time);
         let actions = self.playback.follow(show, now, self.tempo.bpm());
         self.follow(show, actions, time);
         let parameters = &self.parameters;

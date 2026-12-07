@@ -10,6 +10,7 @@ use crate::{
     generator::Generated,
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
+    timeline::EventDeclaration,
     transport::TransportConfig,
 };
 
@@ -27,6 +28,7 @@ pub struct Declarations {
     pub effects: Vec<EffectDeclaration>,
     pub cue_stacks: Vec<CueStackDeclaration>,
     pub transport: TransportConfig,
+    pub events: Vec<EventDeclaration>,
     /// The values that are written, at most one for each target.
     pub values: Vec<Write>,
     /// What to do once the show has been loaded.
@@ -50,6 +52,9 @@ pub struct EffectDeclaration {
     pub bpm: usize,
     /// Whether it carries on when the code is loaded again.
     pub keep: bool,
+    /// Whether it is a part of the timeline, and not one that people know of.
+    #[serde(default)]
+    pub hidden: bool,
     #[serde(skip)]
     pub declared_at: Option<Location>,
 }

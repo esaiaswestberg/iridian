@@ -135,6 +135,7 @@ export {
   type TimeInput,
   type Transport,
 } from './transport'
+export { at, type AtOptions, between } from './timeline'
 export { universe, type RawChannel, type Universe } from './universe'
 export { type Vector, type VectorInput } from './vector'
 

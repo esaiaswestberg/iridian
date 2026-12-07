@@ -1,5 +1,7 @@
 //! Where the show is in time.
 
+use std::collections::VecDeque;
+
 use iridian_core::{
     ShowGraph,
     graph::GraphId,
@@ -8,6 +10,13 @@ use iridian_core::{
 };
 
 use crate::follower::{Follower, Outcome};
+
+/// How far timecode can skip, in seconds, if what is in between is to happen anyway.
+const SKIP: f64 = 0.5;
+
+/// How far timecode can have gone until it is known that it is there, in seconds. What was to happen
+/// since happens anyway.
+const LATE: f64 = 0.2;
 
 /// Outlasts the code. All times are in seconds.
 #[derive(Default)]
@@ -24,8 +33,10 @@ pub struct Transport {
     /// When the position was last brought up to date.
     last: f64,
     follower: Follower,
-    /// Whether it has gone somewhere else since.
-    moved: bool,
+    /// Whether timecode has gone somewhere else.
+    located: bool,
+    /// Where it has gone since, without playing what is in between.
+    moved: Option<f64>,
     /// How it got to where it is.
     step: Step,
 }
@@ -33,10 +44,10 @@ pub struct Transport {
 /// What has happened to the transport in a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Step {
-    /// Where it was before.
+    /// Where it has started from.
     pub from: f64,
     pub to: f64,
-    /// Whether it has gone there at once, without playing what is in between.
+    /// Whether it has gone to the start at once, without playing what is in between.
     pub jumped: bool,
     pub playing: bool,
 }
@@ -94,7 +105,7 @@ impl Transport {
                 {
                     self.advance(time);
                     self.position = position;
-                    self.moved = true;
+                    self.moved = Some(position);
                 }
             }
             PlaybackCommand::TransportSource { source } => self.set_source(*source),
@@ -110,7 +121,7 @@ impl Transport {
             && sample.position.is_finite()
             && self.follower.receive(at, sample) == Outcome::Moved
         {
-            self.moved = true;
+            self.located = true;
         }
     }
 
@@ -126,8 +137,11 @@ impl Transport {
         }
         self.follower.advance(time, self.config.freewheel);
         if let Some(position) = self.follower.position(time) {
+            if std::mem::take(&mut self.located) {
+                self.locate(position);
+            }
             // Small corrections must not make anything happen twice.
-            self.position = match self.moved || !self.playing {
+            self.position = match self.moved.is_some() || !self.playing {
                 true => position,
                 false => position.max(self.position),
             };
@@ -135,14 +149,34 @@ impl Transport {
         self.playing = self.follower.is_running();
     }
 
+    /// Timecode says that it is somewhere else.
+    fn locate(&mut self, position: f64) {
+        let ahead = position - self.position;
+        if !self.follower.is_running() {
+            self.moved = Some(position);
+        } else if !self.playing || !(0.0..SKIP).contains(&ahead) {
+            // It takes a moment until it is known.
+            let start = (position - LATE).max(0.0);
+            self.moved = Some(match ahead >= 0.0 {
+                true => start.max(self.position.min(position)),
+                false => start,
+            });
+        }
+    }
+
+    pub fn position(&self) -> f64 {
+        self.position
+    }
+
     /// Moves on to the next frame.
     pub fn step(&mut self, time: f64) -> Step {
         self.advance(time);
-        let from = self.step.to;
+        let before = self.step.to;
+        let moved = self.moved.take().filter(|to| *to != before);
         self.step = Step {
-            from,
+            from: moved.unwrap_or(before),
             to: self.position,
-            jumped: std::mem::take(&mut self.moved) && self.position != from,
+            jumped: moved.is_some(),
             playing: self.playing,
         };
         self.step
@@ -168,6 +202,8 @@ impl Transport {
                 true => self.follower.signal(time),
                 false => ClockSignal::None,
             },
+            fired: 0,
+            recent: VecDeque::new(),
         }
     }
 }
@@ -212,7 +248,7 @@ mod tests {
         assert_eq!(transport.status(11.5).position, 1.5);
         transport.execute(&seek(60.0), 12.0);
         let step = transport.step(12.0);
-        assert_eq!((step.from, step.to, step.jumped), (1.0, 60.0, true));
+        assert_eq!((step.from, step.to, step.jumped), (60.0, 60.0, true));
         assert_eq!(transport.step(12.5).to, 60.5);
         transport.execute(&PAUSE, 13.0);
         assert_eq!(transport.step(13.0).to, 61.0);

@@ -86,7 +86,8 @@ Actions that the engine can do by itself (effects, the tempo and other stacks) h
 - External timecode comes as samples: at this time, the position was that. A filter (PLL-style smoothing) removes jitter from them, and finds out how fast the timecode runs. A sample that is more than 1.5 frames off does not count unless the next one agrees with it. Then the transport jumps. Small corrections never take it backwards.
 - If there are no samples, it freewheels for as long as the code says, at the speed it had, and then holds.
 - `at()` events are sorted in an interval index. Each frame the engine finds events in `(prev_t, t]` and dispatches them, either natively (cue GO, effect start/stop) or as callbacks to the script thread.
-- On **seek**, the engine computes the chase state: the last cue position per stack, active `between()` ranges, and effects started and not yet stopped.
+- On **seek**, the engine computes the chase state: the last cue position per stack, active `between()` ranges, and effects started and not yet stopped ([ADR-0019](../adr/0019-timeline-in-the-engine.md)).
+- Timecode only says where it is once it has been running for a moment. Events of the last 0.2 s before that happen anyway, so one right at the start is not missed.
 
 ## Determinism and testing
 

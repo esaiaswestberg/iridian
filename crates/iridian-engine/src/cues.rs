@@ -146,6 +146,48 @@ impl Fade {
     }
 }
 
+/// Where a stack is, if it has been played on time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Location {
+    pub cue: Option<usize>,
+    /// The one that it was at before that.
+    pub before: Option<usize>,
+    /// When it has gone from one to the other, in seconds.
+    pub at: f64,
+    /// How long that takes if it is released, in seconds.
+    pub fade: f64,
+}
+
+/// The cue that GO goes to from another.
+pub fn next_cue(stack: &CueStack, current: Option<usize>) -> Option<usize> {
+    let Some(current) = current else {
+        return (!stack.cues.is_empty()).then_some(0);
+    };
+    let is_last = current + 1 >= stack.cues.len();
+    match stack.cues[current].timing.release {
+        true if is_last => Some(0),
+        _ if is_last => None,
+        _ => Some(current + 1),
+    }
+}
+
+/// How long it takes to get from one cue to another, in seconds.
+pub fn length(stack: &CueStack, before: Option<usize>, cue: usize) -> f64 {
+    let nothing = BTreeMap::new();
+    let before = before.map_or(&nothing, |before| &stack.cues[before].state);
+    let CueTiming {
+        fade, fades, delay, ..
+    } = &stack.cues[cue].timing;
+    let state = &stack.cues[cue].state;
+    let released = before.keys().filter(|spot| !state.contains_key(spot));
+    let set = state
+        .iter()
+        .filter(|(spot, to)| before.get(spot) != Some(to));
+    let changed = released.chain(set.map(|(spot, _)| spot));
+    let lengths = changed.map(|(_, attribute)| fades.get(attribute).copied().unwrap_or(*fade));
+    delay + lengths.reduce(f64::max).unwrap_or(*fade)
+}
+
 impl StackState {
     pub fn new(name: Arc<str>) -> Self {
         Self {
@@ -213,14 +255,42 @@ impl StackState {
 
     /// The cue that GO goes to.
     fn next(&self, stack: &CueStack) -> Option<usize> {
-        let Some(current) = self.current else {
-            return (!stack.cues.is_empty()).then_some(0);
-        };
-        let is_last = current + 1 >= stack.cues.len();
-        match stack.cues[current].timing.release {
-            true if is_last => Some(0),
-            _ if is_last => None,
-            _ => Some(current + 1),
+        next_cue(stack, self.current)
+    }
+
+    /// Goes to where it would be if it had been played on time. Everything else is as if it had never
+    /// been anywhere.
+    pub fn locate(&mut self, stack: &CueStack, to: &Location, activation: u64) {
+        let before = std::mem::replace(self, Self::new(self.name.clone()));
+        let was_active = before.is_active();
+        if let Some(cue) = to.before {
+            self.go_to(stack, cue, f64::NEG_INFINITY, activation);
+        }
+        match to.cue {
+            Some(cue) => drop(self.go_to(stack, cue, to.at, activation)),
+            None if to.before.is_some() => self.release(to.at, to.fade),
+            None => {}
+        }
+        self.fresh = before.fresh;
+        if was_active {
+            self.activated = before.activated;
+        }
+        // The code only has to know of where it is now.
+        self.steps = before.steps;
+        self.recent = before.recent;
+        if to.cue != before.current
+            && let Some(cue) = to.cue
+        {
+            self.remember(stack, cue);
+        }
+    }
+
+    /// Makes it known that it has gone to a cue.
+    fn remember(&mut self, stack: &CueStack, cue: usize) {
+        self.steps += 1;
+        self.recent.push_back(stack.cues[cue].name.clone());
+        if self.recent.len() > RECENT {
+            self.recent.pop_front();
         }
     }
 
@@ -253,11 +323,7 @@ impl StackState {
             self.activated = activation;
         }
         self.current = Some(position);
-        self.steps += 1;
-        self.recent.push_back(cue.name.clone());
-        if self.recent.len() > RECENT {
-            self.recent.pop_front();
-        }
+        self.remember(stack, position);
         self.fade_to(Some(&cue.state), time, &cue.timing);
         cue.actions.clone()
     }

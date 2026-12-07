@@ -356,10 +356,7 @@ const ALONE: GroupPlace = { index: 0, count: 1 }
 export function ownerOf(options: SetOptions | undefined): Owner {
   const cue = recording()
   if (!cue) return layerOwner(options?.layer ?? 'base')
-  if (options?.layer !== undefined) {
-    throw new Error('A cue sets everything in the layer of its stack, so it cannot say which')
-  }
-  return cue.owner
+  return cue.ownerIn(options?.layer === undefined ? undefined : layerOwner(options.layer).name)
 }
 
 export function layerOwner(
@@ -426,6 +423,7 @@ export class OwnAttribute implements SettableAttribute {
   }
 
   setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture = this.#fixture): void {
+    if (recording()?.takesValues() === false) return
     const target = this.#target(owner)
     const what = `The ${this.#address.attribute} of fixture '${this.#fixture.id}'`
     if (owner.type === 'layer') {
@@ -465,12 +463,14 @@ export class OwnAttribute implements SettableAttribute {
   release(options?: ReleaseOptions): void {
     const owner = ownerOf(options)
     const cue = recording()
-    if (cue) cue.releases.add(this.#target(owner))
+    if (cue?.takesValues() === false) return
+    cue?.release(this.#target(owner))
     const target = this.#targets.get(ownerKey(owner))
     if (target !== undefined) unassign(target, fadeOf(options))
   }
 
   get output(): unknown {
+    recording()?.onRead()
     const numbers = bridge().output(this.#target(layerOwner('base')))
     return numbers.length === 0 ? this.#codec.initial : this.#codec.read(numbers)
   }
