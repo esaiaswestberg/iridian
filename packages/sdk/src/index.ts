@@ -56,7 +56,22 @@ export {
   type PatchOptions,
   type WhiteStrategy,
 } from './fixture'
-export { sine, type Generator, type GeneratorOptions, type WaveOptions } from './generator'
+export {
+  gen,
+  noise,
+  ramp,
+  random,
+  saw,
+  sine,
+  square,
+  steps,
+  triangle,
+  type Generator,
+  type GeneratorContext,
+  type GeneratorOptions,
+  type SquareOptions,
+  type WaveOptions,
+} from './generator'
 export { group, type FixtureSet, type Group, type GroupAttribute } from './group'
 export { layer, type Blend, type Layer, type LayerOptions } from './layer'
 export {

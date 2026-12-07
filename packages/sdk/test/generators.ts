@@ -1,4 +1,18 @@
-import { signal, sine, type Generator } from '../src'
+import {
+  color,
+  gen,
+  kelvin,
+  noise,
+  ramp,
+  random,
+  saw,
+  signal,
+  sine,
+  square,
+  steps,
+  triangle,
+  type Generator,
+} from '../src'
 import { par, head } from './rig'
 
 head.dimmer.set(sine())
@@ -23,3 +37,26 @@ sine({ beats: 'four' })
 sine({ beat: 4 })
 // @ts-expect-error: not a value
 signal(0).value = sine()
+
+head.dimmer.set(square({ duty: signal(0.25) }))
+head.dimmer.set(saw({ to: 0.5 }))
+head.dimmer.set(ramp())
+head.dimmer.set(triangle({ beats: 3 }))
+head.pan.set(random({ from: -10, to: 10 }))
+head.pan.set(noise({ hz: 0.5, from: -10, to: 10 }))
+par.color.set(steps(['red', 'white', color('blue'), kelvin(3200)], { beats: 2 }))
+const colors = steps(['red', 'white'])
+par.color.set(colors)
+head.dimmer.set(steps([0, signal(0.5), 1]))
+head.gobo.set(steps(['Open', 'Dots']))
+head.gobo.set(steps(['Open', 1]))
+head.dimmer.set(gen(({ time, beat, index, count }) => (time + beat + index / count) % 1))
+par.color.set(gen(() => 'red'))
+// @ts-expect-error: no such gobo
+head.gobo.set(steps(['Open', 'Stars']))
+// @ts-expect-error: only square() has one
+saw({ duty: 0.5 })
+// @ts-expect-error: not a level
+head.dimmer.set(gen(() => 'red'))
+// @ts-expect-error: not a list
+steps('red')

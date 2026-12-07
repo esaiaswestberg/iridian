@@ -23,6 +23,19 @@ noise({ hz: 0.5 })
 
 `from`/`to` can be any attribute value type, including colours (interpolated in OKLCH), degrees and gobo slots (stepped).
 
+| Generator | What it does in a cycle |
+|---|---|
+| `sine()` | Goes from `from` to `to` and back, smoothly |
+| `triangle()` | The same, in straight lines |
+| `ramp()` | Goes from `from` to `to`, then starts again |
+| `saw()` | Goes from `to` to `from`, then starts again |
+| `square()` | Is `to` for the first half, or for as much as `duty` says, then `from` |
+| `random()` | Is one random value, another for every fixture |
+| `noise()` | Moves from one random value to the next, differently for every fixture |
+| `steps()` | Is each of its values in turn. `beats` is how long each lasts |
+
+A cycle takes a beat unless you give it a number of `beats`, or `hz`, which is cycles per second. With a `bpm`, it follows a tempo of its own instead of the global one. All of these can be signals as well, and so can `from`, `to` and the values of `steps()`.
+
 Write a custom generator as a plain function:
 
 ```ts

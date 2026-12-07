@@ -140,3 +140,90 @@ fn mistakes_are_reported() {
         assert_eq!(rig.errors(), [expected], "{code}");
     }
 }
+
+#[test]
+fn all_generators_work() {
+    let rig = Rig::new(
+        "const { gen, noise, ramp, random, saw, square, steps, triangle } = sdk
+const [d, e, f, g, h, i] = [4, 5, 6, 7, 8, 9].map((n) => fixture(Dimmer, { id: `f${n}`, universe: 1, address: n }))
+a.dimmer.set(square({ duty: 0.25 }))
+b.dimmer.set(saw())
+c.dimmer.set(ramp({ beats: 2 }))
+d!.dimmer.set(triangle())
+sdk.group('two', [e!, f!]).dimmer.set(random())
+g!.dimmer.set(noise())
+h!.dimmer.set(steps([0.2, signal(0.4), 1], { beats: 0.5 }))
+i!.dimmer.set(gen(({ beat, index, count }) => (beat + index) / count % 1))",
+    );
+    let session = rig.open();
+    rig.wait("output", |values| values[0] == 255);
+    let mut seen = Vec::new();
+    let mut last = 0;
+    while seen.len() < 80 {
+        let frame = session.frame();
+        if frame.number == last {
+            std::thread::sleep(Duration::from_millis(3));
+            continue;
+        }
+        last = frame.number;
+        let beat = frame.time.as_secs_f64() * 2.0;
+        seen.push((beat, frame.universes[0].slots[..9].to_vec()));
+    }
+    // Close to when it starts again, it depends on what is rounded how.
+    let near = |a: u8, b: f64| (f64::from(a) - b * 255.0).abs() < 2.0;
+    for (beat, values) in &seen {
+        let at = beat.fract();
+        if !(0.01..0.99).contains(&((at * 4.0).fract())) {
+            continue;
+        }
+        assert_eq!(values[0], if at < 0.25 { 255 } else { 0 }, "{beat}");
+        assert!(near(values[1], 1.0 - at), "{beat} {values:?}");
+        assert!(near(values[2], (beat / 2.0).fract()), "{beat} {values:?}");
+        assert!(near(values[3], 1.0 - (at * 2.0 - 1.0).abs()));
+        let step = [0.2, 0.4, 1.0][(beat * 2.0) as usize % 3];
+        assert!(near(values[7], step), "{beat} {values:?}");
+        assert!(near(values[8], at), "{beat} {values:?}");
+    }
+    for pair in seen.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if a.0.floor() == b.0.floor() {
+            assert_eq!(a.1[4..6], b.1[4..6], "it only changes with the beat");
+        }
+    }
+    assert!(seen.iter().all(|(_, values)| values[4] != values[5]));
+    seen.dedup_by_key(|(_, values)| values[4]);
+    assert!(seen.len() > 2);
+}
+
+#[test]
+fn colors_are_mixed_like_elsewhere() {
+    let rig = Rig::new(
+        "const par = sdk.fixture(sdk.defineFixture({
+  name: 'Par', manufacturer: 'Test', shape: 'par',
+  modes: { rgb: [
+    { name: 'Dimmer', attribute: 'dimmer' },
+    { name: 'Red', attribute: 'color.red' },
+    { name: 'Green', attribute: 'color.green' },
+    { name: 'Blue', attribute: 'color.blue' },
+  ] },
+}), { id: 'par', universe: 1, address: 100 })
+par.dimmer.set(1)
+par.color.set(sdk.ramp({ hz: 1e-6, from: 'red', to: 'blue' }), { layer: 'fx' })
+const other = sdk.fixture(par.definition, { id: 'other', universe: 1, address: 110 })
+other.dimmer.set(1)
+other.color.set(sdk.steps([sdk.mix('red', 'blue', 0.5)]))
+const third = sdk.fixture(par.definition, { id: 'third', universe: 1, address: 120 })
+third.dimmer.set(1)
+third.color.set(sdk.square({ from: 'red', to: 'blue', duty: 0 }))
+a.dimmer.set(1)",
+    );
+    let session = rig.open();
+    rig.wait("output", |values| values[0] == 255);
+    std::thread::sleep(Duration::from_millis(50));
+    let frame = session.frame();
+    let slots = &frame.universes[0].slots;
+    assert_eq!(slots[99..103], [255, 255, 0, 0], "{:?}", rig.errors());
+    assert_eq!(slots[119..123], [255, 255, 0, 0]);
+    let [red, green, blue] = [slots[110], slots[111], slots[112]];
+    assert!(red > 50 && blue > 50 && green < 60, "{red} {green} {blue}");
+}
