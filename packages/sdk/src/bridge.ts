@@ -92,6 +92,7 @@ export type PlaybackCommand =
   | { type: 'startEffect'; name: string; initial: boolean }
   | { type: 'stopEffect'; name: string }
   | { type: 'toggleEffect'; name: string }
+  | { type: 'releaseAll'; fade: number }
   | { type: 'go'; stack: string; initial: boolean }
   | { type: 'back'; stack: string }
   | { type: 'goTo'; stack: string; cue: string; initial: boolean }

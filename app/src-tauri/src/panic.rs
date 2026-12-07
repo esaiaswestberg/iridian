@@ -11,6 +11,14 @@ pub fn set_blackout(state: tauri::State<State>, on: bool) {
     }
 }
 
+/// Stops all effects, releases all cue stacks, and clears the programmer.
+#[tauri::command]
+pub fn release_all(state: tauri::State<State>) {
+    if let Some(open) = &*state.open.lock().unwrap() {
+        open.session.release_all();
+    }
+}
+
 #[tauri::command]
 pub fn set_outputs_enabled(state: tauri::State<State>, enabled: bool) {
     // Locked first, so that it cannot change while a project is being opened.

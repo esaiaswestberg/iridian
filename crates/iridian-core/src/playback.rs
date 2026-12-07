@@ -62,6 +62,12 @@ pub enum PlaybackCommand {
     /// Takes back everything that was set by hand.
     #[serde(skip)]
     ClearProgrammer,
+    /// Stops all effects, and takes back everything that cue stacks set or that was set by hand.
+    ReleaseAll {
+        /// How long it takes, in seconds.
+        #[serde(default)]
+        fade: f64,
+    },
     /// Takes back everything that a stack sets.
     ReleaseStack {
         stack: String,

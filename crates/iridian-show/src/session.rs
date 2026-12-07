@@ -390,6 +390,12 @@ impl Session {
         self.shared.engine.commands().send(command, None);
     }
 
+    /// Stops all effects, and takes back everything that cue stacks set or that was set by hand, at
+    /// once.
+    pub fn release_all(&self) {
+        self.play(PlaybackCommand::ReleaseAll { fade: 0.0 });
+    }
+
     /// Moves a control, or presses a button.
     pub fn operate(&self, control: &ControlKey, input: ControlInput) {
         self.shared.controls.operate(control, input);

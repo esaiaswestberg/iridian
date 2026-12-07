@@ -80,6 +80,12 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 .build(app)?,
         )
         .item(
+            &MenuItemBuilder::with_id("release-all", "Release All")
+                .accelerator("CmdOrCtrl+Shift+R")
+                .enabled(is_open)
+                .build(app)?,
+        )
+        .item(
             &CheckMenuItemBuilder::with_id("outputs-enabled", "Output Enabled")
                 .accelerator("CmdOrCtrl+Shift+E")
                 .checked(state.outputs_enabled.load(Relaxed))
@@ -114,6 +120,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
             let on = !state.blackout();
             panic::set_blackout(state, on);
         }
+        "release-all" => panic::release_all(app.state::<State>()),
         "outputs-enabled" => {
             let state = app.state::<State>();
             let enabled = !state.outputs_enabled.load(Relaxed);

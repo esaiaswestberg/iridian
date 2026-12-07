@@ -72,6 +72,7 @@ If nothing happens, check that the node outputs the same universe. Art-Net count
 ## If something goes wrong
 
 - **Blackout** (⌘B) sends zeros on every channel.
+- **Release all** (⇧⌘R) stops effects, releases cue stacks and clears the programmer.
 - **Output** (⇧⌘E) stops sending.
 
 ## Next

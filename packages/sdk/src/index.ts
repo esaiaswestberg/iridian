@@ -57,6 +57,7 @@ export {
 } from './definition'
 export {
   effect,
+  releaseAll,
   type Effect,
   type EffectAttributes,
   type EffectOptions,

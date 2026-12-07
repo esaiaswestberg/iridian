@@ -1,4 +1,4 @@
-import { effect, gen, group, signal, sine, steps, surface, type Effect } from '../src'
+import { effect, gen, group, releaseAll, signal, sine, steps, surface, type Effect } from '../src'
 import { head, par } from './rig'
 
 const pars = group('effect pars', [par])
@@ -24,6 +24,8 @@ const running: boolean = wave.running
 wave.start()
 wave.stop()
 wave.toggle()
+releaseAll()
+releaseAll(2)
 wave.speed = signal(2)
 wave.size = wave.size / 2
 const main = surface('effects')

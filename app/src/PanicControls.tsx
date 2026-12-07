@@ -1,4 +1,4 @@
-import { setBlackout, setOutputsEnabled, useCore } from './core'
+import { releaseAll, setBlackout, setOutputsEnabled, useCore } from './core'
 
 /** For when something goes wrong on stage. */
 export function PanicControls() {
@@ -24,6 +24,13 @@ export function PanicControls() {
         onClick={() => setBlackout(!blackout)}
       >
         Blackout
+      </button>
+      <button
+        type="button"
+        title="Stop effects, release cue stacks, and clear the programmer (⇧⌘R)"
+        onClick={releaseAll}
+      >
+        Release all
       </button>
     </div>
   )
