@@ -69,8 +69,9 @@ spot.pan.set(() => 'left')
 spot.pan.set(() => {})
 // @ts-expect-error: it has to be there right away
 spot.pan.set(async () => await Promise.resolve(1))
-// @ts-expect-error: no such thing
 spot.pan.set(({ beat }) => beat)
+// @ts-expect-error: no such thing
+spot.pan.set(({ bar }) => bar)
 // @ts-expect-error: only set() changes it
 spot.pan.output = 1
 // @ts-expect-error: no such colour

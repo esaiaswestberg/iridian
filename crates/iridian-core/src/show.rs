@@ -8,6 +8,7 @@ use serde::Deserialize;
 use crate::{
     Location, Surfaces,
     layer::{BASE, LayerDeclaration},
+    playback::PlaybackCommand,
 };
 
 /// Everything a script has declared. It has not been checked, so any of it may be nonsense.
@@ -109,6 +110,8 @@ pub enum Target {
 
 /// The number of the parameter for the grand master. The SDK uses it, too.
 pub const GRAND_MASTER: usize = 0;
+/// The number of the one for the tempo, likewise.
+pub const TEMPO: usize = 1;
 
 /// What sets an attribute.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
@@ -206,6 +209,8 @@ impl Setting {
 pub enum Command {
     /// Sends zeros on all outputs, or stops doing so.
     Blackout { on: bool },
+    /// Is for the engine. `seq` goes up with each of them.
+    Playback { seq: u64, command: PlaybackCommand },
     /// Sends a message to a MIDI device, by its position in [`Declarations::midi`].
     Midi { device: usize, data: Vec<u8> },
     /// Sends an OSC message.

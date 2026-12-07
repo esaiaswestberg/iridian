@@ -13,6 +13,7 @@ use iridian_core::{
     ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
     control::{ControlInput, ControlValue},
     layer::LayerDeclaration,
+    playback::Moment,
     show::{
         Command, Declarations, FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration,
         Release, Setting, Target, Value, Write,
@@ -59,6 +60,7 @@ struct Context {
     targets: HashMap<Target, u32>,
     values: Vec<TargetValue>,
     sent: Arc<SentValues>,
+    now: Moment,
 }
 
 /// Finds what a target was last sent with, by its number. Nothing until the show runs.
@@ -104,6 +106,7 @@ pub fn set_up(
     osc: Arc<KnownOsc>,
     inbox: Inbox,
     sent: Arc<SentValues>,
+    now: Moment,
 ) {
     state.put(Context {
         project: project.into(),
@@ -129,12 +132,18 @@ pub fn set_up(
         targets: HashMap::new(),
         values: Vec::new(),
         sent,
+        now,
     });
 }
 
 /// The function to call in every frame.
 pub fn on_frame(state: &OpState) -> Option<v8::Global<v8::Function>> {
     state.borrow::<Context>().on_frame.clone()
+}
+
+/// The time of the frame that is computed next.
+pub fn set_now(state: &mut OpState, now: &Moment) {
+    state.borrow_mut::<Context>().now = now.clone();
 }
 
 /// Everything that has been referred to so far, in the order of the numbers it has.
@@ -727,6 +736,31 @@ fn op_function_failed(
     });
 }
 
+/// Matches `Moment` in packages/sdk/src/bridge.ts.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MomentInfo {
+    time: f64,
+    beat: f64,
+    bpm: f64,
+    declared_bpm: Option<f32>,
+    applied: u64,
+}
+
+/// The time of the frame that is being computed.
+#[op2]
+#[serde]
+fn op_now(state: &mut OpState) -> MomentInfo {
+    let now = &state.borrow::<Context>().now;
+    MomentInfo {
+        time: now.time.as_secs_f64(),
+        beat: now.beat,
+        bpm: now.bpm,
+        declared_bpm: now.declared_bpm,
+        applied: now.applied.seq,
+    }
+}
+
 #[op2]
 fn op_command(state: &mut OpState, #[serde] command: Command) {
     state.borrow_mut::<Context>().commands.push(command);
@@ -760,6 +794,7 @@ deno_core::extension!(
         op_forget,
         op_begin,
         op_function_failed,
+        op_now,
         op_command
     ]
 );

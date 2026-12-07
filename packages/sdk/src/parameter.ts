@@ -1,5 +1,5 @@
 import { bridge, checkNumber, clamp } from './bridge'
-import { assign, Source } from './frame'
+import { assign, hold, Source } from './frame'
 import type { Signal } from './signal'
 
 /** A number, a signal, or a function that returns a number in every frame. */
@@ -7,9 +7,10 @@ export type NumberInput = number | Signal<number> | (() => number)
 
 // Matches `GRAND_MASTER` in crates/iridian-core/src/show.rs.
 export const GRAND_MASTER = 0
+export const TEMPO = 1
 
 /** The number of the next one. */
-let next = GRAND_MASTER + 1
+let next = TEMPO + 1
 
 /** A number that Iridian uses in every frame, such as the level of a layer. */
 export class Parameter {
@@ -44,6 +45,11 @@ export class Parameter {
       },
       () => undefined,
     )
+  }
+
+  /** Has nothing change it any more. */
+  hold(): void {
+    hold(this.#target)
   }
 
   /** The latest value. */

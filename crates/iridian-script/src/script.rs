@@ -7,12 +7,13 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, Once,
-        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, Ordering::SeqCst},
     },
     task::Poll,
     time::{Duration, Instant},
 };
 
+use arc_swap::ArcSwap;
 use deno_core::{
     JsRuntime, ModuleSpecifier, RuntimeOptions,
     error::{CoreError, JsError},
@@ -20,6 +21,7 @@ use deno_core::{
 };
 use iridian_core::{
     control::ControlValue,
+    playback::Moment,
     show::{Command, Declarations, Setting, Target},
 };
 use iridian_fixtures::AttributeValue;
@@ -72,7 +74,7 @@ pub struct ScriptOptions {
     /// Normally [`FRAME_BUDGET`].
     pub frame_budget: Duration,
     /// The time for functions that are called while loading.
-    pub time: Arc<dyn Fn() -> Duration + Send + Sync>,
+    pub now: Arc<dyn Fn() -> Moment + Send + Sync>,
     /// The value that a control starts with, if not its default.
     pub kept: Arc<KeptValues>,
     /// What is known of MIDI devices.
@@ -126,8 +128,8 @@ struct Shared {
     out_of_memory: AtomicBool,
     stop: Notify,
     tick: Notify,
-    /// The time of the latest tick, in nanoseconds.
-    tick_time: AtomicU64,
+    /// The time of the latest tick.
+    now: ArcSwap<Moment>,
     on_frame: Mutex<Option<OnFrame>>,
     /// Taken by whoever is first to tell that the script has stopped by itself.
     on_stopped: Mutex<Option<OnStopped>>,
@@ -143,8 +145,8 @@ pub struct Ticker(Arc<Shared>);
 impl Ticker {
     /// Never waits. If the script is still busy with an earlier frame, that is followed by the latest
     /// one.
-    pub fn tick(&self, time: Duration) {
-        self.0.tick_time.store(time.as_nanos() as u64, SeqCst);
+    pub fn tick(&self, now: Moment) {
+        self.0.now.store(Arc::new(now));
         self.0.tick.notify_one();
     }
 }
@@ -202,7 +204,7 @@ impl Script {
             out_of_memory: AtomicBool::new(false),
             stop: Notify::new(),
             tick: Notify::new(),
-            tick_time: AtomicU64::new(0),
+            now: ArcSwap::default(),
             on_frame: Mutex::default(),
             on_stopped: Mutex::default(),
             watch: Arc::new(Watch::new()),
@@ -428,9 +430,9 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         };
         let replay = options.code.is_some();
         let loader = Loader::new(&project, options.cache, options.code);
-        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi, options.osc);
+        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi, options.osc, (options.now)());
         let result = tokio::select! {
-            result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.time) => result,
+            result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.now) => result,
             // After being terminated, V8 may never say so.
             () = shared.stop.notified() => Err(ScriptError::new("The script was stopped", None)),
         };
@@ -504,7 +506,9 @@ async fn run_frames(
         if shared.stopped.load(SeqCst) {
             return;
         }
-        let time = Duration::from_nanos(shared.tick_time.load(SeqCst));
+        let now = shared.now.load_full();
+        let time = now.time;
+        ops::set_now(&mut state.borrow_mut(), &now);
         shared.watch.begin(-1);
         let called = call(runtime, &on_frame, time, stopped_target, false).await;
         shared.watch.begin(-1);
@@ -595,6 +599,7 @@ async fn pump(runtime: &mut JsRuntime) -> Result<(), CoreError> {
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create(
     shared: &Arc<Shared>,
     project: &Path,
@@ -603,6 +608,7 @@ fn create(
     kept: Arc<KeptValues>,
     midi: Arc<KnownMidi>,
     osc: Arc<KnownOsc>,
+    now: Moment,
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
@@ -624,6 +630,7 @@ fn create(
         osc,
         shared.inbox.clone(),
         shared.sent.clone(),
+        now,
     );
     let isolate = runtime.v8_isolate().thread_safe_handle();
     *shared.isolate.lock().unwrap() = Some(isolate.clone());
@@ -648,7 +655,7 @@ async fn load(
     entry: &str,
     replay: bool,
     loader: &Loader,
-    time: &(dyn Fn() -> Duration + Send + Sync),
+    now: &(dyn Fn() -> Moment + Send + Sync),
 ) -> Result<(), ScriptError> {
     let entry_path = project.join(entry);
     if !replay && !entry_path.is_file() {
@@ -672,7 +679,9 @@ async fn load(
     // fails, so does loading, and what was running before carries on.
     let on_frame = ops::on_frame(&runtime.op_state().borrow());
     if let Some(on_frame) = on_frame {
-        let called = call(runtime, &on_frame, time(), -1, true).await;
+        let now = now();
+        ops::set_now(&mut runtime.op_state().borrow_mut(), &now);
+        let called = call(runtime, &on_frame, now.time, -1, true).await;
         called.map_err(|e| {
             let error = js(e);
             // Such as if it returned something wrong, as then it is not where that is noticed.

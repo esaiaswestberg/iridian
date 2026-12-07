@@ -1,4 +1,4 @@
-import { bridge } from './bridge'
+import { bridge, insideIridian, type Moment } from './bridge'
 
 /** How a function of the project is doing. */
 export interface Health {
@@ -13,21 +13,28 @@ export const healthy = (): Health => ({ stopped: false, failed: -Infinity })
 /** An error is only reported if the function has worked for this long, in seconds. */
 const REPORT_AFTER = 5
 
-let now = 0
+const START: Moment = { time: 0, beat: 0, bpm: 120, declaredBpm: null, applied: 0 }
+let current = insideIridian ? bridge().now() : START
+
+/** The frame that is being computed. */
+export function now(): Moment {
+  return current
+}
 
 /** The time of the frame that is being computed, in seconds. */
 export function frameTime(): number {
-  return now
+  return current.time
 }
 
-export function setFrameTime(time: number): void {
-  now = time
+/** There is a new frame. */
+export function updateNow(): void {
+  current = bridge().now()
 }
 
 /** Reports what a function has thrown, unless that happens all the time. */
 export function reportFailure(number: number, health: Health, error: unknown): void {
-  if (now - health.failed > REPORT_AFTER) bridge().functionFailed(number, error)
-  health.failed = now
+  if (frameTime() - health.failed > REPORT_AFTER) bridge().functionFailed(number, error)
+  health.failed = frameTime()
 }
 
 /** By their numbers. */

@@ -13,13 +13,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use arc_swap::ArcSwapOption;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     ControlKey, Frame, Place, Problem, ShowGraph,
     control::{ControlInput, ControlValue},
+    playback::{Applied, Moment},
     show::Command,
 };
-use iridian_engine::{Engine, FrameRate, LoopStats, Tick};
+use iridian_engine::{Engine, FrameRate, LoopStats};
 use iridian_fixtures::AttributeValues;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
@@ -160,12 +161,12 @@ const SMOOTHING: f64 = 0.1;
 /// How the engine tells the running code about frames.
 #[derive(Default)]
 struct Frames {
-    /// When the next frame is due, in nanoseconds.
-    next: AtomicU64,
+    /// The next frame.
+    next: ArcSwap<Moment>,
     /// How long the code takes to compute one on average, in nanoseconds.
     cost: AtomicU64,
-    /// Nothing until there is code.
-    ticker: ArcSwapOption<Ticker>,
+    /// What to tell the code with, and which version of it that is. Nothing until there is code.
+    ticker: ArcSwapOption<(u64, Ticker)>,
 }
 
 impl Frames {
@@ -176,12 +177,20 @@ impl Frames {
     }
 
     /// Called by the engine, so this does not wait.
-    fn tick(&self, tick: Tick) {
-        self.next.store(tick.next.as_nanos() as u64, SeqCst);
-        if let Some(ticker) = &*self.ticker.load() {
-            ticker.tick(tick.next);
+    fn tick(&self, next: Moment) {
+        if let Some((generation, ticker)) = self.ticker.load().as_deref() {
+            ticker.tick(moment_for(*generation, next.clone()));
         }
+        self.next.store(Arc::new(next));
     }
+}
+
+/// What a version of the code is told of a moment. Commands of earlier ones are not its own.
+fn moment_for(generation: u64, mut moment: Moment) -> Moment {
+    if moment.applied.generation != generation {
+        moment.applied = Applied { generation, seq: 0 };
+    }
+    moment
 }
 
 /// An open project. Closes when dropped.
@@ -219,9 +228,9 @@ impl Session {
         let frames = Arc::new(Frames::default());
         let publish = {
             let frames = frames.clone();
-            move |frame, tick| {
+            move |frame, _, next| {
                 outputs.publish(frame);
-                frames.tick(tick);
+                frames.tick(next);
             }
         };
         let engine = Engine::start(frame_rate(&manifest), publish).map_err(OpenError::Engine)?;
@@ -674,9 +683,9 @@ impl Controller {
             load_limit: LOAD_LIMIT,
             frame_limit: FRAME_LIMIT,
             frame_budget: FRAME_BUDGET,
-            time: Arc::new({
+            now: Arc::new({
                 let frames = self.shared.frames.clone();
-                move || Duration::from_nanos(frames.next.load(SeqCst))
+                move || moment_for(generation, Moment::clone(&frames.next.load()))
             }),
             kept: Arc::new(move |key, control| {
                 start_value(control, known.controls.get(key).cloned())
@@ -763,7 +772,10 @@ impl Controller {
             loading.inputs,
             loading.restart,
         );
-        self.shared.frames.ticker.store(Some(Arc::new(ticker)));
+        self.shared
+            .frames
+            .ticker
+            .store(Some(Arc::new((self.generation, ticker))));
         self.running = Some(Running {
             generation: self.generation,
             _script: loading.script,
@@ -968,6 +980,7 @@ impl Controller {
         let frames = self.shared.frames.clone();
         let controls = self.shared.controls.clone();
         let seen = self.shared.inputs.seen();
+        let engine = self.shared.engine.commands();
         let messages = self.messages.clone();
         let stopped = messages.clone();
         let places = Places::new(show.graph.clone(), &loaded.targets);
@@ -989,8 +1002,17 @@ impl Controller {
                 controls.changed_by_code(generation, update.last_input, &update.controls);
                 seen(generation, update.last_message);
                 frames.add_cost(update.duration);
-                if !update.commands.is_empty() {
-                    let commands = update.commands;
+                let mut commands = Vec::new();
+                for command in update.commands {
+                    match command {
+                        // Not by way of the session, which can be busy.
+                        Command::Playback { seq, command } => {
+                            engine.send(command, Applied { generation, seq });
+                        }
+                        command => commands.push(command),
+                    }
+                }
+                if !commands.is_empty() {
                     let _ = messages.send(Message::Commands {
                         generation,
                         commands,
@@ -1007,6 +1029,13 @@ impl Controller {
         for command in commands {
             match command {
                 Command::Blackout { on } => self.shared.engine.set_blackout(*on),
+                Command::Playback { seq, command } => {
+                    let from = Applied {
+                        generation: self.generation,
+                        seq: *seq,
+                    };
+                    self.shared.engine.commands().send(command.clone(), from);
+                }
                 Command::Midi { device, data } => {
                     self.shared.inputs.send(*device, data.clone());
                 }

@@ -5,6 +5,7 @@ mod frame;
 pub mod graph;
 pub mod layer;
 mod location;
+pub mod playback;
 pub mod show;
 
 pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaration, Surfaces};

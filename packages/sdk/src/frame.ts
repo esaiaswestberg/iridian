@@ -1,12 +1,5 @@
 import { bridge, insideIridian } from './bridge'
-import {
-  frameTime,
-  type Health,
-  healthy,
-  reportFailure,
-  setFrameTime,
-  stopCallback,
-} from './callback'
+import { frameTime, type Health, healthy, reportFailure, stopCallback, updateNow } from './callback'
 import { freeze, Readable, recover, settle, type Signal, thaw } from './signal'
 
 /** What something can be set to: a value, a signal, or a function that returns a value in every frame. */
@@ -70,6 +63,11 @@ export function unassign(target: number, fade: number): void {
   bridge().release(target, frameTime(), fade)
 }
 
+/** Has no function set a target any more. It keeps its value. */
+export function hold(target: number): void {
+  functions.delete(target)
+}
+
 /** A source whose function is only called once per frame, however many targets it sets. */
 export function once<T, C extends { time: number }>(source: Source<T, C>): Source<T, C> {
   const { compute } = source
@@ -92,6 +90,13 @@ export function once<T, C extends { time: number }>(source: Source<T, C>): Sourc
 
 /** Called once all of the project's code has run. */
 const loadedListeners: (() => void)[] = []
+
+let loading = true
+
+/** Whether the project's code is still loading. */
+export function isLoading(): boolean {
+  return loading
+}
 
 /** Calls a function once all of the project's code has run. */
 export function onLoaded(listener: () => void): void {
@@ -124,11 +129,11 @@ export function onFrameEnd(hook: () => void): void {
  *
  * @param time The time of the frame that this is for, in seconds.
  * @param stopped What took too long in the last frame: a target or a callback, or -1.
- * @param loading Whether errors are to be thrown, as the code is still loading.
+ * @param whileLoading Whether errors are to be thrown, as the code is still loading.
  */
-function runFrame(time: number, stopped: number, loading: boolean): void {
+function runFrame(time: number, stopped: number, whileLoading: boolean): void {
   const iridian = bridge()
-  setFrameTime(time)
+  updateNow()
   const culprit = functions.get(stopped)
   if (culprit) culprit.health.stopped = true
   stopCallback(stopped)
@@ -137,7 +142,8 @@ function runFrame(time: number, stopped: number, loading: boolean): void {
     thaw()
   }
   interrupted = true
-  if (!loading) {
+  loading = whileLoading
+  if (!whileLoading) {
     for (const hook of hooks) hook(time)
     settle()
   }
@@ -150,14 +156,14 @@ function runFrame(time: number, stopped: number, loading: boolean): void {
     try {
       entry.run(time)
     } catch (error) {
-      if (loading) throw error
+      if (whileLoading) throw error
       // It may fail in every frame, and for every target.
       reportFailure(target, health, error)
     }
   }
   iridian.begin(-1)
   thaw()
-  if (loading) for (const listener of loadedListeners) listener()
+  if (whileLoading) for (const listener of loadedListeners) listener()
   else for (const hook of endHooks) hook()
   interrupted = false
 }

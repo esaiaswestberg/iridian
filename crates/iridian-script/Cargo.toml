@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap = "1"
 deno_ast = { version = "0.53.3", features = ["transpiling"] }
 deno_core = "0.413.0"
 deno_error = "=0.7.1" # deno_core pins this exact version

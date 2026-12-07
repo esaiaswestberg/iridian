@@ -5,11 +5,12 @@ use std::{collections::HashMap, time::Duration};
 use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots,
     layer::{self, Merge},
-    show::{GRAND_MASTER, Setting, Value},
+    playback::{Applied, Moment, PlaybackCommand},
+    show::{GRAND_MASTER, Setting, TEMPO, Value},
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
-use crate::{Tick, Universes};
+use crate::{Tick, Universes, tempo::Tempo};
 
 /// Values that replace those that the show was loaded with.
 pub type Overlay = Vec<OverlayValue>;
@@ -27,6 +28,10 @@ pub struct OverlayValue {
 pub struct Renderer {
     universes: Universes,
     blackout: bool,
+    tempo: Tempo,
+    /// The last tempo that was in its parameter.
+    declared_bpm: Option<f32>,
+    applied: Applied,
     /// What each fixture was last told to do, and when, by its id.
     actions: HashMap<String, (String, Duration)>,
     // The rest is for a single frame. It is kept to avoid allocating it for every one.
@@ -54,9 +59,30 @@ impl Renderer {
         &self.attributes
     }
 
+    /// Follows a command, as of a time.
+    pub fn execute(&mut self, command: &PlaybackCommand, from: Applied, time: Duration) {
+        match command {
+            PlaybackCommand::Bpm { bpm } => self.tempo.set_bpm(*bpm, time.as_secs_f64()),
+            PlaybackCommand::Tap { at } => self.tempo.tap(*at),
+        }
+        self.applied = from;
+    }
+
+    /// What is known of a time.
+    pub fn moment(&self, time: Duration) -> Moment {
+        Moment {
+            time,
+            beat: self.tempo.beat(time.as_secs_f64()),
+            bpm: self.tempo.bpm(),
+            declared_bpm: self.declared_bpm,
+            applied: self.applied,
+        }
+    }
+
     pub fn render(&mut self, show: &ShowGraph, overlay: &[OverlayValue], tick: Tick) -> Frame {
         self.universes.clear();
         self.prepare(show, overlay);
+        self.follow_tempo(tick);
         for index in 0..show.layers.len() {
             self.merge_layer(show, overlay, index, tick);
         }
@@ -122,6 +148,17 @@ impl Renderer {
                 }
                 self.parameters[number] = Some(value);
             }
+        }
+    }
+
+    /// Uses the tempo in its parameter, if that has changed. One that was tapped or the like stays until
+    /// then, even if the code is loaded again.
+    fn follow_tempo(&mut self, tick: Tick) {
+        if let Some(bpm) = self.parameter(TEMPO)
+            && self.declared_bpm != Some(bpm)
+        {
+            self.declared_bpm = Some(bpm);
+            self.tempo.set_bpm(bpm.into(), tick.time.as_secs_f64());
         }
     }
 
