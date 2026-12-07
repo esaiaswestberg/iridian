@@ -27,7 +27,7 @@ impl Fixture {
         let definition = FixtureDefinition::from_json(&definition.to_string()).unwrap();
         let channels = &definition.modes["only"];
         Self {
-            mapper: Mapper::new(&definition, channels, options),
+            mapper: Mapper::new(&definition, channels, options, None),
             channels: channels.len(),
             values: AttributeValues::default(),
         }
@@ -633,4 +633,44 @@ fn controls_do_what_they_are_told_to() {
     assert_eq!(at(None), [7]);
     assert_eq!(fixture.mapper.hold("reset"), Some(5.0));
     assert_eq!(fixture.mapper.hold("lamp off"), None);
+}
+
+#[test]
+fn cells_have_channels_of_their_own() {
+    let definition = |master: Value| {
+        let mut channels = vec![
+            json!({ "name": "R1", "attribute": "color.red", "cell": 0 }),
+            json!({ "name": "R2", "attribute": "color.red", "cell": 1 }),
+        ];
+        channels.extend(master.as_array().unwrap().clone());
+        let definition = json!({
+            "name": "Bar", "manufacturer": "Test", "shape": "bar",
+            "cells": { "columns": 2, "spacing": 0.1 },
+            "modes": { "only": channels },
+        });
+        FixtureDefinition::from_json(&definition.to_string()).unwrap()
+    };
+    let slots = |master: Value, levels: [Option<f32>; 3]| {
+        let definition = definition(master);
+        let channels = &definition.modes["only"];
+        let mut slots = vec![99; channels.len()];
+        for (cell, level) in [None, Some(0), Some(1)].into_iter().zip(levels) {
+            let mut values = AttributeValues::default();
+            if let Some(level) = level {
+                values.set(Attribute::Dimmer, AttributeValue::Scalar(level));
+            }
+            let mapper = Mapper::new(&definition, channels, MapperOptions::default(), cell);
+            mapper.map(&values, &mut slots);
+        }
+        slots
+    };
+    // Each cell has a dimmer, all of which start out dark.
+    let none = json!([]);
+    assert_eq!(slots(none.clone(), [None; 3]), [0, 0]);
+    assert_eq!(slots(none, [None, None, Some(1.0)]), [0, 255]);
+    // If there is one for all of them, only that does.
+    let dimmer = json!([{ "name": "Dimmer", "attribute": "dimmer" }]);
+    assert_eq!(slots(dimmer.clone(), [None; 3]), [255, 255, 0]);
+    let levels = [Some(1.0), Some(0.0), None];
+    assert_eq!(slots(dimmer, levels), [0, 255, 255]);
 }

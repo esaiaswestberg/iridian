@@ -1,5 +1,5 @@
 import { bridge, checkInteger, checkNumber, clamp, type Target } from './bridge'
-import { assign } from './frame'
+import { assign, Source } from './frame'
 
 /** One DMX channel, without any knowledge of what it does. */
 export interface RawChannel {
@@ -37,7 +37,7 @@ export function rawChannel(channel: Target): RawChannel {
   }
   return {
     set(value) {
-      assign(target, value, write, (time) => ({ time }))
+      assign(target, new Source(value), write, (time) => ({ time }))
     },
   }
 }

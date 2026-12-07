@@ -22,7 +22,7 @@ export interface FixturePatch {
 }
 
 export type Target =
-  | { type: 'attribute'; fixture: string; attribute: string }
+  | { type: 'attribute'; fixture: string; cell?: number; attribute: string }
   | { type: 'fixtureChannel'; fixture: string; channel: number }
   | { type: 'universeChannel'; universe: number; channel: number }
 

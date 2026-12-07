@@ -39,10 +39,6 @@ impl Output {
             }
         }
     }
-
-    pub fn default(&self, defaults: &[u8]) -> u8 {
-        defaults[self.coarse]
-    }
 }
 
 /// A channel whose values mean different things.

@@ -1,44 +1,87 @@
 import { bridge, insideIridian } from './bridge'
 
-/** A function that sets a target in every frame. */
-interface FrameFunction {
-  run(time: number): void
+/**
+ * What something is set to: a value, or a function that returns one in every frame. The same source
+ * can set several targets, such as all fixtures of a group.
+ */
+export class Source<T, C> {
+  readonly value: T | undefined
+  readonly compute: ((context: C) => T) | undefined
+  /** How the function is doing. */
+  readonly health: Health
+
+  constructor(
+    input: T | ((context: C) => T),
+    health: Health = { stopped: false, failed: -Infinity },
+  ) {
+    this.health = health
+    if (typeof input === 'function') this.compute = input as (context: C) => T
+    else this.value = input
+  }
+}
+
+interface Health {
   /** Whether it took too long, and is not to be called again. */
   stopped: boolean
-  failing: boolean
-  /** When an error was last reported. */
-  reported: number
+  /** When it last failed. */
+  failed: number
+}
+
+/** A function that sets a target in every frame. */
+interface FrameFunction {
+  readonly health: Health
+  run(time: number): void
 }
 
 /** By the number of the target they set. */
 const functions = new Map<number, FrameFunction>()
 
-/** How often errors of the same function are reported, in seconds. */
-const REPORT_INTERVAL = 5
+/** An error is only reported if the function has worked for this long, in seconds. */
+const REPORT_AFTER = 5
 
 if (insideIridian) bridge().onFrame(runFrame)
 
 /**
- * Sets a target to a value, or to whatever a function returns in every frame.
+ * Sets a target.
  *
- * @param write Sets the target. Throws if the value is wrong.
- * @param context What the function receives.
+ * @param write Sets the target to a value. Throws if it is wrong.
+ * @param context What functions receive.
  */
 export function assign<T, C>(
   target: number,
-  value: T | ((context: C) => T),
+  source: Source<T, C>,
   write: (value: T) => void,
   context: (time: number) => C,
 ): void {
-  if (typeof value === 'function') {
-    const compute = value as (context: C) => T
+  const { compute } = source
+  if (compute) {
     const run = (time: number) => write(compute(context(time)))
-    functions.set(target, { run, stopped: false, failing: false, reported: -Infinity })
+    functions.set(target, { health: source.health, run })
     bridge().setFunction(target)
   } else {
-    write(value)
+    write(source.value as T)
     functions.delete(target)
   }
+}
+
+/** A source whose function is only called once per frame, however many targets it sets. */
+export function once<T, C extends { time: number }>(source: Source<T, C>): Source<T, C> {
+  const { compute } = source
+  if (!compute) return source
+  let time: number | undefined
+  let result: { value: T } | { error: unknown } | undefined
+  return new Source<T, C>((context: C) => {
+    if (context.time !== time || !result) {
+      time = context.time
+      try {
+        result = { value: compute(context) }
+      } catch (error) {
+        result = { error }
+      }
+    }
+    if ('error' in result) throw result.error
+    return result.value
+  }, source.health)
 }
 
 /**
@@ -51,22 +94,19 @@ export function assign<T, C>(
 function runFrame(time: number, stopped: number, loading: boolean): void {
   const iridian = bridge()
   const culprit = functions.get(stopped)
-  if (culprit) culprit.stopped = true
+  if (culprit) culprit.health.stopped = true
   // A copy, as functions may set others. One that kept adding to the original would never end.
   for (const [target, entry] of [...functions]) {
-    if (entry.stopped || functions.get(target) !== entry) continue
+    const { health } = entry
+    if (health.stopped || functions.get(target) !== entry) continue
     iridian.begin(target)
     try {
       entry.run(time)
-      entry.failing = false
     } catch (error) {
       if (loading) throw error
-      // It may fail in every frame, or in every other.
-      if (!entry.failing && time - entry.reported >= REPORT_INTERVAL) {
-        entry.reported = time
-        iridian.functionFailed(target, error)
-      }
-      entry.failing = true
+      // It may fail in every frame, and for every target.
+      if (time - health.failed > REPORT_AFTER) iridian.functionFailed(target, error)
+      health.failed = time
     }
   }
   iridian.begin(-1)

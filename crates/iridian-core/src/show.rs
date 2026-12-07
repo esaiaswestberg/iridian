@@ -56,9 +56,11 @@ pub struct Write {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Target {
-    /// An attribute of a fixture, in the attribute's own unit.
+    /// An attribute of a fixture or one of its cells, in the attribute's own unit.
     Attribute {
         fixture: String,
+        #[serde(default)]
+        cell: Option<usize>,
         attribute: Attribute,
     },
     /// A channel of a fixture, counted from 1. Values are 0 to 255.
@@ -67,10 +69,22 @@ pub enum Target {
     UniverseChannel { universe: u32, channel: u32 },
 }
 
+/// A fixture or one of its cells, for people.
+pub fn part_name(fixture: &str, cell: Option<usize>) -> String {
+    match cell {
+        Some(cell) => format!("{fixture}.cells[{cell}]"),
+        None => fixture.into(),
+    }
+}
+
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::Attribute { fixture, attribute } => write!(f, "the {attribute} of '{fixture}'"),
+            Self::Attribute {
+                fixture,
+                cell,
+                attribute,
+            } => write!(f, "the {attribute} of '{}'", part_name(fixture, *cell)),
             Self::FixtureChannel { fixture, channel } => {
                 write!(f, "channel {channel} of '{fixture}'")
             }

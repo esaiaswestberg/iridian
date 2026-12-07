@@ -734,3 +734,83 @@ head.pan.set(500)",
     let angle = |degrees| Value::Attribute(AttributeValue::Angle(degrees));
     assert_eq!(values, [angle(180.0), angle(135.0)]);
 }
+
+#[test]
+fn cells_are_like_fixtures() {
+    let code = "
+import { defineFixture, fixture } from '@iridian/sdk'
+const cell = (cell: number) => [
+  { name: `R${cell}`, attribute: 'color.red', cell },
+  { name: `Iris ${cell}`, attribute: 'iris', cell },
+] as const
+const about = { manufacturer: 'Test', shape: 'bar', cells: { columns: 2, rows: 2, spacing: 1 } } as const
+const Bar = defineFixture({ ...about, name: 'Bar', modes: {
+  a: [...cell(0), { name: 'Pan', attribute: 'pan' }, ...cell(1), ...cell(2)],
+} })
+const Master = defineFixture({ ...about, name: 'Master', modes: {
+  a: [...cell(0), { name: 'Dimmer', attribute: 'dimmer' }],
+} })
+const bar = fixture(Bar, { id: 'bar', patch: '1.11', position: [10, 5, 0], rotation: [0, 180, 0], tags: ['x'] })
+for (const { id, name, address, tags, position: { x, y, z } } of bar.cells) {
+  console.log(id, name, address, tags.join(), x.toFixed(1), y.toFixed(1), z.toFixed(1))
+}
+const [first, second, third] = bar.cells
+console.log(bar.has('color'), bar.has('pan'), first.has('pan'), first.has('iris'))
+// The last one to set something wins.
+bar.dimmer.set(0.5)
+first.dimmer.set(0.1)
+second.iris.set(0.2)
+let calls = 0
+bar.iris.set(({ fixture }) => { calls++; return fixture === bar ? 0.7 : 0 })
+third.iris.set(0.9)
+third.raw(2).set(1)
+bar.raw('R2').set(2)
+bar.pan.set(() => calls)
+const master = fixture(Master, { id: 'master', patch: '1.1' })
+console.log(bar.cells[0].dimmer.output, master.cells[0].dimmer.output, master.dimmer.output)
+master.dimmer.set(1)
+try { first.raw(3) } catch (e) { console.log((e as Error).message) }
+";
+    let project = Project::new(&[("src/main.ts", code)]);
+    let loaded = project.load().unwrap();
+    let log = project.log.lock().unwrap();
+    let logged: Vec<_> = log.iter().map(|entry| entry.message.as_str()).collect();
+    assert_eq!(
+        logged,
+        [
+            // Turned around, so left is right and front is back.
+            "bar.cells[0] bar 1 11 x 10.5 5.0 -0.5",
+            "bar.cells[1] bar 2 14 x 9.5 5.0 -0.5",
+            "bar.cells[2] bar 3 16 x 10.5 5.0 0.5",
+            "true true false true",
+            "0 1 0",
+            "A channel of fixture 'bar.cells[0]' must be a whole number from 1 to 2, not 3",
+        ]
+    );
+    let values = loaded.declarations.values.iter().map(|write| {
+        let value = match write.value {
+            Value::Attribute(AttributeValue::Scalar(x) | AttributeValue::Angle(x)) => x,
+            Value::Channel(x) => x.into(),
+            _ => f32::NAN,
+        };
+        format!("{} is {value:.1}", write.target)
+    });
+    let mut values: Vec<_> = values.collect();
+    values.sort();
+    assert_eq!(
+        values,
+        [
+            "channel 6 of 'bar' is 2.0",
+            "channel 7 of 'bar' is 1.0",
+            "the dimmer of 'bar.cells[0]' is 0.1",
+            "the dimmer of 'bar.cells[1]' is 0.5",
+            "the dimmer of 'bar.cells[2]' is 0.5",
+            "the dimmer of 'master' is 1.0",
+            "the iris of 'bar.cells[0]' is 0.7",
+            "the iris of 'bar.cells[1]' is 0.7",
+            "the iris of 'bar.cells[2]' is 0.9",
+            // How often the function was called.
+            "the pan of 'bar' is 1.0",
+        ]
+    );
+}
