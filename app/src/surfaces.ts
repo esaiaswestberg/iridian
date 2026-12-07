@@ -38,8 +38,29 @@ export type ControlKind =
       step: number
     }
   | { type: 'button'; mode: 'flash' | 'toggle' | 'trigger'; default: boolean }
+  | {
+      type: 'xy'
+      x: [number, number]
+      y: [number, number]
+      default: Point
+    }
+  | { type: 'colorPicker'; default: LightColor }
+  | { type: 'select'; options: string[]; default: string }
 
-export type ControlValue = number | boolean
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
+/** In amounts of light, from 0 to 1. */
+export interface LightColor {
+  readonly red: number
+  readonly green: number
+  readonly blue: number
+  readonly emitters?: Readonly<Record<string, number>>
+}
+
+export type ControlValue = number | boolean | string | Point | LightColor
 
 type ControlInput = { type: 'set'; value: ControlValue } | { type: 'press'; pressed: boolean }
 

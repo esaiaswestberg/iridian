@@ -3,11 +3,12 @@ import {
   fixture,
   surface,
   type Button,
+  type Color,
   type Encoder,
   type Fader,
   type TriggerButton,
 } from '../src'
-import { Dimmer } from './rig'
+import { Dimmer, RgbPar } from './rig'
 
 const main = surface('Main', { grid: [12, 8], color: '#7a3cff' })
 surface('Plain')
@@ -89,3 +90,42 @@ front.dimmer.set(strobe)
 main.button('Other', { at: [0, 0], mode: 'latch' })
 // @ts-expect-error: never on
 main.button('Other', { at: [0, 0], mode: 'trigger', default: true })
+
+const pos = main.xy('Position', { at: [5, 0], size: [2, 2], x: [-180, 180], y: [-90, 90] })
+pos.value.x satisfies number
+pos.value = { x: 1, y: 2 }
+front.dimmer.set(() => pos.value.x / 180)
+// @ts-expect-error: the whole value has to be set
+pos.value.x = 1
+// @ts-expect-error: no y
+pos.value = { x: 1 }
+// @ts-expect-error: no y
+main.xy('Other', { at: [0, 0], default: { x: 1 } })
+
+const tint = main.colorPicker('Tint', { at: [8, 0], size: [2, 2], default: 'amber' })
+tint.value satisfies Color
+tint.value = 'red'
+tint.value = '#ff8800'
+tint.value = tint.value.with({ uv: 1 })
+const par = fixture(RgbPar, { id: 'par', patch: '1.10' })
+par.color.set(tint)
+// @ts-expect-error: no such colour
+tint.value = 'gravy'
+// @ts-expect-error: no such colour
+main.colorPicker('Other', { at: [0, 0], default: 'gravy' })
+// @ts-expect-error: a colour is no dimmer
+front.dimmer.set(tint)
+
+const pick = main.select('Gobo', { at: [10, 0], options: ['open', 'dots', 'breakup'] })
+pick.value satisfies 'open' | 'dots' | 'breakup'
+pick.value = 'dots'
+pick.options satisfies readonly ('open' | 'dots' | 'breakup')[]
+main.select('Gobo', { at: [10, 0], options: ['open', 'dots'], default: 'dots' })
+// @ts-expect-error: not an option
+pick.value = 'stars'
+// @ts-expect-error: not an option
+if (pick.value === 'stars') throw new Error()
+// @ts-expect-error: not an option
+main.select('Gobo', { at: [10, 0], options: ['open', 'dots'], default: 'stars' })
+// @ts-expect-error: nothing to choose from
+main.select('Gobo', { at: [10, 0] })

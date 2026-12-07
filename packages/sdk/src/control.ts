@@ -1,5 +1,14 @@
-import { bridge, checkNumber, clamp, type ControlInput, type ControlValue } from './bridge'
+import {
+  bridge,
+  checkNumber,
+  clamp,
+  type ControlInput,
+  type ControlValue,
+  type LightColor,
+  type Point,
+} from './bridge'
 import { Callback } from './callback'
+import { Color, color, type ColorInput } from './color'
 import { later, onInput } from './input'
 import { State, type WritableSignal } from './signal'
 
@@ -41,6 +50,29 @@ export interface Button extends Control<boolean>, Pressable {}
 
 /** A button that only makes things happen when it is pressed. */
 export type TriggerButton = Pressable
+
+/** A place on an area. */
+export interface XYValue {
+  readonly x: number
+  readonly y: number
+}
+
+/** An area with a point that can be moved. */
+export interface XY extends Control<XYValue> {
+  /** The lowest and the highest values. */
+  readonly range: {
+    readonly x: readonly [number, number]
+    readonly y: readonly [number, number]
+  }
+}
+
+/** Colours to choose from. */
+export type ColorPicker = Control<Color, ColorInput>
+
+/** A few options to choose from. */
+export interface Select<T extends string> extends Control<T> {
+  readonly options: readonly T[]
+}
 
 /** By their numbers. */
 const controls = new Map<number, (input: ControlInput) => void>()
@@ -230,5 +262,100 @@ export class EventButton implements TriggerButton {
 
   onRelease(callback: () => unknown): () => void {
     return this.#presses.on('release', callback)
+  }
+}
+
+export class XYControl extends ValueControl<XYValue> implements XY {
+  readonly range: XY['range']
+
+  constructor(number: number, label: string, what: string, range: XY['range']) {
+    super(number, label, what, Object.freeze({ ...(bridge().controlValue(number) as Point) }))
+    this.range = range
+  }
+
+  protected override same(a: XYValue, b: XYValue): boolean {
+    return a.x === b.x && a.y === b.y
+  }
+
+  protected override accept(value: XYValue): XYValue {
+    if (typeof value !== 'object' || value === null) {
+      throw new TypeError(
+        `The value of ${this.what} must be like { x: 0, y: 0 }, not ${bridge().inspect(value)}`,
+      )
+    }
+    checkNumber(value.x, `The x of ${this.what}`)
+    checkNumber(value.y, `The y of ${this.what}`)
+    const { x, y } = this.range
+    return Object.freeze({ x: clamp(value.x, ...x), y: clamp(value.y, ...y) })
+  }
+
+  protected override encode(value: XYValue): ControlValue {
+    return value
+  }
+
+  protected override decode(value: ControlValue): XYValue {
+    return Object.freeze({ ...(value as Point) })
+  }
+}
+
+export class ColorControl extends ValueControl<Color, ColorInput> implements ColorPicker {
+  constructor(number: number, label: string, what: string) {
+    super(number, label, what, toColor(bridge().controlValue(number)))
+  }
+
+  protected override same(a: Color, b: Color): boolean {
+    return (
+      a.red === b.red &&
+      a.green === b.green &&
+      a.blue === b.blue &&
+      JSON.stringify(a.emitters) === JSON.stringify(b.emitters)
+    )
+  }
+
+  protected override accept(value: ColorInput): Color {
+    return color(value)
+  }
+
+  protected override encode(value: Color): ControlValue {
+    return fromColor(value)
+  }
+
+  protected override decode(value: ControlValue): Color {
+    return toColor(value)
+  }
+}
+
+export function fromColor({ red, green, blue, emitters }: Color): LightColor {
+  return { red, green, blue, emitters: emitters }
+}
+
+function toColor(value: ControlValue | undefined): Color {
+  const { red, green, blue, emitters } = value as LightColor
+  return new Color(red, green, blue, emitters ?? {})
+}
+
+export class SelectControl<T extends string> extends ValueControl<T> implements Select<T> {
+  readonly options: readonly T[]
+
+  constructor(number: number, label: string, what: string, options: readonly T[]) {
+    super(number, label, what, bridge().controlValue(number) as T)
+    this.options = options
+  }
+
+  protected override accept(value: T): T {
+    if (!this.options.includes(value)) {
+      throw new TypeError(
+        `The value of ${this.what} must be one of its options, not ${bridge().inspect(value)}`,
+      )
+    }
+    return value
+  }
+
+  protected override encode(value: T): ControlValue {
+    return value
+  }
+
+  protected override decode(value: ControlValue): T {
+    return value as T
   }
 }

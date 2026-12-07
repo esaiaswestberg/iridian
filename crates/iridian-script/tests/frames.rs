@@ -7,7 +7,7 @@ use std::{
 };
 
 use iridian_core::{
-    control::{ControlInput, ControlValue},
+    control::{ControlInput, ControlValue, LightColor, Point},
     show::Value,
 };
 use iridian_fixtures::AttributeValue;
@@ -598,4 +598,75 @@ fn code_can_press_buttons() {
     assert_eq!(show.logged(), ["flash"]);
     show.operate(2, press(false));
     assert_eq!(dimmer(&show.next()), 0.0);
+}
+
+#[test]
+fn areas_colours_and_options_have_values() {
+    let mut show = Show::new(
+        "const main = surface('Main')
+        const pos = main.xy('Pos', { at: [0, 0], x: [-180, 180], y: [0, 90] })
+        const tint = main.colorPicker('Tint', { at: [1, 0] })
+        const pick = main.select('Pick', { at: [2, 0], options: ['a', 'b', 'c'] })
+        const state = () => console.log(pos.value, tint.value.blue, tint.value.emitters, pick.value)
+        state()
+        for (const control of [pos, tint, pick] as any[]) control.onChange(() => state())
+        pos.value = { x: 0, y: 45 }
+        tint.value = '#fff'
+        main.button('Set', { at: [3, 0] }).onPress(() => {
+            pos.value = { x: 500, y: 1 }
+            tint.value = sdk.color('red').with({ uv: 1 })
+            pick.value = 'c'
+        })
+        const tell = (f: () => unknown) => { try { f() } catch (e) { console.log((e as Error).message) } }
+        tell(() => { pos.value = 5 as any })
+        tell(() => { pos.value = { x: 1 } as any })
+        tell(() => { tint.value = 'gravy' as any })
+        tell(() => { pick.value = 'd' as any })
+        tell(() => main.select('X', { at: [0, 0], options: [] }))
+        tell(() => main.select('X', { at: [0, 0], options: ['a', 'a'] }))
+        tell(() => main.select('X', { at: [0, 0], options: ['a'], default: 'b' as any }))
+        tell(() => main.xy('X', { at: [0, 0], default: { x: 2, y: 0 } }))",
+    );
+    assert_eq!(
+        show.logged(),
+        [
+            "{ x: 0, y: 45 } 1 {} a",
+            "The value of 'Pos' on surface 'Main' must be like { x: 0, y: 0 }, not 5",
+            "The y of 'Pos' on surface 'Main' must be a number, not undefined",
+            "A colour must be a name such as 'red' or a code such as '#ff8800', not \"gravy\"",
+            "The value of 'Pick' on surface 'Main' must be one of its options, not \"d\"",
+            "The options of 'X' on surface 'Main' must be texts, such as ['a', 'b'], not []",
+            "'X' on surface 'Main' has the same option twice",
+            "The default of 'X' on surface 'Main' must be one of its options, not \"b\"",
+            "The default of 'X' on surface 'Main' (x) must be from 0 to 1, not 2",
+        ]
+    );
+    // Setting them to what they were is no change.
+    assert_eq!(show.next().controls, []);
+    show.set(0, ControlValue::Point(Point { x: 1.0, y: 2.0 }));
+    show.set(2, ControlValue::Text("b".into()));
+    show.next();
+    assert_eq!(show.logged(), ["{ x: 1, y: 2 } 1 {} b"; 2]);
+    let blue = LightColor {
+        blue: 0.5,
+        ..LightColor::default()
+    };
+    show.set(1, ControlValue::Color(blue.clone()));
+    let update = show.next();
+    assert_eq!(update.controls, [(1, ControlValue::Color(blue))]);
+    assert_eq!(show.logged(), ["{ x: 1, y: 2 } 0.5 {} b"]);
+    show.operate(3, press(true));
+    let red = LightColor {
+        red: 1.0,
+        emitters: [("uv".into(), 1.0)].into(),
+        ..LightColor::default()
+    };
+    assert_eq!(
+        show.next().controls[..3],
+        [
+            (0, ControlValue::Point(Point { x: 180.0, y: 1.0 })),
+            (1, ControlValue::Color(red)),
+            (2, ControlValue::Text("c".into())),
+        ]
+    );
 }
