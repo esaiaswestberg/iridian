@@ -138,9 +138,9 @@ impl ValueView {
 
     /// As it is written in code.
     fn code(&self, attribute: Attribute) -> String {
-        // Tenths of a degree, or thousandths.
+        // Hundredths of a degree, or thousandths.
         let digits = match attribute {
-            Attribute::Pan | Attribute::Tilt | Attribute::Zoom | Attribute::Strobe => 1,
+            Attribute::Pan | Attribute::Tilt | Attribute::Zoom | Attribute::Strobe => 2,
             _ => 3,
         };
         let round = |value: f64, digits: i32| {
@@ -431,7 +431,7 @@ fixture(ledBar(2), { id: 'bar', patch: '1.101', mode: 'rgb' })";
 select({ id: ['par1', 'par2', 'spot'], has: 'dimmer' }).dimmer.set(0.5)
 select({ id: 'bar.cells[1]', has: 'dimmer', cells: true }).dimmer.set(1)
 select({ id: ['par2', 'bar'], has: 'color' }).color.set(rgb(1, 0.5371, 0))
-select({ id: 'spot', has: 'pan' }).pan.set(-12.3)
+select({ id: 'spot', has: 'pan' }).pan.set(-12.34)
 select({ id: 'spot', has: 'strobe' }).strobe.set('open')
 select({ id: 'spot', has: 'gobo' }).gobo.set('Stars')
 "
