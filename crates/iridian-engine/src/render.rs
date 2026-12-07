@@ -1,7 +1,7 @@
 //! Turns a show into channel values.
 
 use iridian_core::{Frame, Place, ShowGraph, Slots, show::Value};
-use iridian_fixtures::{AttributeValue, AttributeValues};
+use iridian_fixtures::AttributeValues;
 
 use crate::{Tick, Universes};
 
@@ -40,13 +40,8 @@ impl Renderer {
         for (fixture, values) in show.fixtures.iter().zip(&self.attributes) {
             let slots: &mut Slots = self.universes.slots_mut(fixture.universe, tick);
             let first = usize::from(fixture.address) - 1;
-            for (channel, slot) in fixture.channels.iter().zip(&mut slots[first..]) {
-                let value = channel.attribute.and_then(|p| values.get(p.attribute()));
-                *slot = match value {
-                    Some(AttributeValue::Scalar(value)) => scalar_to_dmx(value),
-                    _ => channel.default.unwrap_or(0),
-                };
-            }
+            let slots = &mut slots[first..first + fixture.channels.len()];
+            fixture.mapper.map(values, slots);
         }
         for (universe, channels) in &show.base.raw {
             let slots = self.universes.slots_mut(*universe, tick);
@@ -67,12 +62,6 @@ impl Renderer {
     }
 }
 
-/// Maps 0 to 1 onto 0 to 255.
-fn scalar_to_dmx(value: f32) -> u8 {
-    // `as` clamps.
-    (value * 255.0).round() as u8
-}
-
 #[cfg(test)]
 mod tests {
     use std::{sync::Arc, time::Duration};
@@ -81,7 +70,7 @@ mod tests {
         UniverseId,
         show::{Declarations, FixtureDeclaration, FixturePatch, Target, Write},
     };
-    use iridian_fixtures::{Attribute, FixtureDefinition};
+    use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition};
 
     use super::*;
 

@@ -2,7 +2,9 @@
 
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
-use iridian_fixtures::{Attribute, AttributeValues, ChannelSpec, FixtureDefinition, attributes};
+use iridian_fixtures::{
+    Attribute, AttributeValues, ChannelSpec, FixtureDefinition, Mapper, attributes,
+};
 
 use crate::{
     Location, UNIVERSE_SIZE, UniverseId,
@@ -37,6 +39,8 @@ pub struct Fixture {
     pub address: u16,
     /// Those of its mode.
     pub channels: Vec<ChannelSpec>,
+    /// How its attributes set its channels.
+    pub mapper: Mapper,
     /// In metres.
     pub position: [f64; 3],
     /// In degrees, around its own Y axis, then X, then Z.
@@ -235,6 +239,7 @@ fn check_fixture(declaration: &FixtureDeclaration) -> Result<Fixture, String> {
         definition: definition.clone(),
         mode: mode.clone(),
         channels: channels.clone(),
+        mapper: Mapper::new(definition, channels),
         declared_at: declaration.declared_at.clone(),
     })
 }

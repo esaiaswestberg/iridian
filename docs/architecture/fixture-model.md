@@ -70,6 +70,8 @@ Each attribute has a **mapper** that is chosen per fixture and mode when the cod
 | `gobo` | Slot name or index → range start/centre, with optional shake or rotation |
 | Discrete ranges | Capability lookup by semantic name |
 
+A value that nothing has set is the channel's `default`. Without one, the dimmer is 0, colour is white, and a shutter is open. A virtual dimmer is 0 whatever the defaults are, so every fixture is dark until its dimmer is set.
+
 **Colour solving** for additive emitters uses a least-squares fit against the emitters' chromaticities when they are known, and otherwise falls back to naive RGB/W extraction. White is extracted as `min(r, g, b)` with a configurable strategy.
 
 ## Groups and intersections
