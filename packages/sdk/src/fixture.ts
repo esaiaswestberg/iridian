@@ -20,8 +20,14 @@ import { addToRig } from './rig'
 import { rawChannel, type RawChannel } from './universe'
 import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 
-/** What all fixtures have in common. */
-export interface AnyFixture {
+/** Any fixture or cell. */
+export interface AnyFixture extends FixtureBase {
+  /** The parts of it that are controlled separately, such as the pixels of a bar. */
+  readonly cells: readonly AnyFixture[]
+}
+
+/** What all fixtures have in common, apart from that. */
+export interface FixtureBase {
   readonly id: string
   /** The name for people, which is the id unless another was given. */
   readonly name: string
@@ -35,8 +41,6 @@ export interface AnyFixture {
   /** In degrees, around its own Y axis, then X, then Z. */
   readonly rotation: Vector
   readonly tags: readonly string[]
-  /** The parts of it that are controlled separately, such as the pixels of a bar. */
-  readonly cells: readonly AnyFixture[]
   /**
    * Where a point of the fixture is on the stage.
    *
@@ -61,7 +65,7 @@ type ChannelOf<D extends FixtureDefinition, M extends ModeOf<D>> = D['modes'][M]
 export type Fixture<
   D extends FixtureDefinition = FixtureDefinition,
   M extends ModeOf<D> = ModeOf<D>,
-> = AnyFixture & {
+> = FixtureBase & {
   readonly definition: D
   readonly mode: M
   /**
@@ -75,7 +79,7 @@ export type Fixture<
 } & AttributesOf<ChannelOf<D, M>>
 
 /** A part of a fixture that is controlled separately. It can be used like a fixture. */
-export type Cell<Channel> = AnyFixture & AttributesOf<Channel>
+export type Cell<Channel> = FixtureBase & { readonly cells: readonly [] } & AttributesOf<Channel>
 
 type CellChannel<Channel> = Channel extends { readonly cell: number } ? Channel : never
 

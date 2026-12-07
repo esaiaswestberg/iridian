@@ -996,3 +996,64 @@ select({ tag: 'x', has: 'dimmer' }).where((f) => f.id === 'd')",
     );
     assert_eq!(loaded.declarations.groups[0].members, ["a", "d", "e", "f"]);
 }
+
+#[test]
+fn groups_can_be_put_in_order() {
+    let (loaded, logged) = with_rig(
+        "import { select } from '@iridian/sdk'
+const at = (id: string, address: number, x: number, y: number, z: number, universe = 2) =>
+  fixture(Dimmer, { id, universe, address, position: [x, y, z] })
+const g = group('g', [at('p', 9, 1, 0, 0), at('q', 1, -2, 0, 3), at('r', 5, 0, 0, -1), at('s', 1, 3, 0, 1, 1)])
+ids(g.leftToRight())
+ids(g.frontToBack())
+ids(g.byDistance([3, 0, 0]))
+ids(g.byPatch())
+ids(g.reversed())
+ids(g.leftToRight().reversed())
+ids(g.leftToRight().where((f) => f.id !== 'r'))
+ids(g.mirrored())
+ids(g)
+// The same place, give or take rounding.
+ids(group('same', [at('t', 20, 0.1 + 0.2, 0, 0), at('u', 21, 0.3, 0, 0)]).leftToRight())
+const bar = fixture(ledBar(2), { id: 'bar', patch: '3.1', mode: 'rgb', position: [0.1, 0, 0], rotation: [0, 180, 0] })
+ids(group('mix', [g, bar]).cells().leftToRight())
+g.leftToRight().mirrored().dimmer.set(({ index, count }) => (index + 1) / 10 + count / 100)
+const h = group('h', [a, b, c])
+h.mirrored().reversed().dimmer.set(({ index }) => index / 2)
+select({ has: 'pan' }).mirrored().pan.set(1)",
+    )
+    .unwrap();
+    let logged: Vec<_> = logged
+        .iter()
+        .map(|l| l.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            "q r p s",
+            "q s p r",
+            "s p r q",
+            "s q r p",
+            "s r q p",
+            "s p r q",
+            "q p s",
+            "p q r s",
+            "p q r s",
+            "t u",
+            "q bar.cells[1] r bar.cells[0] p s",
+        ]
+    );
+    // From the outside in: q, r, p, s. And from the inside out: a, b, c.
+    assert_eq!(
+        values(&loaded),
+        [
+            "the dimmer of 'a' = 0.5",
+            "the dimmer of 'b' = 0.0",
+            "the dimmer of 'c' = 0.5",
+            "the dimmer of 'p' = 0.2",
+            "the dimmer of 'q' = 0.1",
+            "the dimmer of 'r' = 0.2",
+            "the dimmer of 's' = 0.1",
+        ]
+    );
+}
