@@ -115,7 +115,7 @@ The timeline panel shows:
 - `at()` events and `between()` ranges as markers and bars, labelled with the source file and line (click to jump to the code),
 - markers and tempo map.
 
-Play and pause the transport with its buttons, and click or drag on the ruler to go somewhere else. With external timecode, it only shows where that is. Hold ⌘ while scrolling to zoom. **Follow** keeps the position in view while it plays.
+Play and pause the transport with its buttons, and click or drag on the ruler to go somewhere else. While the ruler has the focus, the left and right arrow keys move by a second. With external timecode, it only shows where that is. Hold ⌘ while scrolling to zoom. **Follow** keeps the position in view while it plays.
 
 You can't change what is on the timeline there: the panel is **read-only** in v1. Editing on the timeline (dragging events, which would rewrite code) is planned after v1.
 
