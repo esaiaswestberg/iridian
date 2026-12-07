@@ -1,6 +1,6 @@
 //! The inputs in a manifest.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, net::IpAddr};
 
 use regex::Regex;
 use schemars::JsonSchema;
@@ -13,6 +13,34 @@ use serde::Deserialize;
 pub struct InputsConfig {
     /// MIDI devices, by the names that the code knows them by.
     pub midi: BTreeMap<String, MidiDeviceConfig>,
+    pub osc: OscConfig,
+}
+
+/// How OSC messages are received.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct OscConfig {
+    /// The port to listen on.
+    #[schemars(range(min = 1))]
+    pub port: u16,
+    /// The address of the network to listen on, such as `127.0.0.1` for this computer only. Any, if
+    /// left out.
+    #[schemars(with = "Option<String>")]
+    pub host: Option<IpAddr>,
+    /// The port that others listen on for what controls are set to. If left out, that is sent to the
+    /// port that they send from.
+    #[schemars(range(min = 1))]
+    pub feedback_port: Option<u16>,
+}
+
+impl Default for OscConfig {
+    fn default() -> Self {
+        Self {
+            port: 9000,
+            host: None,
+            feedback_port: None,
+        }
+    }
 }
 
 /// How a MIDI device is recognised.
@@ -42,6 +70,9 @@ impl InputsConfig {
                     "inputs.midi.{name}: is not a valid pattern: {error}"
                 ));
             }
+        }
+        if self.osc.port == 0 || self.osc.feedback_port == Some(0) {
+            return Err("inputs.osc: a port must be at least 1".into());
         }
         Ok(())
     }

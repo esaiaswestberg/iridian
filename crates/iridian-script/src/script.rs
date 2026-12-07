@@ -28,7 +28,7 @@ use crate::{
     Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
     loader::Loader,
     memory,
-    ops::{self, KeptValues, KnownMidi},
+    ops::{self, KeptValues, KnownMidi, KnownOsc},
     watch::{Cost, Ended, Watch},
 };
 
@@ -76,6 +76,8 @@ pub struct ScriptOptions {
     pub kept: Arc<KeptValues>,
     /// What is known of MIDI devices.
     pub midi: Arc<KnownMidi>,
+    /// What is known of OSC.
+    pub osc: Arc<KnownOsc>,
     /// Receives what is written with `console`.
     pub log: Arc<dyn Fn(LogEntry) + Send + Sync>,
 }
@@ -105,6 +107,8 @@ pub struct FrameUpdate {
     pub controls: Vec<(usize, ControlValue)>,
     /// The last input to a control that it knew of.
     pub last_input: u64,
+    /// The last message from a device or another app that the script knows of.
+    pub last_message: u64,
     /// How long it took to compute.
     pub duration: Duration,
 }
@@ -415,7 +419,7 @@ fn run(shared: &Arc<Shared>, options: ScriptOptions) {
         };
         let replay = options.code.is_some();
         let loader = Loader::new(&project, options.cache, options.code);
-        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi);
+        let mut runtime = create(shared, &project, loader.clone(), options.log.clone(), options.kept, options.midi, options.osc);
         let result = tokio::select! {
             result = load(shared, &mut runtime, &project, &options.entry, replay, &loader, &*options.time) => result,
             // After being terminated, V8 may never say so.
@@ -589,6 +593,7 @@ fn create(
     log: Arc<dyn Fn(LogEntry) + Send + Sync>,
     kept: Arc<KeptValues>,
     midi: Arc<KnownMidi>,
+    osc: Arc<KnownOsc>,
 ) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions {
         module_loader: Some(loader),
@@ -607,6 +612,7 @@ fn create(
         shared.watch.clone(),
         kept,
         midi,
+        osc,
         shared.inbox.clone(),
     );
     let isolate = runtime.v8_isolate().thread_safe_handle();

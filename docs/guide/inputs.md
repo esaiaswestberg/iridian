@@ -63,7 +63,31 @@ osc.on('/cue/*/go', (msg) => ...)      // wildcard
 osc.send('192.168.1.20:53000', '/go', [])   // e.g. to QLab
 ```
 
-Bound controls send their value back to the last sender of that address (configurable), so TouchOSC layouts stay in sync.
+`*` in a pattern stands for anything up to the next slash, `?` for one letter, `[ab]` for one of these letters, and `{one,two}` for one of those words.
+
+Whole numbers are sent as such. For apps that insist on floats, there is `osc.float(1)`.
+
+### Bindings
+
+A bound control sends its value back to the last sender of that address, so TouchOSC layouts stay in sync. It can be told otherwise:
+
+```ts
+osc('/main/master').bind(master, { feedback: false })
+osc('/main/master').bind(master, { feedback: '192.168.1.20:9001' })
+osc('/main/speed').bind(speed, { range: [0, 100] }) // if the app does not send 0 to 1
+```
+
+### Ports
+
+These can be set in `inputs.osc`:
+
+| Key | Meaning |
+|-----|---------|
+| `port` | The port that Iridian listens on. Defaults to 9000 |
+| `feedbackPort` | The port that others listen on for the values of bound controls. Defaults to the one that they send from. TouchOSC calls this its receive port |
+| `host` | The address of the network to listen on, if not all. `127.0.0.1` is for apps on the same computer |
+
+Iridian only listens if the code uses `osc()` or `osc.on()`.
 
 ## Ableton Link
 

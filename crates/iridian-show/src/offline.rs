@@ -58,6 +58,7 @@ pub fn record(
         time: Arc::new(|| Duration::ZERO),
         kept: Arc::new(|_, _| None),
         midi: Arc::new(|_| Default::default()),
+        osc: Arc::new(|_| None),
         log: log.clone(),
     };
     let script = Script::start(options, move |result| drop(tx.send(result)))
@@ -130,7 +131,7 @@ fn execute(renderer: &mut Renderer, commands: &[Command]) {
         match command {
             Command::Blackout { on } => renderer.set_blackout(*on),
             // There is nobody to receive it.
-            Command::Midi { .. } => {}
+            Command::Midi { .. } | Command::Osc { .. } => {}
         }
     }
 }

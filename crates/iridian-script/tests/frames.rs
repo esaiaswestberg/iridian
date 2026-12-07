@@ -12,8 +12,8 @@ use iridian_core::{
 };
 use iridian_fixtures::AttributeValue;
 use iridian_script::{
-    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, Input, LOAD_LIMIT, LogEntry, MidiState, Script,
-    ScriptOptions, Ticker, TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, Input, LOAD_LIMIT, LogEntry, MidiState, OscState,
+    OscValue, Script, ScriptOptions, Ticker, TranspileCache,
 };
 
 /// A script that has loaded. Time only passes when it is told to.
@@ -51,6 +51,7 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             time: Arc::new(|| Duration::ZERO),
             kept: Arc::new(|_, _| None),
             midi: Arc::new(|_| MidiState::default()),
+            osc: Arc::new(|_| None),
             log: Arc::new({
                 let log = log.clone();
                 move |entry| log.lock().unwrap().push(entry)
@@ -693,6 +694,7 @@ front.dimmer.set(pad.cc(1, 2))",
             device,
             data,
             again,
+            seq: 0,
         });
     };
     let connect = |show: &Show, connected| {
@@ -762,4 +764,67 @@ front.dimmer.set(pad.cc(1, 2))",
         "{ type: \"other\" }",
     ];
     assert_eq!(show.logged(), others);
+}
+
+#[test]
+fn osc_messages_are_signals_and_events() {
+    let mut show = Show::new(
+        "const { osc } = sdk
+osc('/level').onChange((v) => console.log('level', v))
+for (const pattern of ['/cue/*/go', '/cue/?', '/cue/{one,two}', '/cue/[a-c]x', '/cue/[!a]y', '/cue/1.5']) {
+  osc.on(pattern, ({ address, args }) => console.log(pattern, address, args))
+}
+front.dimmer.set(osc('/level'))",
+    );
+    let send = |show: &Show, address: &str, args: &[OscValue], again| {
+        show.script.inbox().push(Input::Osc {
+            address: address.into(),
+            message: OscState {
+                args: args.to_vec(),
+                from: "127.0.0.1:1".into(),
+            },
+            again,
+            seq: 0,
+        });
+    };
+    let number = |n: f64| [OscValue::Number(n)];
+    send(&show, "/level", &number(0.5), false);
+    assert_eq!(dimmer(&show.next()), 0.5);
+    assert_eq!(show.logged(), ["level 0.5"]);
+    send(&show, "/level", &[OscValue::Bool(true)], true);
+    send(&show, "/level", &[OscValue::Text("x".into())], false);
+    assert_eq!(dimmer(&show.next()), 1.0);
+    show.logged();
+    // However short a tap is, it is noticed in two frames.
+    send(&show, "/level", &number(0.0), false);
+    send(&show, "/level", &number(1.0), false);
+    assert_eq!(dimmer(&show.next()), 0.0);
+    assert_eq!(dimmer(&show.next()), 1.0);
+    show.logged();
+
+    for (address, pattern) in [
+        ("/cue/12/go", "/cue/*/go"),
+        ("/cue//go", "/cue/*/go"),
+        ("/cue/7", "/cue/?"),
+        ("/cue/two", "/cue/{one,two}"),
+        ("/cue/bx", "/cue/[a-c]x"),
+        ("/cue/by", "/cue/[!a]y"),
+        ("/cue/1.5", "/cue/1.5"),
+    ] {
+        send(&show, address, &number(1.0), false);
+        show.next();
+        assert_eq!(show.logged(), [format!("{pattern} {address} [1]")]);
+    }
+    for address in [
+        "/cue/1/2/go",
+        "/cue/three",
+        "/cue/dx",
+        "/cue/ay",
+        "/cue/1x5",
+        "/x/cue/7",
+    ] {
+        send(&show, address, &[], false);
+    }
+    show.next();
+    assert_eq!(show.logged(), [""; 0]);
 }

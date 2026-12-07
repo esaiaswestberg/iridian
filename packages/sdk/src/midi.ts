@@ -1,16 +1,14 @@
+import { Binding } from './binding'
 import { bridge, checkInteger } from './bridge'
-import { Callback, frameTime } from './callback'
+import { Callback } from './callback'
 import {
   type Button,
   type Encoder,
   EventButton,
   type Fader,
-  NumberControl,
   Presses,
-  SwitchButton,
   type TriggerButton,
 } from './control'
-import { onFrameEnd } from './frame'
 import { later, onInput } from './input'
 import { type Signal, State } from './signal'
 
@@ -304,6 +302,8 @@ class Value extends State<number> implements MidiValue {
   /** Tells the device about it. */
   readonly send: (value: number) => void
   readonly #bindings = new Set<Binding>()
+  /** Whether the device has ever sent it. */
+  #received = false
 
   constructor(device: Device, initial: number, highest: number, send: (value: number) => void) {
     super(toLevel(initial, highest))
@@ -313,11 +313,16 @@ class Value extends State<number> implements MidiValue {
   }
 
   receive(value: number, again: boolean): void {
+    this.#received = true
     this.put(toLevel(value, this.highest))
     for (const binding of this.#bindings) {
-      if (again) binding.know(value)
-      else binding.receive(value)
+      if (again) binding.know(this.latest(), this.isPressed())
+      else binding.receive(this.latest(), this.isPressed())
     }
+  }
+
+  protected isPressed(): boolean {
+    return this.latest() > 0.5
   }
 
   /** The device has gone, so nobody will let go of what is held. */
@@ -332,21 +337,37 @@ class Value extends State<number> implements MidiValue {
 
   bind(
     control: Fader | Encoder | Button | TriggerButton,
-    options: { feedback?: boolean | MidiFeedback } = {},
+    { feedback = false }: { feedback?: boolean | MidiFeedback } = {},
   ): () => void {
-    const binding = new Binding(this, control, options.feedback ?? false)
+    if (feedback && control instanceof EventButton) {
+      throw new TypeError(`'${control.label}' is never on, so there is no feedback for it`)
+    }
+    const { on, off } = typeof feedback === 'object' ? feedback : { on: 127, off: 0 }
+    checkInteger(on, 'feedback.on', 0, 127)
+    checkInteger(off, 'feedback.off', 0, 127)
+    const encode = (value: number | boolean) => {
+      if (typeof value === 'number') return fromLevel(value, this.highest)
+      return value ? on : off
+    }
+    const ready = () => this.device.connected.latest()
+    const binding = new Binding(
+      control,
+      feedback ? { ready, encode, send: this.send } : undefined,
+      this.#received ? { level: this.latest(), pressed: this.isPressed() } : undefined,
+    )
     this.#bindings.add(binding)
-    if (options.feedback) feedback.add(binding)
     return () => {
-      this.#bindings.delete(binding)
-      feedback.delete(binding)
-      binding.letGo()
+      if (this.#bindings.delete(binding)) binding.end()
     }
   }
 }
 
 class Note extends Value implements MidiNote {
   readonly #presses = new Presses<[number]>()
+
+  protected override isPressed(): boolean {
+    return this.latest() > 0
+  }
 
   override receive(velocity: number, again: boolean): void {
     const held = this.latest() > 0
@@ -367,108 +388,6 @@ class Note extends Value implements MidiNote {
 
   onRelease(callback: () => unknown): () => void {
     return this.#presses.onRelease(callback)
-  }
-}
-
-/** Those that tell devices about controls. */
-const feedback = new Set<Binding>()
-
-onFrameEnd(() => {
-  for (const binding of feedback) binding.sendFeedback()
-})
-
-/** While a fader is moved by hand, for this many seconds, its motor is left alone. */
-const HAND_TIME = 0.2
-
-/** Has a device operate a control. */
-class Binding {
-  readonly #input: Value
-  readonly #control: NumberControl | SwitchButton | EventButton
-  readonly #feedback: MidiFeedback
-  /** Whether a button is held. */
-  #held: boolean
-  /** When a fader was last moved by hand. */
-  #moved = -Infinity
-  /** What the device shows. Nothing if that is not known. */
-  #shown: number | undefined
-
-  constructor(input: Value, control: unknown, feedback: boolean | MidiFeedback) {
-    const isNumber = control instanceof NumberControl
-    if (!isNumber && !(control instanceof SwitchButton) && !(control instanceof EventButton)) {
-      throw new TypeError(
-        `bind() needs a fader, an encoder or a button, not ${bridge().inspect(control)}`,
-      )
-    }
-    if (isNumber && !control.range) {
-      throw new TypeError(
-        `bind() needs an encoder that has a range, and '${control.label}' has none`,
-      )
-    }
-    if (feedback && control instanceof EventButton) {
-      throw new TypeError(`'${control.label}' is never on, so there is no feedback for it`)
-    }
-    if (typeof feedback === 'object') {
-      checkInteger(feedback.on, 'feedback.on', 0, 127)
-      checkInteger(feedback.off, 'feedback.off', 0, 127)
-    }
-    this.#input = input
-    this.#control = control
-    this.#feedback = typeof feedback === 'object' ? feedback : { on: 127, off: 0 }
-    // It may be held while code is loaded.
-    this.#held = this.#isPressed(fromLevel(input.latest(), input.highest))
-  }
-
-  #isPressed(value: number): boolean {
-    return value > (this.#input instanceof Note ? 0 : this.#input.highest / 2)
-  }
-
-  /** Other code has received this. */
-  know(value: number): void {
-    this.#held = this.#isPressed(value)
-  }
-
-  receive(value: number): void {
-    const control = this.#control
-    if (control instanceof NumberControl) {
-      control.move(toLevel(value, this.#input.highest))
-      this.#shown = value
-      this.#moved = frameTime()
-      return
-    }
-    // Devices often change the light themselves.
-    this.#shown = undefined
-    const pressed = this.#isPressed(value)
-    if (pressed === this.#held) return
-    this.#held = pressed
-    if (pressed) control.press()
-    else control.release()
-  }
-
-  letGo(): void {
-    if (this.#held && !(this.#control instanceof NumberControl)) this.receive(0)
-  }
-
-  refreshFeedback(): void {
-    this.#shown = undefined
-  }
-
-  sendFeedback(): void {
-    const { device, highest, send } = this.#input
-    if (!device.connected.latest()) return
-    const value = this.#value(highest)
-    if (value === undefined || value === this.#shown) return
-    this.#shown = value
-    send(value)
-  }
-
-  /** What the device is to show. Nothing if it is to be left alone. */
-  #value(highest: number): number | undefined {
-    const control = this.#control
-    if (control instanceof SwitchButton) {
-      return control.latest() ? this.#feedback.on : this.#feedback.off
-    }
-    if (control instanceof EventButton || frameTime() - this.#moved < HAND_TIME) return undefined
-    return fromLevel(control.level(), highest)
   }
 }
 

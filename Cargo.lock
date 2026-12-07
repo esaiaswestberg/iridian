@@ -2483,6 +2483,7 @@ dependencies = [
  "core-foundation",
  "coremidi",
  "regex",
+ "rosc",
 ]
 
 [[package]]
@@ -2532,6 +2533,7 @@ dependencies = [
  "iridian-project",
  "iridian-script",
  "regex",
+ "rosc",
  "serde",
  "serde_json",
  "tempfile",
@@ -3960,6 +3962,17 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rosc"
+version = "0.11.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd37602e1513794e952274082d074e8d31aa7f64d047e3acb746c91db40600a5"
+dependencies = [
+ "byteorder",
+ "nom",
+ "time",
 ]
 
 [[package]]

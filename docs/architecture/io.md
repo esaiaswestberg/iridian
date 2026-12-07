@@ -33,7 +33,7 @@ macOS specifics: FTDI devices, including Open DMX, use the serial driver built i
 | Input | Library / approach |
 |---|---|
 | MIDI | CoreMIDI via the `coremidi` crate, which unlike `midir` says when devices come and go. Started when the code first uses a device |
-| OSC | `rosc` over UDP, configurable port |
+| OSC | `rosc` over UDP, configurable port. Only listens if the code wants to receive something |
 | Ableton Link | `rusty_link` (Link SDK bindings) |
 | MTC | Quarter-frame and full-frame parsing from MIDI |
 | LTC | Decode from an audio input with a native Rust decoder ([ADR-0014](../adr/0014-native-ltc-decoder.md)) |
