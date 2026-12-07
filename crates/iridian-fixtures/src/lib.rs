@@ -3,6 +3,7 @@
 mod attribute;
 mod color;
 mod definition;
+mod mapper;
 mod path;
 mod validate;
 mod values;
@@ -13,6 +14,7 @@ pub use definition::{
     BeamAngle, CellLayout, ChannelRange, ChannelSpec, Emitter, FixtureDefinition, HexColor,
     Physical, RangeValue, Shape, WheelSlot,
 };
+pub use mapper::Mapper;
 pub use path::{AttributePath, ColorChannel, EmitterKind};
 pub use validate::DefinitionError;
 pub use values::{AttributeValues, attributes};
