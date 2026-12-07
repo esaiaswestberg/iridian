@@ -4,7 +4,7 @@ mod common;
 
 use std::{
     ffi::CStr,
-    sync::atomic::{AtomicUsize, Ordering::SeqCst},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     time::{Duration, Instant},
 };
 
@@ -36,6 +36,46 @@ pub unsafe extern "C" fn getifaddrs(list: *mut *mut libc::ifaddrs) -> i32 {
             next = interface.ifa_next;
         }
         result
+    }
+}
+
+static OFFLINE: AtomicBool = AtomicBool::new(false);
+
+/// Where Link sends to, to find others.
+const PORT: u16 = 20808;
+
+/// Fails while offline, as it does without a network or if macOS does not allow it.
+///
+/// # Safety
+///
+/// As what macOS has.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sendto(
+    socket: i32,
+    data: *const libc::c_void,
+    len: usize,
+    flags: i32,
+    to: *const libc::sockaddr,
+    to_len: libc::socklen_t,
+) -> isize {
+    type Function = unsafe extern "C" fn(
+        i32,
+        *const libc::c_void,
+        usize,
+        i32,
+        *const libc::sockaddr,
+        libc::socklen_t,
+    ) -> isize;
+    unsafe {
+        // It is in the same place with IPv6.
+        let port = || u16::from_be((*to.cast::<libc::sockaddr_in>()).sin_port);
+        if OFFLINE.load(SeqCst) && !to.is_null() && port() == PORT {
+            *libc::__error() = libc::EHOSTUNREACH;
+            return -1;
+        }
+        let real = libc::dlsym(libc::RTLD_NEXT, c"sendto".as_ptr());
+        let real: Function = std::mem::transmute(real);
+        real(socket, data, len, flags, to, to_len)
     }
 }
 
@@ -126,6 +166,18 @@ b.dimmer.set(() => sdk.tempo.link.peers.value / 255)";
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(session.playback().bpm.round(), 100.0);
     assert_eq!(peer.bpm().round(), 100.0);
+
+    // Without a network, everything else goes on.
+    OFFLINE.store(true, SeqCst);
+    rig.wait("to be offline", |values| values[1] == 0);
+    assert_eq!(session.playback().bpm.round(), 100.0);
+    // Not even starting is a problem.
+    let offline = Peer::new(90.0);
+    std::thread::sleep(Duration::from_secs(1));
+    drop(offline);
+    OFFLINE.store(false, SeqCst);
+    rig.wait("to be back", |values| values[1] == 1);
+    check(&mut peer);
 
     // When nobody is there any more, it goes on by itself.
     drop(peer);
