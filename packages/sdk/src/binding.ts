@@ -33,11 +33,15 @@ export class Binding {
   /** What the device shows. Nothing if that is not known. */
   #shown: number | undefined
 
-  /** @param known What was received while other code was running. See `receive`. */
+  /**
+   * @param relative Whether it is turned, and not moved to some place.
+   * @param known What was received while other code was running. See `receive`.
+   */
   constructor(
     control: unknown,
     feedback: Feedback | undefined,
     known: { level: number; pressed: boolean } | undefined,
+    relative = false,
   ) {
     const isNumber = control instanceof NumberControl
     if (!isNumber && !(control instanceof SwitchButton) && !(control instanceof EventButton)) {
@@ -45,14 +49,19 @@ export class Binding {
         `bind() needs a fader, an encoder or a button, not ${bridge().inspect(control)}`,
       )
     }
-    if (isNumber && !control.range) {
+    if (relative && !isNumber) {
+      throw new TypeError(`'${control.label}' is a button, so it cannot be turned`)
+    }
+    if (isNumber && !control.range && (!relative || feedback)) {
       throw new TypeError(
-        `bind() needs an encoder that has a range, and '${control.label}' has none`,
+        relative
+          ? `'${control.label}' has no range, so there is no feedback for it`
+          : `bind() needs an encoder that has a range, or { relative }, and '${control.label}' has none`,
       )
     }
     this.#control = control
     this.#feedback = feedback
-    if (known) this.know(known.level, known.pressed)
+    if (known && !relative) this.know(known.level, known.pressed)
     if (feedback) withFeedback.add(this)
   }
 
@@ -79,6 +88,11 @@ export class Binding {
     this.#held = pressed
     if (pressed) control.press()
     else control.release()
+  }
+
+  /** It is turned by a number of steps. */
+  turn(steps: number): void {
+    if (this.#control instanceof NumberControl) this.#control.turn(steps)
   }
 
   /** Other code has received this. */

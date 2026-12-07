@@ -98,6 +98,7 @@ export {
   type MidiNote,
   type MidiSend,
   type MidiValue,
+  type RelativeFormat,
 } from './midi'
 export {
   osc,

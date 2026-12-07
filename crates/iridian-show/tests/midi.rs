@@ -197,6 +197,47 @@ fn a_device_operates_controls_and_shows_where_they_are() {
 }
 
 #[test]
+fn knobs_can_send_how_far_they_are_turned() {
+    let code = "const pad = sdk.midi('Pad')
+const main = surface('Main')
+const endless = main.encoder('Endless', { at: [0, 0], range: null, step: 0.5 })
+const speed = main.encoder('Speed', { at: [1, 0], range: [60, 180], default: 100, step: 1 })
+const level = main.encoder('Level', { at: [2, 0], range: [0, 1], step: 0.1 })
+pad.cc(1, 16).bind(endless, { relative: 'twos-complement' })
+pad.cc(1, 17).bind(speed, { relative: 'sign-bit' })
+pad.cc(1, 18).bind(level, { relative: 'offset-64' })";
+    let client = Client::new("Iridian test").unwrap();
+    let pad = client.virtual_source(&unique("pad")).unwrap();
+    let rig = Rig::with_manifest(code, &aliases(&format!("{:?}", unique("pad"))));
+    let session = rig.open();
+    connected(&rig, 1);
+    let expect = |data: &[&[u8]], id, value| {
+        for data in data {
+            send(&pad, data);
+        }
+        rig.wait_for(&session, id, ControlValue::Number(value));
+    };
+    // All that arrive at once count.
+    expect(
+        &[&[0xB0, 16, 1], &[0xB0, 16, 1], &[0xB0, 16, 3]],
+        "Endless",
+        2.5,
+    );
+    expect(&[&[0xB0, 16, 127], &[0xB0, 16, 120]], "Endless", -2.0);
+    expect(&[&[0xB0, 17, 2], &[0xB0, 17, 65]], "Speed", 101.0);
+    expect(&[&[0xB0, 17, 127]], "Speed", 60.0);
+    expect(&[&[0xB0, 18, 67]], "Level", 0.3);
+    expect(&[&[0xB0, 18, 63]], "Level", 0.2);
+    // New code does not turn it again.
+    rig.save(&format!("{code}\na.dimmer.set(1)"));
+    rig.wait("the new code", |values| values[0] == 255);
+    rig.wait_for(&session, "Level", ControlValue::Number(0.2));
+    rig.wait_for(&session, "Endless", ControlValue::Number(-2.0));
+    expect(&[&[0xB0, 18, 65]], "Level", 0.3);
+    assert!(rig.errors().is_empty(), "{:?}", rig.errors());
+}
+
+#[test]
 fn messages_can_be_sent() {
     let client = Client::new("Iridian test").unwrap();
     let (_lights, sent) = receiver(&client, "pad");

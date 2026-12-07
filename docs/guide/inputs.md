@@ -49,6 +49,15 @@ To find out what a fader or a pad sends, log all messages and move it.
 
 `bind` has a device move a fader or an encoder over all of its range, or press a button. A control can be bound to several inputs, and can still be moved on the surface. It returns a function that ends the binding.
 
+Endless knobs can send **how far** they were turned, instead of where they are. There are three formats for that, and the knob's manual should say which it is:
+
+```ts
+const pan = main.encoder('Pan', { at: [3, 0], range: null })
+apc.cc(1, 16).bind(pan, { relative: 'twos-complement' })   // or 'sign-bit' or 'offset-64'
+```
+
+Each step of the knob turns the control by its own `step`. The control doesn't need a range.
+
 With `feedback`, the device also shows where the control is:
 
 - For a fader or an encoder, that is for motors and rings of lights. While you move it by hand, its motor is left alone.

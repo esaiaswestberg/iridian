@@ -41,6 +41,13 @@ const spot = main.xy('Spot', { at: [4, 0] })
 const unbind: () => void = apc.cc(1, 48).bind(master, { feedback: true })
 unbind()
 apc.pitchBend(1).bind(speed)
+const endless = main.encoder('Endless', { at: [5, 0], range: null })
+apc.cc(1, 16).bind(endless, { relative: 'twos-complement' })
+apc.cc(1, 17).bind(speed, { relative: 'sign-bit', feedback: true })
+// @ts-expect-error: no such format
+apc.cc(1, 16).bind(endless, { relative: 'yes' })
+// @ts-expect-error: a button cannot be turned
+apc.cc(1, 16).bind(strobe, { relative: 'offset-64' })
 apc.cc(1, 49).bind(strobe, { feedback: true })
 apc.note(1, 53).bind(strobe, { feedback: { on: 5, off: 0 } })
 apc.note(1, 54).bind(go)

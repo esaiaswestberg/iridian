@@ -159,6 +159,13 @@ export class NumberControl extends ValueControl<number> {
     this.put(clamp(stepped, min, max))
   }
 
+  /** Turns it as if by hand, by a number of steps. */
+  turn(steps: number): void {
+    const [min, max] = this.range ?? [0, 1]
+    const step = this.step ?? (max - min) / 100
+    this.put(this.accept(Number((this.latest() + steps * step).toPrecision(12))))
+  }
+
   /** Its place in its range, from 0 to 1. */
   level(): number {
     const [min, max] = this.range ?? [0, 1]
