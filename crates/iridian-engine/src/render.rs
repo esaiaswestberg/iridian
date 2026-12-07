@@ -59,6 +59,7 @@ pub struct Renderer {
     blackout: bool,
     tempo: Tempo,
     transport: Transport,
+    link_peers: u64,
     timeline: TimelineState,
     /// The last tempo that was in its parameter.
     declared_bpm: Option<f32>,
@@ -129,6 +130,11 @@ impl Renderer {
     /// A clock has said where it is, at a time in seconds.
     pub fn receive_clock(&mut self, at: f64, sample: &ClockSample) {
         self.transport.receive(at, sample);
+    }
+
+    /// How many other apps there are that use Ableton Link.
+    pub fn set_link_peers(&mut self, peers: u64) {
+        self.link_peers = peers;
     }
 
     /// Audio says what is heard, at a time in seconds.
@@ -214,6 +220,7 @@ impl Renderer {
             beat: self.tempo.beat(time.as_secs_f64()),
             bpm: self.tempo.bpm(),
             tempo_source: self.tempo.source(),
+            link_peers: self.link_peers,
             declared_bpm: self.declared_bpm,
             applied: self.applied,
             playback: Arc::new(self.playback.status(show, time)),

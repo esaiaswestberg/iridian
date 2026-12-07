@@ -996,6 +996,7 @@ struct MomentInfo {
     applied: u64,
     effects: Vec<EffectInfo>,
     stacks: Vec<StackInfo>,
+    link_peers: u64,
     transport: TransportInfo,
 }
 
@@ -1056,6 +1057,7 @@ fn op_now(state: &mut OpState) -> MomentInfo {
         applied: now.applied.seq,
         effects: effects.collect(),
         stacks: stacks.collect(),
+        link_peers: now.link_peers,
         transport: TransportInfo {
             source: now.transport.source,
             position: now.transport.position,

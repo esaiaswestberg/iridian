@@ -126,18 +126,24 @@ Iridian only listens if the code uses `osc()` or `osc.on()`.
 
 ## Ableton Link
 
-This is planned.
+[Link](https://www.ableton.com/link/) keeps the beat together with other apps on the same network, such as Live, Traktor or Serato.
 
-```ts not-yet
+```ts
+import { tempo } from '@iridian/sdk'
+
 tempo.source = 'link'
-tempo.link.peers   // signal: number of peers
-tempo.link.quantum = 4
+tempo.link.peers         // signal: how many other apps there are
+tempo.link.quantum = 4   // how many beats there are in what all apps start at the same time
 ```
+
+Beats and bars are then at the same time in all of them. The quantum is the length of a bar unless you set it, and can only be set while the code loads.
+
+Iridian follows the tempo and never changes it, as long as there are other apps. When there are none, its own tempo counts, and can be set and tapped. As always with Link, apps that join later adopt the tempo that is already there.
 
 ## Audio analysis
 
 ```ts
-import { audio, tempo } from '@iridian/sdk'
+import { audio } from '@iridian/sdk'
 
 audio.level          // signal from 0 to 1: how loud it is (RMS)
 audio.bands.low      // signal from 0 to 1, also .mid, .high

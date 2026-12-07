@@ -18,6 +18,7 @@ const START: Moment = {
   beat: 0,
   bpm: 120,
   tempoSource: 'manual',
+  linkPeers: 0,
   declaredBpm: null,
   applied: 0,
   effects: [],

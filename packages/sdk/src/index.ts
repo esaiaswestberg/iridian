@@ -129,7 +129,7 @@ export {
   type TriggerButtonOptions,
   type XYOptions,
 } from './surface'
-export { tempo, type Beat, type Tempo, type TempoSource } from './tempo'
+export { tempo, type Beat, type LinkTempo, type Tempo, type TempoSource } from './tempo'
 export { track, type Track, type TrackOptions } from './track'
 export {
   transport,

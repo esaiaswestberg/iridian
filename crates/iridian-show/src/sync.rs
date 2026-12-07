@@ -18,7 +18,7 @@ use iridian_audio::{
     player::{Conductor, Heard, Player, PlayerConfig, Target, TrackConfig},
 };
 use iridian_core::{
-    playback::Moment,
+    playback::{DEFAULT_BPM, Moment},
     timecode::{Timecode, TimecodeRate},
     transport::{
         AudioSample, ClockSample, ClockSource, TempoSample, TempoSource, Tracks, TransportConfig,
@@ -26,8 +26,9 @@ use iridian_core::{
 };
 use iridian_engine::EngineCommands;
 use iridian_io_dmx::artnet::{self, ArtNet, ArtTimecode, TimecodeListener};
-use iridian_io_input::midi::{
-    ClockTempo, Listener, Matcher, MidiClock, MidiTimecode, TimecodeFound, TimecodeParts,
+use iridian_io_input::{
+    link::Link,
+    midi::{ClockTempo, Listener, Matcher, MidiClock, MidiTimecode, TimecodeFound, TimecodeParts},
 };
 use iridian_project::{ArtNetTimecodeConfig, AudioInputConfig, InputsConfig};
 use iridian_script::LogLevel;
@@ -71,6 +72,8 @@ impl Sync {
             commands,
             log,
             midi_clock: Slot::default(),
+            link: Slot::default(),
+            quantum: Arc::default(),
             mtc: Slot::default(),
             artnet: Slot::default(),
             ltc: Slot::default(),
@@ -141,6 +144,9 @@ struct Sources {
     commands: EngineCommands,
     log: Arc<Log>,
     midi_clock: Slot<Matcher, Listener>,
+    link: Slot<(), Link>,
+    /// Kept apart, so that Link does not start again when it changes.
+    quantum: Arc<Mutex<f64>>,
     mtc: Slot<Matcher, Listener>,
     artnet: Slot<ArtNetTimecodeConfig, TimecodeListener>,
     ltc: Slot<InputConfig, Input>,
@@ -170,6 +176,15 @@ impl Sources {
         let (commands, log) = (&self.commands, &self.log);
         self.midi_clock
             .update(clock, |device| follow_midi_clock(device, commands, log));
+        let bar = f64::from(transport.beats_per_bar);
+        *self.quantum.lock().unwrap() = transport.link_quantum.unwrap_or(bar);
+        let link = (moment.tempo_source == TempoSource::Link).then_some(());
+        if link.is_none() && self.link.config.is_some() {
+            commands.link_peers(0);
+        }
+        let (quantum, now) = (&self.quantum, &self.now);
+        self.link
+            .update(link, |()| follow_link(quantum, commands, now, log));
         let device = match &inputs.timecode.mtc {
             Some(name) => inputs::matcher(inputs, name),
             None => Matcher::Any,
@@ -337,6 +352,37 @@ fn follow_midi_clock(
         }
     };
     listen(device, "MIDI clock", log, on_message)
+}
+
+fn follow_link(
+    quantum: &Arc<Mutex<f64>>,
+    commands: &EngineCommands,
+    now: &Now,
+    log: &Arc<Log>,
+) -> Option<Link> {
+    let (quantum, now, commands) = (quantum.clone(), now.clone(), commands.clone());
+    let quantum = move || *quantum.lock().unwrap();
+    let bpm = move || now().map_or(DEFAULT_BPM, |(_, moment)| moment.bpm);
+    let last = Mutex::new(0);
+    let link = Link::start(quantum, bpm, move |state| {
+        let mut last = last.lock().unwrap();
+        if std::mem::replace(&mut *last, state.peers) != state.peers {
+            commands.link_peers(state.peers);
+        }
+        if state.peers > 0 {
+            let sample = TempoSample {
+                source: TempoSource::Link,
+                bpm: state.bpm,
+                beat: Some(state.beat),
+            };
+            commands.tempo(state.at, sample);
+        }
+    });
+    link.map_err(|error| {
+        let message = format!("Ableton Link cannot be used: {error}");
+        log.write(LogLevel::Error, message);
+    })
+    .ok()
 }
 
 fn follow_mtc(device: &Matcher, commands: &EngineCommands, log: &Arc<Log>) -> Option<Listener> {
