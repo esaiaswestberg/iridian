@@ -1,6 +1,7 @@
 //! An open project.
 
 use std::{
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -456,6 +457,9 @@ fn problem(message: String) -> ScriptError {
     }
 }
 
+/// The values that controls start with.
+type KeptControls = HashMap<ControlKey, ControlValue>;
+
 /// Decides which version of the code is running.
 struct Controller {
     shared: Arc<Shared>,
@@ -552,8 +556,8 @@ impl Controller {
         self.generation += 1;
         (self.check_types)();
         let started = Instant::now();
-        let changes = self.shared.controls.changes();
-        let (script, entry) = match self.start_from_disk() {
+        let (kept, changes) = self.shared.controls.snapshot();
+        let (script, entry) = match self.start_from_disk(kept) {
             Ok(started) => started,
             Err(error) => return self.failed(&error),
         };
@@ -579,8 +583,8 @@ impl Controller {
         }
         let (entry, code) = (running.entry.clone(), running.code.clone());
         self.generation += 1;
-        let changes = self.shared.controls.changes();
-        let Ok(script) = self.start(entry.clone(), Some(code)) else {
+        let (kept, changes) = self.shared.controls.snapshot();
+        let Ok(script) = self.start(entry.clone(), Some(code), kept) else {
             return false;
         };
         let message = "Starting the code that was running again";
@@ -612,18 +616,23 @@ impl Controller {
         outputs.apply(manifest, &shared.project, &shared.log);
     }
 
-    fn start_from_disk(&mut self) -> Result<(Script, String), ScriptError> {
+    fn start_from_disk(&mut self, kept: KeptControls) -> Result<(Script, String), ScriptError> {
         self.entry = None;
         let project = self.shared.project.clone();
         let manifest = Manifest::load(&project).map_err(|e| problem(e.to_string()))?;
         self.apply(&manifest);
         self.entry = Some(manifest.entry.clone());
-        let script = self.start(manifest.entry.clone(), None)?;
+        let script = self.start(manifest.entry.clone(), None, kept)?;
         Ok((script, manifest.entry))
     }
 
     /// Starts to load the project's files, or other code instead.
-    fn start(&self, entry: String, code: Option<Arc<Code>>) -> Result<Script, ScriptError> {
+    fn start(
+        &self,
+        entry: String,
+        code: Option<Arc<Code>>,
+        kept: KeptControls,
+    ) -> Result<Script, ScriptError> {
         let generation = self.generation;
         let options = ScriptOptions {
             project: self.shared.project.clone(),
@@ -637,10 +646,7 @@ impl Controller {
                 let frames = self.shared.frames.clone();
                 move || Duration::from_nanos(frames.next.load(SeqCst))
             }),
-            kept: Arc::new({
-                let controls = self.shared.controls.clone();
-                move |key, control| start_value(control, controls.kept(key))
-            }),
+            kept: Arc::new(move |key, control| start_value(control, kept.get(key).cloned())),
             log: Arc::new({
                 let log = self.shared.log.clone();
                 move |entry| log.script(entry)

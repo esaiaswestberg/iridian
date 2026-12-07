@@ -64,11 +64,13 @@ pub struct ControlChanges {
 }
 
 impl Controls {
-    /// The value that a control had before, if it has one of the same name.
-    pub fn kept(&self, key: &ControlKey) -> Option<ControlValue> {
+    /// What new code starts with: the values that controls have now, and how often any has changed.
+    /// It is told of what changes later.
+    pub fn snapshot(&self) -> (HashMap<ControlKey, ControlValue>, u64) {
         let state = self.0.lock().unwrap();
-        let kept = state.values.get(key).filter(|kept| kept.touched)?;
-        Some(kept.value.clone())
+        let touched = state.values.iter().filter(|(_, kept)| kept.touched);
+        let values = touched.map(|(key, kept)| (key.clone(), kept.value.clone()));
+        (values.collect(), state.changes)
     }
 
     /// Has controls start with what was saved.
