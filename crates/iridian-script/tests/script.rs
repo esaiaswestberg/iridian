@@ -531,6 +531,80 @@ fn colours_can_be_written_in_several_ways() {
 }
 
 #[test]
+fn fixtures_have_a_place_on_the_stage() {
+    let code = "
+import { fixture, type Vector } from '@iridian/sdk'
+import { Dimmer } from '@iridian/fixtures-generic'
+let n = 0
+const at = (position?: any, rotation?: any) =>
+    fixture(Dimmer, { id: `f${++n}`, universe: n, address: 1, position, rotation })
+const show = ({ x, y, z }: Vector) => console.log([x, y, z].map((v) => +v.toFixed(3) + 0).join(' '))
+
+show(at().toWorld([1, 2, 3]))
+show(at([1, 2, 3]).toWorld([0, -1, 0]))
+// Standing on the floor, it points up.
+show(at([0, 0, 0], [0, 0, 180]).toWorld([0, -1, 0]))
+// Turned to face the audience's right.
+show(at([0, 0, 0], [0, 90, 0]).toWorld([0, 0, 1]))
+// Pitched so that the beam goes to the audience. Yaw, then turns that to the right.
+show(at([0, 0, 0], [-90, 0, 0]).toWorld([0, -1, 0]))
+show(at([0, 5, 0], [-90, 90, 0]).toWorld([0, -1, 0]))
+// The roll is around the axis that yaw and pitch have moved.
+show(at([0, 0, 0], [0, 90, 90]).toWorld([1, 0, 0]))
+show(at([0, 0, 0], [90, 0, 90]).toWorld([1, 0, 0]))
+const named = fixture(Dimmer, { id: 'x', name: 'Front', patch: '100.1', tags: ['front', 'warm'] })
+console.log(named.name, named.tags, at().name, named.position)";
+    let project = Project::new(&[("src/main.ts", code)]);
+    let loaded = project.load().unwrap();
+    let logged: Vec<_> = (project.log.lock().unwrap().iter())
+        .map(|entry| entry.message.clone())
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            "1 2 3",
+            "1 1 3",
+            "0 1 0",
+            "1 0 0",
+            "0 0 1",
+            "1 5 0",
+            "0 1 0",
+            "0 0 1",
+            r#"Front ["front", "warm"] f9 { x: 0, y: 0, z: 0 }"#,
+        ]
+    );
+    let fixtures = loaded.declarations.fixtures;
+    let patch = |id: &str| &fixtures.iter().find(|f| f.id == id).unwrap().patch;
+    assert_eq!(patch("x").tags, ["front", "warm"]);
+    assert_eq!(patch("x").name, "Front");
+    assert_eq!(patch("f6").position, [0.0, 5.0, 0.0]);
+    assert_eq!(patch("f6").rotation, [-90.0, 90.0, 0.0]);
+
+    for (option, expected) in [
+        (
+            "position: [1, 2]",
+            "The position of fixture 'a' must be three numbers, as [x, y, z], not [1, 2]",
+        ),
+        (
+            "rotation: [1, NaN, 2]",
+            "The rotation of fixture 'a' must be three numbers",
+        ),
+        (
+            "tags: 'front'",
+            r#"The tags of fixture 'a' must be a list of strings, not "front""#,
+        ),
+    ] {
+        let code = format!(
+            "import {{ fixture }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+fixture(Dimmer, {{ id: 'a', patch: '1.1', {option} }} as any)"
+        );
+        let result = Project::new(&[("src/main.ts", &code)]).load();
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn fixture_definitions_are_checked_where_they_are_written() {
     let code = "import { defineFixture } from '@iridian/sdk'
 

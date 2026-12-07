@@ -57,6 +57,23 @@ fixture(Simple, { id: 'a', patch: 'one.two' })
 // @ts-expect-error: which is it?
 fixture(Simple, { id: 'a', patch: '1.1', universe: 1, address: 1 })
 
+// Position, rotation and tags.
+const placed = fixture(Simple, {
+  id: 'a',
+  patch: '1.1',
+  position: [1, 2, 3],
+  rotation: { x: 0, y: 90, z: 0 },
+  tags: ['front'],
+})
+placed.position.x satisfies number
+placed.toWorld([0, -1, 0]).y satisfies number
+// @ts-expect-error: not a point
+fixture(Simple, { id: 'a', patch: '1.1', position: [1, 2] })
+// @ts-expect-error: a list
+fixture(Simple, { id: 'a', patch: '1.1', tags: 'front' })
+// @ts-expect-error: fixtures do not move
+placed.position.x = 5
+
 const about = { name: 'x', manufacturer: 'Test', shape: 'par' } as const
 // @ts-expect-error: no such attribute
 defineFixture({ ...about, modes: { a: [{ name: 'x', attribute: 'dimer' }] } })

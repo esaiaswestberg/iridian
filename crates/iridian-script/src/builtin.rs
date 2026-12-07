@@ -35,6 +35,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../packages/sdk/src/universe.ts"),
     ),
     (
+        "iridian://sdk/vector.ts",
+        include_str!("../../../packages/sdk/src/vector.ts"),
+    ),
+    (
         FIXTURES_GENERIC,
         include_str!("../../../packages/fixtures-generic/src/index.ts"),
     ),

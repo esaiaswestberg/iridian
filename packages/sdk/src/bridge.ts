@@ -5,6 +5,17 @@
  * implements them.
  */
 
+/** Matches `FixturePatch` in crates/iridian-core/src/show.rs. */
+export interface FixturePatch {
+  name: string
+  universe: number
+  address: number
+  mode: string
+  position: [number, number, number]
+  rotation: [number, number, number]
+  tags: readonly string[]
+}
+
 export type Target =
   | { type: 'attribute'; fixture: string; attribute: string }
   | { type: 'fixtureChannel'; fixture: string; channel: number }
@@ -15,11 +26,7 @@ export type Command = { type: 'blackout'; on: boolean }
 export interface Bridge {
   /** Throws if it is not valid. Returns a number that stands for the definition. */
   defineFixture(json: string): number
-  declareFixture(
-    id: string,
-    definition: number,
-    patch: { universe: number; address: number; mode: string },
-  ): void
+  declareFixture(id: string, definition: number, patch: FixturePatch): void
   /** Returns a number that stands for the target. */
   target(target: Target): number
   setValue(target: number, value: number): void
