@@ -31,9 +31,18 @@ While a project is open, macOS is told not to slow the app down (App Nap) or go 
 
 Lists the fixtures with their patch, mode, position, tags and the values they have right now, next to the groups. It can be sorted, filtered by text, and limited to a group. Clicking a fixture opens its code, and so does `</>` next to a group.
 
+## Editor
+
+Edits the project's files. Folders and files that start with a dot are left out, and so is `node_modules`, but following a definition into them works, to read. Files are saved with ⌘S, and then reload like those saved elsewhere.
+
+- The language server runs in a process of its own with a low priority, and is started again if it stops. Iridian only relays messages. Monaco's own language server client was not used: it needs every file to be loaded before it can go to a definition, and completions, hovers, parameter hints, definitions and diagnostics are all that Monaco needs.
+- Files that are changed elsewhere are read again, every second while the panel is visible. If they have changes that are not saved as well, the user chooses which version to keep. Saving never overwrites what somebody else has changed without asking.
+- Changes that are not saved are kept when the project or the app is closed, and are back the next time.
+- `↗` opens the file in VS Code, Cursor or Zed (whichever is installed first in that order) or else in the default text editor.
+
 ## Log
 
-Shows what scripts write with `console`, and errors from loading and running them. It can be limited to a level and filtered by text. Clicking a location opens it, for now in VS Code, Cursor or Zed (whichever is installed first in that order) or else in the default text editor.
+Shows what scripts write with `console`, and errors from loading and running them. It can be limited to a level and filtered by text. Clicking a location shows it in the editor.
 
 ## IPC
 

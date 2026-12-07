@@ -6,8 +6,9 @@ import {
 } from 'dockview-react'
 import { useState } from 'react'
 import { useCore } from './core'
+import { onShowEditor } from './editor/location'
 import { autosaveLayout, restoreLayout } from './layout'
-import { applyDefaultLayout, panelComponents } from './panels'
+import { applyDefaultLayout, panelComponents, showPanel } from './panels'
 import { PanelMenu } from './PanelMenu'
 import { PanicControls } from './PanicControls'
 import { StatusBar } from './StatusBar'
@@ -37,6 +38,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
           onReady={({ api }) => {
             restoreLayout(api, savedLayout)
             autosaveLayout(api)
+            onShowEditor(() => showPanel(api, 'editor'))
             setApi(api)
           }}
         />

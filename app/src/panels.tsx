@@ -1,5 +1,5 @@
 import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
-import type { ComponentType } from 'react'
+import { type ComponentType, lazy, Suspense } from 'react'
 import { DmxMonitor } from './DmxMonitor'
 import { FixturesPanel } from './FixturesPanel'
 import { LogPanel } from './LogPanel'
@@ -24,8 +24,12 @@ export type PanelId = keyof typeof titles
 
 export const panels = Object.entries(titles) as [PanelId, string][]
 
+// It is large.
+const EditorPanel = lazy(() => import('./editor/EditorPanel'))
+
 const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   surfaces: SurfacesPanel,
+  editor: EditorPanel,
   'dmx-monitor': DmxMonitor,
   fixtures: FixturesPanel,
   outputs: OutputsPanel,
@@ -35,7 +39,12 @@ const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
 function Panel(props: IDockviewPanelProps) {
   const { api } = props
   const Content = contents[api.id]
-  return Content ? <Content {...props} /> : <div className="placeholder">{api.title}</div>
+  if (!Content) return <div className="placeholder">{api.title}</div>
+  return (
+    <Suspense>
+      <Content {...props} />
+    </Suspense>
+  )
 }
 
 // Layouts saved by early versions say `placeholder`.

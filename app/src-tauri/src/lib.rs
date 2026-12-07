@@ -1,10 +1,12 @@
 //! Tauri commands and event bridge.
 
 mod activity;
+mod code;
 mod dmx;
 mod editor;
 mod files;
 mod fixtures;
+mod language_server;
 mod layout;
 mod menu;
 mod outputs;
@@ -27,11 +29,17 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            code::project_files,
+            code::read_file,
+            code::write_file,
             dmx::channel_owner,
             dmx::unwatch_universe,
             dmx::watch_universe,
             editor::open_location,
             fixtures::fixture_values,
+            language_server::send_to_language_server,
+            language_server::start_language_server,
+            language_server::stop_language_server,
             layout::load_layout,
             layout::save_layout,
             outputs::edit_output,
@@ -64,7 +72,9 @@ pub fn run() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             // Outputs say goodbye when they stop, so that receivers do not have to time out.
-            app.state::<State>().open.lock().unwrap().take();
+            let state = app.state::<State>();
+            state.open.lock().unwrap().take();
+            state.language_server.lock().unwrap().take();
         }
     });
 }

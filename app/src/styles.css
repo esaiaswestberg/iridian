@@ -823,3 +823,119 @@ input::placeholder {
     height: 100%;
   }
 }
+
+.editor {
+  display: flex;
+  height: 100%;
+}
+
+.editor-files {
+  flex: 0 0 180px;
+  padding: 4px;
+  border-right: 1px solid #2a3142;
+  overflow: auto;
+}
+
+.editor-files header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+  color: #7d869a;
+}
+
+.editor-files input {
+  width: 100%;
+}
+
+.editor-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-files ul ul {
+  padding-left: 12px;
+}
+
+.editor-files summary {
+  padding: 2px 4px;
+}
+
+.editor-files li button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.editor-files button.active {
+  background: #2a3142;
+}
+
+.editor-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.editor-tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-bottom: 1px solid #2a3142;
+}
+
+.editor-tabs button:disabled {
+  opacity: 0.4;
+}
+
+.editor-tab-list {
+  display: flex;
+  flex: 1;
+  min-height: 27px;
+  overflow-x: auto;
+}
+
+.editor-tab {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: #7d869a;
+}
+
+.editor-tab.active {
+  color: inherit;
+  background: #181c26;
+}
+
+.editor-tab button:last-child {
+  padding: 4px 6px;
+}
+
+.editor-banner {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: #3a2f16;
+}
+
+.editor-banner span {
+  flex: 1;
+}
+
+.editor-banner.error {
+  background: #3a1c20;
+}
+
+.editor-code {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}

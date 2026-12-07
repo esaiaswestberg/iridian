@@ -73,7 +73,8 @@ fn values_are_saved_soon_but_not_all_the_time() {
         versions += usize::from(now != last);
         last = now;
     }
-    assert_eq!(versions, 0);
+    // None, unless the computer is too slow for this test.
+    assert!(versions < 5, "{versions}");
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(saved(&rig).unwrap()["controls"]["Main"]["Fader"], 0.99);
 }

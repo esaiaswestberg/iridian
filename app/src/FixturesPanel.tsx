@@ -1,13 +1,7 @@
 import type { IDockviewPanelProps } from 'dockview-react'
 import { useEffect, useState } from 'react'
-import {
-  type Fixture,
-  type FixtureValues,
-  fixtureValues,
-  type Group,
-  openLocation,
-  useRig,
-} from './core'
+import { type Fixture, type FixtureValues, fixtureValues, type Group, useRig } from './core'
+import { openLocation } from './editor/location'
 
 /** How often values are updated, in milliseconds. */
 const INTERVAL = 100
