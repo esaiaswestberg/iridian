@@ -35,7 +35,8 @@ Internally all attributes are `f32`-based value types:
 |---|---|
 | Scalar (`dimmer`, `zoom`, ...) | `f32` in the attribute's natural unit |
 | Angle (`pan`, `tilt`) | `f32` degrees |
-| Color | Linear-light RGB plus optional emitter targets, interpolated in OKLCH |
+| Color | Linear-light RGB plus optional emitter targets (such as a level for UV), interpolated in OKLCH |
+| Strobe (`strobe`) | Hz, open or closed |
 | Discrete (`gobo`, wheel slots) | Slot index, plus an optional continuous parameter (e.g. shake speed) |
 | Action (`control`) | Edge-triggered command |
 

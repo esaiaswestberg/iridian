@@ -465,6 +465,72 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
 }
 
 #[test]
+fn colours_can_be_written_in_several_ways() {
+    let logged = run("
+        import { color, hsv, kelvin, mix, rgb, type Color } from '@iridian/sdk'
+        const show = ({ red, green, blue }: Color) =>
+            console.log([red, green, blue].map((x) => x.toFixed(2)).join(' '))
+        show(color('red'))
+        show(color('green'))
+        show(color('#ff8800'))
+        show(color('#F80'))
+        show(rgb(1, 0.5, 0))
+        show(rgb(9, -1, 1))
+        show(hsv(30, 1, 1))
+        show(hsv(-120, 1, 1))
+        show(hsv(0, 0, 1))
+        show(kelvin(2000))
+        show(kelvin(6500))
+        show(kelvin(20000))
+        show(mix('red', 'blue', 0.5))
+        show(mix('black', 'white', 0.5))
+        show(mix('red', 'blue', 2))
+        console.log(color('blue').with({ uv: 1 }).emitters, color(color('red')) === color('red'))
+        console.log(mix(color('red').with({ uv: 0 }), color('blue').with({ uv: 1 }), 0.25).emitters)
+    ");
+    assert_eq!(
+        logged,
+        [
+            "1.00 0.00 0.00",
+            "0.00 1.00 0.00",
+            "1.00 0.25 0.00",
+            "1.00 0.25 0.00",
+            "1.00 0.21 0.00",
+            "1.00 0.00 1.00",
+            "1.00 0.21 0.00",
+            "0.00 0.00 1.00",
+            "1.00 1.00 1.00",
+            "1.00 0.26 0.01",
+            "1.00 0.94 0.99",
+            "0.41 0.54 1.00",
+            "0.49 0.00 0.54",
+            "0.13 0.12 0.12",
+            "0.00 0.00 1.00",
+            "{ uv: 1 } true",
+            "{ uv: 0.25 }",
+        ]
+    );
+    for (code, expected) in [
+        ("color('beige' as any)", "not \"beige\""),
+        ("color('#12345' as any)", "not \"#12345\""),
+        ("color('ff0000' as any)", "not \"ff0000\""),
+        ("color('toString' as any)", "not \"toString\""),
+        ("color(5 as any)", "not 5"),
+        ("color(undefined as any)", "not undefined"),
+        ("rgb(1, NaN, 0)", "Green must be a number, not NaN"),
+        (
+            "color('red').with({ beige: 1 } as any)",
+            "There is no emitter 'beige'",
+        ),
+    ] {
+        let code = format!("import {{ color, rgb }} from '@iridian/sdk'\n{code}");
+        let error = error(&[("src/main.ts", &code)]);
+        assert!(error.starts_with("src/main.ts:2:"), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn fixture_definitions_are_checked_where_they_are_written() {
     let code = "import { defineFixture } from '@iridian/sdk'
 

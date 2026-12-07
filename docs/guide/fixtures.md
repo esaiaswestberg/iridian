@@ -43,6 +43,22 @@ Each fixture exposes the attributes its definition supports, already typed:
 
 How an attribute maps to channels depends on the definition. Colour is mapped to the best available method: RGB/RGBW/RGBA mixing, CMY, a colour wheel (nearest slot), or a combination. See [Fixture model](../architecture/fixture-model.md).
 
+### Colours
+
+```ts
+import { color, hsv, kelvin, mix, rgb } from '@iridian/sdk'
+
+color('red')            // white, red, orange, amber, yellow, lime, green, cyan, blue, violet, magenta, pink, …
+color('#ff8800')        // as in CSS
+rgb(1, 0.5, 0)          // as on a screen, so the same as '#ff8000'
+hsv(30, 1, 1)           // hue in degrees
+kelvin(3200)            // white, by colour temperature
+mix('red', 'blue', 0.5) // in between, around the colour wheel: magenta
+color('blue').with({ uv: 1 })   // sets an emitter that is not part of the colour
+```
+
+Colours look as they would on a screen. Lights are more linear than screens, so `rgb(1, 0.5, 0)` sets green to 21%, not to 50%.
+
 ## Setting attributes
 
 There are three ways to set an attribute, all of which write into a **layer** (see [Effects](effects.md#layers)):

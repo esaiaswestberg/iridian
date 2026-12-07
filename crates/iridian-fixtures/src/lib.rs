@@ -1,9 +1,13 @@
 //! Fixture model, definition schema, attributes, colour, attribute-to-channel mapping.
 
+mod attribute;
+mod color;
 mod definition;
 mod path;
 mod validate;
 
+pub use attribute::{Attribute, AttributeKind, AttributeValue, Slot, Strobe};
+pub use color::{Color, EmitterLevels};
 pub use definition::{
     BeamAngle, CellLayout, ChannelRange, ChannelSpec, Emitter, FixtureDefinition, HexColor,
     Physical, RangeValue, Shape, WheelSlot,

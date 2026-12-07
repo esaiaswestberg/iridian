@@ -15,6 +15,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../packages/sdk/src/bridge.ts"),
     ),
     (
+        "iridian://sdk/color.ts",
+        include_str!("../../../packages/sdk/src/color.ts"),
+    ),
+    (
         "iridian://sdk/definition.ts",
         include_str!("../../../packages/sdk/src/definition.ts"),
     ),
