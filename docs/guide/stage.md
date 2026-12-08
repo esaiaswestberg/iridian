@@ -1,5 +1,9 @@
 # Stage & visualizer
 
+The **Stage** panel shows your rig in 3D, and what it does. This is [examples/concert-stage](../../examples/concert-stage/):
+
+![Beams from trusses, towers and the floor, in a hall with speakers](images/stage.jpg)
+
 ## Coordinate system
 
 - Units: **metres**. Angles: **degrees**.
@@ -60,9 +64,9 @@ The fixture's `position` is then below the truss, at a distance that leaves room
 
 ## The 3D view
 
-The visualizer renders, from the **actual DMX output** (after merging, so you see what the lights get):
+The view shows what the lights are told to do after everything has been merged: cues, effects, the programmer, the grand master and blackout. What you write to raw channels does not show. It also shows this if outputs are off.
 
-- fixture bodies: generic shapes per fixture type, or the GDTF model when available,
+- fixture bodies: generic shapes per fixture type,
 - beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,
 - hazer output as increased beam visibility, on top of what **View → Haze** says,
 - stage geometry and venue models.
@@ -75,6 +79,8 @@ Interaction:
 - Toggle labels and beams in **View**. **Statistics** tells how fast it is drawn.
 
 ### The plan
+
+![The same stage from above, with symbols, names and addresses](images/plan.jpg)
 
 **Plan** shows the same stage from above, with upstage at the top, which is useful for patching and focusing. Drag to move it, scroll to zoom, and **Show all** has all of the rig in it.
 

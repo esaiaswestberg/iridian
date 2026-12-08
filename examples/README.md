@@ -9,5 +9,6 @@ Example show projects, also used as integration tests.
 | [midi-controller](midi-controller/) | Faders and buttons, on a surface and on a MIDI controller, and OSC |
 | [club-show](club-show/) | Layers, effects that follow the tempo, and a cue stack |
 | [timecoded-show](timecoded-show/) | A song that is the clock, with events, markers and a tempo map on its timeline |
+| [concert-stage](concert-stage/) | A stage with trusses, risers and 3D models, for the [visualizer](../docs/guide/stage.md) |
 
 They send DMX to `127.0.0.1`, your own computer. Change `host` in `iridian.json` to send it to your lights.
