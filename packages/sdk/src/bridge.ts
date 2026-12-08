@@ -359,6 +359,15 @@ export interface Bridge {
   takeInputs(): Input[]
   /** Returns a number that stands for the target. */
   target(target: Target): number
+  /** Returns a number that stands for what sets attributes. */
+  owner(owner: Owner): number
+  /** Like `target`, but faster, for an attribute. `cell` is -1 if it is one of the whole fixture. */
+  attributeTarget(owner: number, fixture: string, cell: number, attribute: string): number
+  /**
+   * Has everything that a function declares be from the place in the project that called this. That
+   * is a lot faster if there is a lot of it. The function must not call the project's code.
+   */
+  fromHere(run: () => void): void
   /** What the numbers mean depends on the target. */
   setValue(target: number, a: number, b?: number): void
   setColor(target: number, red: number, green: number, blue: number): void

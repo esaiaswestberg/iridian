@@ -6,6 +6,7 @@ import { assign, once, Source, unassign } from './frame'
 import { type Generator, OwnGenerator } from './generator'
 import type { Layer } from './layer'
 import { clockOf, isActive } from './playback'
+import { ownerNumber } from './owner'
 import { recording } from './recording'
 import type { Signal } from './signal'
 
@@ -376,8 +377,6 @@ export function fadeOf(options: ReleaseOptions | undefined): number {
   return Math.max(fade, 0)
 }
 
-const ownerKey = (owner: Owner) => JSON.stringify(owner)
-
 /** What has been set in each layer, as the numbers of targets. */
 const layerTargets = new Map<string, Set<number>>()
 
@@ -393,7 +392,7 @@ export class OwnAttribute implements SettableAttribute {
   readonly #address: { fixture: string; cell?: number; attribute: AttributeName }
   readonly #codec: Codec<never, unknown>
   /** The numbers of its targets, by what sets them. */
-  readonly #targets = new Map<string, number>()
+  readonly #targets = new Map<number, number>()
 
   constructor(
     fixture: AnyFixture,
@@ -409,11 +408,12 @@ export class OwnAttribute implements SettableAttribute {
 
   // Only when needed, as most attributes are never used.
   #target(owner: Owner): number {
-    const key = ownerKey(owner)
-    let target = this.#targets.get(key)
+    const number = ownerNumber(owner)
+    let target = this.#targets.get(number)
     if (target === undefined) {
-      target = bridge().target({ type: 'attribute', owner, ...this.#address })
-      this.#targets.set(key, target)
+      const { fixture, cell = -1, attribute } = this.#address
+      target = bridge().attributeTarget(number, fixture, cell, attribute)
+      this.#targets.set(number, target)
     }
     return target
   }
@@ -440,7 +440,7 @@ export class OwnAttribute implements SettableAttribute {
         attribute,
         codec: this.#codec,
         what,
-        key: `${ownerKey(owner)} ${fixture} ${cell ?? ''} ${attribute}`,
+        key: () => `${JSON.stringify(owner)} ${fixture} ${cell ?? ''} ${attribute}`,
         owner,
         place,
         ids: [this.#fixture.id, fixture],
@@ -465,7 +465,7 @@ export class OwnAttribute implements SettableAttribute {
     const cue = recording()
     if (cue?.takesValues() === false) return
     cue?.release(this.#target(owner))
-    const target = this.#targets.get(ownerKey(owner))
+    const target = this.#targets.get(ownerNumber(owner))
     if (target !== undefined) unassign(target, fadeOf(options))
   }
 
@@ -493,7 +493,9 @@ export class CellsAttribute implements SettableAttribute {
 
   setAt(source: AttributeSource, place: GroupPlace, owner: Owner, fixture = this.#fixture): void {
     const shared = once(source)
-    for (const part of this.#parts) part.setAt(shared, place, owner, fixture)
+    bridge().fromHere(() => {
+      for (const part of this.#parts) part.setAt(shared, place, owner, fixture)
+    })
   }
 
   release(options?: ReleaseOptions): void {

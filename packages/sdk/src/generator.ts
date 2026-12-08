@@ -1,3 +1,4 @@
+import { ownerNumber } from './owner'
 import type { AttributeName, Codec, GroupPlace, Receiver } from './attribute'
 import {
   bridge,
@@ -76,7 +77,7 @@ interface Destination {
   /** For error messages. */
   what: string
   /** Identifies the target, also once the code is loaded again. */
-  key: string
+  key: () => string
   /** What sets it. */
   owner: Owner
   place: GroupPlace
@@ -118,6 +119,8 @@ export class OwnGenerator<T> implements Generator<T> {
   readonly #changes: Changes
   /** The first target, by what sets it. */
   readonly #keys = new Map<string, string>()
+  /** The numbers that it has, by what they depend on. */
+  readonly #compiled = new Map<string, number>()
 
   constructor(leaf: Leaf, changes: Changes = { phase: [], scale: [], places: [] }) {
     this.#leaf = leaf
@@ -190,13 +193,19 @@ export class OwnGenerator<T> implements Generator<T> {
       this.#assignCustom(shape.source, to)
       return
     }
-    const json = JSON.stringify(this.#compile(shape, to))
-    let number = known.get(json)
-    if (number === undefined) known.set(json, (number = bridge().generator(json)))
-    const generator = number
+    // It is the same for all of a group, and takes long to find out.
+    const compiled = `${ownerNumber(to.owner)} ${to.attribute} ${to.codec.key}`
+    let generator = this.#compiled.get(compiled)
+    if (generator === undefined) {
+      const json = JSON.stringify(this.#compile(shape, to))
+      generator = known.get(json) ?? bridge().generator(json)
+      known.set(json, generator)
+      this.#compiled.set(compiled, generator)
+    }
+    const number = generator
     assignLater(target, () => {
       const place = this.#place(to)
-      if (place) bridge().setGenerator(target, generator, place.index, place.count)
+      if (place) bridge().setGenerator(target, number, place.index, place.count)
       return place !== undefined
     })
   }
@@ -281,7 +290,7 @@ export class OwnGenerator<T> implements Generator<T> {
     if (!Object.values(rate).some((value) => typeof value === 'object')) return spec
     // All that it sets share the same clock.
     const ownerKey = JSON.stringify(owner)
-    const shared = this.#keys.get(ownerKey) ?? key
+    const shared = this.#keys.get(ownerKey) ?? key()
     this.#keys.set(ownerKey, shared)
     return { ...spec, key: shared }
   }

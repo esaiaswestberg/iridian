@@ -168,7 +168,7 @@ impl Engine {
                 let overlay = overlay.as_ref().map_or(&[][..], |overlay| overlay);
                 let frame = Arc::new(renderer.render(&show.graph, overlay, tick));
                 let mut sent = std::mem::take(&mut spare);
-                renderer.sent(&mut sent);
+                renderer.take_sent(&mut sent);
                 // Used again, unless someone is still looking at it.
                 let before = show.sent.swap(Some(Arc::new(sent)));
                 spare = before.and_then(Arc::into_inner).unwrap_or_default();
