@@ -1,6 +1,17 @@
 import type { IDockviewPanelProps } from 'dockview-react'
-import { useEffect, useState } from 'react'
-import { type Fixture, type FixtureValues, fixtureValues, type Group, useRig } from './core'
+import { type MouseEvent, useEffect, useState } from 'react'
+import {
+  type Fixture,
+  type FixtureValues,
+  fixtureValues,
+  type Group,
+  patchText,
+  select,
+  selectMore,
+  toggleSelected,
+  useRig,
+  useSelection,
+} from './core'
 import { openLocation } from './editor/location'
 
 /** How often values are updated, in milliseconds. */
@@ -47,6 +58,9 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
   const values = useValues(api)
   const [filter, setFilter] = useState('')
   const [groupName, setGroupName] = useState<string>()
+  const selection = useSelection()
+  // Where ⇧-click starts from.
+  const [from, setFrom] = useState<string>()
   const [sort, setSort] = useState<{ by: Column; reversed: boolean }>()
 
   if (fixtures.length === 0) return <div className="placeholder">The show has no fixtures</div>
@@ -68,6 +82,18 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
     // The third click restores the order of the code.
     if (sort?.by !== by) setSort({ by, reversed: false })
     else setSort(sort.reversed ? undefined : { by, reversed: true })
+  }
+
+  const click = (e: MouseEvent, id: string) => {
+    const ids = rows.map(({ fixture }) => fixture.id)
+    const [start, end] = [ids.indexOf(from ?? ''), ids.indexOf(id)]
+    if (e.shiftKey && start >= 0) {
+      selectMore(ids.slice(Math.min(start, end), Math.max(start, end) + 1))
+      return
+    }
+    setFrom(id)
+    if (e.metaKey || e.ctrlKey) toggleSelected([id])
+    else select([id])
   }
 
   return (
@@ -127,7 +153,13 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
             </thead>
             <tbody>
               {rows.map(({ fixture, index }) => (
-                <Row key={fixture.id} fixture={fixture} values={values[index]} />
+                <Row
+                  key={fixture.id}
+                  fixture={fixture}
+                  values={values[index]}
+                  selected={fixture.parts.some((part) => selection.includes(part.name))}
+                  onClick={(e) => click(e, fixture.id)}
+                />
               ))}
             </tbody>
           </table>
@@ -194,16 +226,18 @@ function GroupItem(props: { group: Group; selected: boolean; onSelect: () => voi
   )
 }
 
-function patchText({ universe, address, end }: Fixture) {
-  return `${universe}.${address}${end > address ? `–${end}` : ''}`
-}
-
 function searchText(fixture: Fixture) {
   const { id, name, kind, mode, tags } = fixture
   return [id, name, kind, mode, ...tags, patchText(fixture)].join(' ').toLowerCase()
 }
 
-function Row({ fixture, values }: { fixture: Fixture; values: FixtureValues | undefined }) {
+function Row(props: {
+  fixture: Fixture
+  values: FixtureValues | undefined
+  selected: boolean
+  onClick: (e: MouseEvent) => void
+}) {
+  const { fixture, values, selected, onClick } = props
   const { id, name, location } = fixture
   const label = (
     <>
@@ -211,13 +245,16 @@ function Row({ fixture, values }: { fixture: Fixture; values: FixtureValues | un
     </>
   )
   return (
-    <tr>
+    <tr aria-selected={selected} onClick={onClick}>
       <td>
         {location ? (
           <button
             type="button"
             title={`${location.file}:${location.line}`}
-            onClick={() => openLocation(location)}
+            onClick={(e) => {
+              e.stopPropagation()
+              openLocation(location)
+            }}
           >
             {label}
           </button>

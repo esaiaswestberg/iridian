@@ -1,9 +1,20 @@
 import type { IDockviewPanelProps } from 'dockview-react'
-import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { type StageModel, useCore, useModels, useScene } from '../core'
+import {
+  select,
+  selectMore,
+  type StageModel,
+  toggleSelected,
+  useCore,
+  useModels,
+  useRig,
+  useScene,
+  useSelection,
+} from '../core'
 import { type SavedCamera, type StageSettings, useStageSettings } from './settings'
-import { type Preset, StageView } from './view'
+import { Tooltip } from './Tooltip'
+import { type Hovered, type Preset, StageView } from './view'
 
 export default function StagePanel({ api }: IDockviewPanelProps) {
   const project = useCore((core) => core.project?.path)
@@ -18,6 +29,8 @@ function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: str
   const [settings, changeSettings] = useStageSettings(project)
   const [view, setView] = useState<StageView>()
   const [error, setError] = useState<string>()
+  const [hovered, setHovered] = useState<Hovered>()
+  const selected = useSelectedFixtures()
 
   const attach = useCallback((container: HTMLDivElement) => {
     let view: StageView
@@ -27,12 +40,19 @@ function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: str
       setError(error instanceof Error ? error.message : String(error))
       return
     }
+    view.onHover = setHovered
+    view.onSelect = (ids, how) => {
+      if (how === 'replace') select(ids)
+      else if (how === 'add') selectMore(ids)
+      else toggleSelected(ids)
+    }
     setView(view)
     return () => view.dispose()
   }, [])
 
   useEffect(() => view?.setScene(scene), [view, scene])
   useEffect(() => view?.setModels(models), [view, models])
+  useEffect(() => view?.setSelected(selected), [view, selected])
   useEffect(() => view?.setSettings(settings), [view, settings])
   useEffect(() => {
     view?.setVisible(api.isVisible)
@@ -46,10 +66,24 @@ function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: str
   return (
     <div className="stage">
       {view && <Toolbar view={view} settings={settings} onChange={changeSettings} />}
-      <div ref={attach} className="stage-view" />
+      <div className="stage-view">
+        <div ref={attach} className="stage-canvas" />
+        {hovered && <Tooltip hovered={hovered} />}
+      </div>
       <ModelProblems models={models} />
     </div>
   )
+}
+
+/** The ids of the fixtures that are selected, or that have a cell that is. */
+function useSelectedFixtures(): ReadonlySet<string> {
+  const { fixtures } = useRig()
+  const selection = useSelection()
+  return useMemo(() => {
+    const names = new Set(selection)
+    const selected = fixtures.filter(({ parts }) => parts.some(({ name }) => names.has(name)))
+    return new Set(selected.map(({ id }) => id))
+  }, [fixtures, selection])
 }
 
 /** Says which models are not there, and why. */

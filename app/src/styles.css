@@ -516,6 +516,14 @@ input::placeholder {
   background: #181c26;
 }
 
+.fixtures tbody tr {
+  user-select: none;
+}
+
+.fixtures tbody tr[aria-selected='true'] {
+  background: #2a3142;
+}
+
 .fixtures .level {
   background: linear-gradient(#2f5fd0, #2f5fd0) no-repeat left / calc(100% * var(--level)) 100%;
 }
@@ -1454,6 +1462,56 @@ input::placeholder {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.stage-marker {
+  position: absolute;
+  border: 1px solid #ffb84d;
+  background: rgb(255 184 77 / 12%);
+  pointer-events: none;
+}
+
+.stage-tooltip {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: 260px;
+  padding: 6px 8px;
+  border: 1px solid #2a3142;
+  border-radius: 4px;
+  background: rgb(16 19 26 / 92%);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-tooltip dl {
+  margin: 4px 0 0;
+}
+
+.stage-tooltip dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.stage-tooltip dt {
+  color: #9aa3b5;
+}
+
+.stage-tooltip dd {
+  margin: 0;
+}
+
+.stage-swatch {
+  display: inline-block;
+  width: 24px;
+  height: 10px;
+  border-radius: 2px;
 }
 
 .stage-menu {
