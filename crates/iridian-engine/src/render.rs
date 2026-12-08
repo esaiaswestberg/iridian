@@ -188,6 +188,16 @@ impl Renderer {
                 Some(PlaybackCommand::Bpm { bpm }) => self.tempo.set_bpm(bpm, time),
                 Some(PlaybackCommand::TempoSource { source }) => self.tempo.set_source(source),
                 Some(PlaybackCommand::Tap { at }) => self.tempo.tap(at),
+                Some(PlaybackCommand::Restore(saved)) => {
+                    self.tempo.set_source(saved.tempo_source);
+                    if saved.bpm.is_finite() && saved.bpm > 0.0 {
+                        self.tempo.set_bpm(saved.bpm, time);
+                        // It may have been changed since then.
+                        self.declared_bpm = saved.declared_bpm;
+                    }
+                    self.transport.restore(&saved, time);
+                    self.playback.restore(show, &saved, time);
+                }
                 Some(command) if self.transport.execute(&command, time) => {}
                 Some(command) => {
                     if let PlaybackCommand::ReleaseAll { .. } = command {

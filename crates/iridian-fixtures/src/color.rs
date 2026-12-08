@@ -1,10 +1,12 @@
 //! Colours of light.
 
+use serde::{Deserialize, Serialize};
+
 use crate::EmitterKind;
 
 /// A colour, as amounts of light: twice the number is twice the light. The primaries are those of
 /// sRGB.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Color {
     /// Red, green and blue, from 0 to 1.
     pub rgb: [f32; 3],
@@ -13,7 +15,7 @@ pub struct Color {
 }
 
 /// The levels of some emitters, from 0 to 1.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EmitterLevels([Option<f32>; EmitterKind::ALL.len()]);
 
 impl EmitterLevels {

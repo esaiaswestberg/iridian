@@ -6,7 +6,10 @@ use iridian_core::{
     ShowGraph,
     generator::Now,
     graph::{CueStack, Effect, GraphId},
-    playback::{EffectStatus, PlaybackCommand, PlaybackStatus, Programmed, ProgrammerEdit},
+    playback::{
+        EffectStatus, PlaybackCommand, PlaybackStatus, Programmed, ProgrammerEdit, SavedPlayback,
+        Started,
+    },
 };
 use iridian_fixtures::{Attribute, AttributeValue};
 
@@ -332,9 +335,45 @@ impl Playback {
             | PlaybackCommand::TransportPause { .. }
             | PlaybackCommand::TransportSeek { .. }
             | PlaybackCommand::TransportSource { .. }
-            | PlaybackCommand::TransportFreewheel { .. } => {}
+            | PlaybackCommand::TransportFreewheel { .. }
+            | PlaybackCommand::Restore(_) => {}
         }
         Vec::new()
+    }
+
+    /// Is as it was, at a time in seconds. What is no longer in the show is left out.
+    pub fn restore(&mut self, show: &ShowGraph, saved: &SavedPlayback, time: f64) {
+        for (state, effect) in self.effects.iter_mut().zip(&show.effects) {
+            if !effect.hidden {
+                state.running = false;
+                state.level = 0.0;
+            }
+        }
+        for (state, stack) in self.stacks.iter_mut().zip(&show.cue_stacks) {
+            state.restore(stack, None, time, 0);
+        }
+        for started in &saved.started {
+            self.activations += 1;
+            let activation = self.activations;
+            match started {
+                Started::Effect(name) => {
+                    let mut effects = self.effects.iter_mut();
+                    if let Some(state) = effects.find(|state| *state.name == **name) {
+                        state.start(activation);
+                        state.level = 1.0;
+                    }
+                }
+                Started::Stack { name, cue } => {
+                    if let Some((state, stack)) = self.stack(show, name)
+                        && let Some(cue) = stack.cues.iter().position(|c| *c.name == **cue)
+                    {
+                        state.restore(stack, Some(cue), time, activation);
+                    }
+                }
+            }
+        }
+        self.programmer = Arc::new(saved.programmer.iter().cloned().collect());
+        self.place_programmed(show);
     }
 
     /// Goes to where the timeline is, at a time in seconds. Its own times start `origin` seconds later
@@ -467,6 +506,7 @@ impl Playback {
             hidden: effect.hidden,
             time: state.time + state.speed.0 * ahead,
             beat: state.beat + state.speed.1 * ahead,
+            activated: state.activated,
         });
         let stacks = self.stacks.iter().zip(&show.cue_stacks);
         let stacks = stacks.map(|(state, stack)| state.status(show, stack, time.as_secs_f64()));
