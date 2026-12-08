@@ -9,17 +9,17 @@ use serde::{Deserialize, Serialize};
 use crate::{AttributePath, DefinitionError, EmitterKind, validate};
 
 /// A type of fixture.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FixtureDefinition {
     pub name: String,
     pub manufacturer: String,
     pub shape: Shape,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Physical::is_empty")]
     pub physical: Physical,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wheels: BTreeMap<String, Vec<WheelSlot>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cells: Option<CellLayout>,
     /// The channels of each mode, in order.
     pub modes: BTreeMap<String, Vec<ChannelSpec>>,
@@ -67,32 +67,36 @@ pub enum Shape {
     Other,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Physical {
     /// Width, height and depth, in metres.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimensions: Option<[f64; 3]>,
     /// In kilograms.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
     /// In degrees.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beam_angle: Option<BeamAngle>,
     /// How far it can pan from one end to the other, in degrees.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pan_range: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt_range: Option<f64>,
     /// The exact colours of its light sources.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub emitters: BTreeMap<EmitterKind, Emitter>,
     /// The path of a glTF model.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
 
 impl Physical {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// How far it can pan from one end to the other, in degrees, or how far fixtures usually can.
     pub fn pan_range(&self) -> f64 {
         self.pan_range.unwrap_or(540.0)
@@ -103,7 +107,7 @@ impl Physical {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BeamAngle {
     Fixed(f64),
@@ -112,32 +116,38 @@ pub enum BeamAngle {
 }
 
 /// The colour of a light source, as a wavelength or as CIE 1931 chromaticity.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Emitter {
     /// The dominant wavelength, in nanometres.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wavelength: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy: Option<[f64; 2]>,
     /// How bright it is at full, compared with the fixture's other emitters.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub luminance: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WheelSlot {
     pub name: String,
     /// The colour of the light that passes through it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<HexColor>,
 }
 
 /// A colour written as `#ff8800`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct HexColor(pub [u8; 3]);
+
+impl From<HexColor> for String {
+    fn from(HexColor([r, g, b]): HexColor) -> Self {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+}
 
 impl TryFrom<String> for HexColor {
     type Error = String;
@@ -155,7 +165,7 @@ impl TryFrom<String> for HexColor {
 }
 
 /// Where the cells of a multi-cell fixture are.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
     untagged,
     deny_unknown_fields,
@@ -211,51 +221,51 @@ impl CellLayout {
 }
 
 /// One channel of a fixture.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChannelSpec {
     pub name: String,
     /// What it controls.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribute: Option<AttributePath>,
     /// The cell that it belongs to, from 0, if it is not for the whole fixture.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<usize>,
     /// The name of the channel with the lower 8 of 16 bits.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fine: Option<String>,
     /// The value when nothing sets it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<u8>,
     /// The value for finding the fixture.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight: Option<u8>,
     /// The wheel it turns, by name.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheel: Option<String>,
     /// What the values mean, if the channel is not simply from nothing to full.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ranges: Vec<ChannelRange>,
 }
 
 /// What some of a channel's values mean.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChannelRange {
     /// The first and the last value.
     pub range: [u8; 2],
     /// Nothing if it is not used.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<RangeValue>,
     /// How fast a gobo shakes at the first and the last value, from 0 to 1.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shake: Option<[f64; 2]>,
     /// How long a control has to be held, in seconds.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, expecting = "expected a name, a number or a pair of numbers")]
 pub enum RangeValue {
     /// A wheel slot, or something else with a name.
