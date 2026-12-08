@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Devices that only pretend to exist, for tests and for trying things out.
+simulator = []
+
 [dependencies]
 arc-swap = "1"
 iridian-core = { path = "../iridian-core" }
@@ -18,4 +22,11 @@ nusb = "0.2"
 serialport = { version = "4", default-features = false }
 socket2 = { version = "0.6", features = ["all"] }
 thiserror = "2"
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+iridian-io-dmx = { path = ".", features = ["simulator"] }
+
+[[example]]
+name = "rdm_simulator"
+required-features = ["simulator"]

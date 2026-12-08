@@ -17,6 +17,7 @@ mod panic;
 mod playback;
 mod programmer;
 mod project;
+mod rdm;
 mod recent;
 mod scene;
 mod stage;
@@ -73,6 +74,10 @@ pub fn run() {
             programmer::programmer_code,
             project::choose_project,
             project::open_project,
+            rdm::rdm,
+            rdm::rdm_code,
+            rdm::search_rdm,
+            rdm::tell_rdm,
             stage::load_stage,
             stage::save_stage,
             state::connect,

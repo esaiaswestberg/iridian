@@ -56,7 +56,7 @@ export function ProgrammerPanel({ api }: IDockviewPanelProps) {
             Clear programmer
           </button>
         </header>
-        {code !== undefined && <Export code={code} onClose={() => setCode(undefined)} />}
+        {code !== undefined && <CodeExport code={code} onClose={() => setCode(undefined)} />}
         {selected[0] && (
           <Attributes
             key={names.join('\n')}
@@ -354,7 +354,8 @@ function NumberField(props: { label: string; value: number; onChange: (value: nu
   )
 }
 
-function Export({ code, onClose }: { code: string; onClose: () => void }) {
+/** Shows code to copy. */
+export function CodeExport({ code, onClose }: { code: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="programmer-code">

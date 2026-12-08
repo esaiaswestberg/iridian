@@ -3,6 +3,7 @@
 mod devices;
 mod open;
 mod pro;
+mod rdm;
 mod udmx;
 
 use std::time::{Duration, Instant};
@@ -11,6 +12,8 @@ use iridian_core::{Frame, Slots, UniverseId};
 
 use devices::Device;
 pub use devices::UsbKind;
+pub use rdm::UsbRdm;
+use rdm::{Exchange, Queue};
 
 use crate::{OutputDriver, OutputError};
 
@@ -19,10 +22,19 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(1);
 /// An interface that accepts nothing for this long is taken to be gone.
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// How many frames there are from one RDM message to the next, at least. They share the line.
+const RDM_INTERVAL: u32 = 4;
+
 /// An open interface.
 trait Link: Send {
     /// Sends the universe of each port, in order. Ports without one are left alone.
     fn send(&mut self, ports: &[Option<&Slots>]) -> Result<(), OutputError>;
+
+    /// Sends an RDM message on the first port, and returns what comes back, if anything does. It must not take much
+    /// longer than a frame.
+    fn exchange(&mut self, _: Exchange, _: &[u8]) -> Result<Option<Vec<u8>>, OutputError> {
+        Err(OutputError("this type of interface cannot do RDM".into()))
+    }
 }
 
 type Connect = Box<dyn FnMut() -> Result<Box<dyn Link>, OutputError> + Send>;
@@ -35,6 +47,10 @@ pub struct UsbOutput {
     link: Option<Box<dyn Link>>,
     /// Why there is no link, and when to try again.
     failed: Option<(String, Instant)>,
+    has_rdm: bool,
+    rdm: Queue,
+    /// How many frames there have been since the last RDM message.
+    frames: u32,
 }
 
 impl UsbOutput {
@@ -43,7 +59,11 @@ impl UsbOutput {
     pub fn new(kind: UsbKind, device: Option<String>, universes: Vec<UniverseId>) -> Self {
         let ports = universes.len();
         let connect = move || connect(kind, device.as_deref(), ports);
-        Self::with(Box::new(connect), universes)
+        let has_rdm = matches!(kind, UsbKind::EnttecPro | UsbKind::Dmxking);
+        Self {
+            has_rdm,
+            ..Self::with(Box::new(connect), universes)
+        }
     }
 
     fn with(connect: Connect, universes: Vec<UniverseId>) -> Self {
@@ -52,19 +72,39 @@ impl UsbOutput {
             connect,
             link: None,
             failed: None,
+            has_rdm: false,
+            rdm: Queue::default(),
+            frames: 0,
         }
     }
 
-    fn try_send(&mut self, frame: &Frame) -> Result<(), OutputError> {
-        let link = match &mut self.link {
-            Some(link) => link,
-            None => self.link.insert((self.connect)()?),
+    /// A connection to the devices on the first universe, if the interface can do that. It only works while the output
+    /// is running.
+    pub fn rdm(&self) -> Option<UsbRdm> {
+        let universe = self.universes.first().filter(|_| self.has_rdm)?;
+        Some(UsbRdm::new(self.rdm.clone(), *universe))
+    }
+
+    /// Does something with the interface, if it is there.
+    fn with_link<T>(
+        &mut self,
+        action: impl FnOnce(&mut dyn Link) -> Result<T, OutputError>,
+    ) -> Result<T, OutputError> {
+        if let Some((error, retry)) = &self.failed
+            && Instant::now() < *retry
+        {
+            return Err(OutputError(error.clone()));
+        }
+        let result = match &mut self.link {
+            Some(link) => action(&mut **link),
+            None => (self.connect)().and_then(|link| action(&mut **self.link.insert(link))),
         };
-        let universes = self.universes.iter();
-        let ports: Vec<_> = universes
-            .map(|id| frame.universe(*id).map(|u| &*u.slots))
-            .collect();
-        link.send(&ports)
+        self.failed = None;
+        if let Err(error) = &result {
+            self.link = None;
+            self.failed = Some((error.to_string(), Instant::now() + RETRY_INTERVAL));
+        }
+        result
     }
 }
 
@@ -74,18 +114,21 @@ impl OutputDriver for UsbOutput {
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), OutputError> {
-        if let Some((error, retry)) = &self.failed
-            && Instant::now() < *retry
+        let slots = |id: &UniverseId| frame.universe(*id).map(|u| u.slots.clone());
+        let ports: Vec<_> = self.universes.iter().map(slots).collect();
+        let ports: Vec<_> = ports.iter().map(Option::as_deref).collect();
+        self.with_link(|link| link.send(&ports))
+    }
+
+    fn after_frame(&mut self) {
+        self.frames = self.frames.saturating_add(1);
+        if self.frames >= RDM_INTERVAL
+            && let Some(job) = self.rdm.take()
         {
-            return Err(OutputError(error.clone()));
+            self.frames = 0;
+            let reply = self.with_link(|link| link.exchange(job.exchange, &job.message));
+            job.done(reply);
         }
-        let result = self.try_send(frame);
-        self.failed = None;
-        if let Err(error) = &result {
-            self.link = None;
-            self.failed = Some((error.to_string(), Instant::now() + RETRY_INTERVAL));
-        }
-        result
     }
 
     /// Lets other programs use the interface.

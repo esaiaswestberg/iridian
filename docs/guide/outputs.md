@@ -78,11 +78,22 @@ Universes are only sent if the show uses them, by patching a fixture or writing 
 
 ## RDM
 
-On outputs that support it (Enttec Pro, Art-Net RDM, DMXking), Iridian can:
+On outputs that support it (Enttec Pro, Art-Net, and the first port of DMXking interfaces), Iridian can:
 
 - discover devices on a universe (manufacturer, model, DMX footprint, current address and mode),
 - set the DMX address, personality (mode) and device label,
 - identify a device (flash it),
 - read sensors and status where reported.
 
-The **RDM panel** lists discovered devices next to the patch and flags mismatches (wrong address or mode, unpatched devices). It can generate the `fixture()` code for unpatched devices.
+The **RDM panel** lists discovered devices next to the patch, per universe:
+
+- **Look for devices** finds them, on all outputs that are on.
+- Click a device to set its address, mode or label, and to see its sensors. **Identify** has it show where it is, until you click again.
+- It flags **mismatches**: devices with another address or mode than the fixture they seem to be, several with the same address, and fixtures that no device was found for. If it is clear what to change on the device, there is a button for it.
+- **Generate code** writes the `fixture()` calls for devices that are not patched. If the show already has a fixture of the same kind, going by the names of manufacturer and model, its definition is imported. Otherwise there is a `TODO` where you import one.
+
+A device that will not do what it is told, or says so but does not, has that next to it.
+
+Devices are only looked for when you click, and only changed when you click. Looking changes nothing on them, and the lights go on meanwhile. Over USB, it takes some seconds, and fewer frames may be sent during that time, as RDM needs the same cable.
+
+> RDM has been tested with simulated devices only, and not on any real interface or fixture ([#284](https://github.com/esaiaswestberg/iridian/issues/284)).

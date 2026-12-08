@@ -156,7 +156,7 @@ impl ValueView {
 }
 
 /// A text as it is written in code.
-fn quote(text: &str) -> String {
+pub fn quote(text: &str) -> String {
     let mut quoted = String::from("'");
     for c in text.chars() {
         match c {

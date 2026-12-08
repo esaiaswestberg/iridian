@@ -451,7 +451,11 @@ export function toggleSelected(names: readonly string[]) {
 }
 
 /** The channels of a fixture, such as `1.101–108`. */
-export function patchText({ universe, address, end }: Fixture) {
+export function patchText({
+  universe,
+  address,
+  end,
+}: Pick<Fixture, 'universe' | 'address' | 'end'>) {
   return `${universe}.${address}${end > address ? `–${end}` : ''}`
 }
 
