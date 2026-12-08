@@ -128,7 +128,8 @@ pub struct FixtureValues {
 pub fn fixture_values(state: tauri::State<State>) -> Vec<FixtureValues> {
     let open = state.open.lock().unwrap();
     let Some(open) = &*open else { return vec![] };
-    let (show, values) = open.session.values();
+    let (show, sent) = open.session.sent();
+    let values = &sent.attributes;
     let fixtures = show.fixtures.iter();
     fixtures
         .map(|f| fixture_view(f, &values[f.first_part..][..f.parts.len()]))
@@ -266,7 +267,8 @@ bar.cells[1].dimmer.set(1)",
         // A function's value takes a moment.
         let mut views = vec![];
         for _ in 0..500 {
-            let (show, values) = session.values();
+            let (show, sent) = session.sent();
+            let values = &sent.attributes;
             let fixtures = show.fixtures.iter();
             let view = |f: &Fixture| fixture_view(f, &values[f.first_part..][..f.parts.len()]);
             views = fixtures.map(view).collect();

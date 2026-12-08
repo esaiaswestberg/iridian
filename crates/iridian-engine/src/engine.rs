@@ -18,14 +18,14 @@ use iridian_core::{
 };
 use iridian_fixtures::{Attribute, AttributeValue, AttributeValues};
 
-use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Tick};
+use crate::{FrameLoop, FrameRate, LoopStats, Overlay, Renderer, Sent, Tick};
 
 /// A show that the engine runs, or did.
 #[derive(Default)]
 pub struct RunningShow {
     pub graph: Arc<ShowGraph>,
     overlay: ArcSwapOption<Overlay>,
-    attributes: ArcSwapOption<Vec<AttributeValues>>,
+    sent: ArcSwapOption<Sent>,
 }
 
 impl RunningShow {
@@ -38,15 +38,20 @@ impl RunningShow {
         self.overlay.store(Some(Arc::new(overlay)));
     }
 
-    /// The values of each part of each fixture, as they were last sent.
-    pub fn attributes(&self) -> Arc<Vec<AttributeValues>> {
-        let attributes = self.attributes.load_full();
-        attributes.unwrap_or_else(|| Arc::new(vec![AttributeValues::default(); self.graph.parts]))
+    /// What was last sent.
+    pub fn sent(&self) -> Arc<Sent> {
+        self.sent.load_full().unwrap_or_else(|| {
+            Arc::new(Sent {
+                attributes: vec![AttributeValues::default(); self.graph.parts],
+                ..Sent::default()
+            })
+        })
     }
 
-    /// One of them. Nothing if it has none, or has not been sent yet.
+    /// An attribute of a part. Nothing if it has none, or has not been sent yet.
     pub fn attribute(&self, part: usize, attribute: Attribute) -> Option<AttributeValue> {
-        self.attributes.load().as_ref()?.get(part)?.get(attribute)
+        let sent = self.sent.load();
+        sent.as_ref()?.attributes.get(part)?.get(attribute)
     }
 }
 
@@ -127,7 +132,7 @@ impl Engine {
         let (commands, queue) = mpsc::channel();
         let epoch = Instant::now();
         let mut renderer = Renderer::new();
-        let mut spare = Vec::new();
+        let mut spare = Sent::default();
         let frames = FrameLoop::start_from(epoch, rate, {
             let shared = shared.clone();
             move |tick| {
@@ -162,11 +167,10 @@ impl Engine {
                 let overlay = show.overlay.load();
                 let overlay = overlay.as_ref().map_or(&[][..], |overlay| overlay);
                 let frame = Arc::new(renderer.render(&show.graph, overlay, tick));
-                let mut attributes = std::mem::take(&mut spare);
-                attributes.clear();
-                attributes.extend_from_slice(renderer.attributes());
+                let mut sent = std::mem::take(&mut spare);
+                renderer.sent(&mut sent);
                 // Used again, unless someone is still looking at it.
-                let before = show.attributes.swap(Some(Arc::new(attributes)));
+                let before = show.sent.swap(Some(Arc::new(sent)));
                 spare = before.and_then(Arc::into_inner).unwrap_or_default();
                 shared.frame.store(frame.clone());
                 publish(frame, tick, renderer.moment(&show.graph, tick.next));
@@ -186,7 +190,7 @@ impl Engine {
         let show = Arc::new(RunningShow {
             graph: Arc::new(show),
             overlay: ArcSwapOption::empty(),
-            attributes: ArcSwapOption::empty(),
+            sent: ArcSwapOption::empty(),
         });
         let previous = self.shared.show.swap(show.clone());
         *self.previous.lock().unwrap() = Some(previous);

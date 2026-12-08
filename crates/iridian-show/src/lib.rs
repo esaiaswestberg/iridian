@@ -16,6 +16,7 @@ mod sync;
 mod typecheck;
 
 pub use controls::ControlChanges;
+pub use iridian_engine::Sent;
 pub use iridian_io_dmx::OutputState;
 pub use lock::{FileChange, LockStatus};
 pub use log::{Log, LogRecord, LogSource};

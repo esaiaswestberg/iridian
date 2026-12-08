@@ -20,8 +20,7 @@ use iridian_core::{
     playback::{Applied, Moment, PlaybackCommand},
     show::Command,
 };
-use iridian_engine::{Engine, FrameRate, LoopStats};
-use iridian_fixtures::AttributeValues;
+use iridian_engine::{Engine, FrameRate, LoopStats, Sent};
 use iridian_import::model::Model;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
@@ -441,9 +440,9 @@ impl Session {
     }
 
     /// The show that is running, with the values of each part of each fixture as they are now.
-    pub fn values(&self) -> (Arc<ShowGraph>, Arc<Vec<AttributeValues>>) {
+    pub fn sent(&self) -> (Arc<ShowGraph>, Arc<Sent>) {
         let show = self.shared.engine.show();
-        (show.graph.clone(), show.attributes())
+        (show.graph.clone(), show.sent())
     }
 
     /// The 3D models on the stage.

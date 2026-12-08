@@ -64,7 +64,7 @@ The fixture's `position` is then below the truss, at a distance that leaves room
 
 ## The 3D view
 
-The view shows what the lights are told to do after everything has been merged: cues, effects, the programmer, the grand master and blackout. What you write to raw channels does not show. It also shows this if outputs are off.
+The view shows what the lights are told to do after everything has been merged: cues, effects, the programmer, the grand master and blackout. What you write to a fixture's raw channels shows, too, as far as its definition says what they do. A blackout sends 0 to pan and tilt as well, so heads turn. It also shows this if outputs are off.
 
 - fixture bodies: generic shapes per fixture type,
 - beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,

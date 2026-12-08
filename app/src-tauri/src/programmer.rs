@@ -272,7 +272,8 @@ pub fn part_values(state: tauri::State<State>, part: String) -> BTreeMap<&'stati
     let Some(open) = &*open else {
         return BTreeMap::new();
     };
-    let (show, values) = open.session.values();
+    let (show, sent) = open.session.sent();
+    let values = &sent.attributes;
     let Some((fixture, cell)) = find(&show, &part) else {
         return BTreeMap::new();
     };

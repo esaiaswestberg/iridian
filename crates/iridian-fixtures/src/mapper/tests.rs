@@ -774,6 +774,130 @@ fn the_look_matches_the_channels() {
 }
 
 #[test]
+fn channels_look_like_the_attributes_that_set_them() {
+    let wash = json!([
+        { "name": "Pan", "attribute": "pan", "fine": "Pan fine" },
+        { "name": "Pan fine" },
+        { "name": "Tilt", "attribute": "tilt" },
+        { "name": "Dimmer", "attribute": "dimmer" },
+        { "name": "Red", "attribute": "color.red" },
+        { "name": "Green", "attribute": "color.green" },
+        { "name": "Blue", "attribute": "color.blue" },
+        { "name": "Zoom", "attribute": "zoom" },
+        { "name": "Strobe", "attribute": "strobe", "ranges": [
+            { "range": [0, 9], "value": "closed" },
+            { "range": [10, 19], "value": "open" },
+            { "range": [20, 255], "value": [1, 10] },
+        ] },
+        { "name": "Gobo", "attribute": "gobo", "ranges": [
+            { "range": [0, 9], "value": "Open" },
+            { "range": [10, 255], "value": "Dots" },
+        ] },
+        { "name": "Fog", "attribute": "fog" },
+    ]);
+    let physical =
+        json!({ "physical": { "beamAngle": [10, 40], "panRange": 400, "tiltRange": 200 } });
+    let mut set = Fixture::with(physical, wash);
+    let unset = AttributeValues::default();
+    set.dimmer(0.6).color([1.0, 0.2, 0.4]);
+    set.set(Attribute::Pan, AttributeValue::Angle(-33.3));
+    set.set(Attribute::Tilt, AttributeValue::Angle(60.0));
+    set.set(Attribute::Zoom, AttributeValue::Scalar(25.0));
+    set.set(Attribute::Fog, AttributeValue::Scalar(0.4));
+    let dots = Slot {
+        index: 1,
+        shake: None,
+    };
+    set.set(Attribute::Gobo, AttributeValue::Slot(dots));
+    for strobe in [Strobe::Hertz(0.0), Strobe::Hertz(5.0), Strobe::Closed] {
+        set.strobe(strobe);
+        let slots = set.slots();
+        let expected = set.mapper.look(&set.values);
+        let look = set.mapper.look_of_channels(&unset, &slots, |_| true);
+        let numbers = |look: &Look| {
+            let [r, g, b] = look.rgb;
+            let zoom = look.zoom.unwrap();
+            let (pan, tilt) = (look.pan, look.tilt);
+            [
+                look.intensity,
+                r,
+                g,
+                b,
+                pan,
+                tilt,
+                zoom,
+                look.strobe,
+                look.fog,
+            ]
+        };
+        for (a, b) in numbers(&look).into_iter().zip(numbers(&expected)) {
+            assert!((a - b).abs() < 0.5, "{look:?} is not {expected:?}");
+        }
+        assert!((look.pan + 33.3).abs() < 0.01, "{look:?}");
+        assert_eq!((look.gobo, look.prism), (expected.gobo, None));
+        // It does not matter which of them it is read from.
+        let look = set.mapper.look_of_channels(&set.values, &slots, |_| false);
+        assert_eq!(look, expected);
+    }
+    // Only what is raw is something else.
+    set.strobe(Strobe::Hertz(0.0));
+    let mut slots = set.slots();
+    (slots[2], slots[3]) = (0, 255);
+    let look = set
+        .mapper
+        .look_of_channels(&set.values, &slots, |i| i == 2 || i == 3);
+    let expected = Look {
+        tilt: -100.0,
+        intensity: 1.0,
+        ..set.mapper.look(&set.values)
+    };
+    assert_eq!(look, expected);
+}
+
+#[test]
+fn channels_that_stand_in_for_a_dimmer_look_like_one() {
+    // Emitters do.
+    let mut rgbw = Fixture::new(json!([
+        { "name": "Red", "attribute": "color.red" },
+        { "name": "White", "attribute": "color.white" },
+    ]));
+    let look = |fixture: &Fixture, slots: &[u8]| {
+        let values = &fixture.values;
+        let look = fixture.mapper.look_of_channels(values, slots, |_| true);
+        (look.intensity, look.rgb)
+    };
+    assert_eq!(look(&rgbw, &[0, 0]).0, 0.0);
+    assert_eq!(look(&rgbw, &[51, 0]), (0.2, [1.0, 0.0, 0.0]));
+    rgbw.dimmer(0.0);
+    assert_eq!(look(&rgbw, &[255, 255]), (1.0, [1.0, 0.5, 0.5]));
+    // As do shutters. The rest is filters.
+    let spot = Fixture::with(
+        json!({ "wheels": { "colors": [{ "name": "Open" }, { "name": "Red", "color": "#ff0000" }] } }),
+        json!([
+            { "name": "Shutter", "attribute": "strobe", "ranges": [
+                { "range": [0, 9], "value": "closed" },
+                { "range": [10, 255], "value": "open" },
+            ] },
+            { "name": "Colour", "attribute": "color.wheel", "wheel": "colors", "ranges": [
+                { "range": [0, 9], "value": "Open" },
+                { "range": [10, 19], "value": "Red" },
+            ] },
+        ]),
+    );
+    assert_eq!(look(&spot, &[0, 0]), (0.0, [1.0; 3]));
+    assert_eq!(look(&spot, &[10, 0]), (1.0, [1.0; 3]));
+    assert_eq!(look(&spot, &[10, 15]), (1.0, [1.0, 0.0, 0.0]));
+    let cmy = Fixture::new(json!([
+        { "name": "Cyan", "attribute": "color.cyan" },
+        { "name": "CTO", "attribute": "color.cto" },
+        { "name": "Dimmer", "attribute": "dimmer" },
+    ]));
+    assert_eq!(look(&cmy, &[255, 0, 51]), (0.2, [0.0, 1.0, 1.0]));
+    let (_, [r, g, b]) = look(&cmy, &[0, 255, 255]);
+    assert!(r > g && g > b, "{r} {g} {b}");
+}
+
+#[test]
 fn filters_look_like_what_they_let_through() {
     let wheel = json!([
         { "name": "Shutter", "attribute": "strobe", "ranges": [
