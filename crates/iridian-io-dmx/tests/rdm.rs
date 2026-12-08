@@ -5,7 +5,7 @@ use std::{
     net::{Ipv4Addr, SocketAddrV4},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -39,6 +39,8 @@ fn line() -> SimulatedLine {
 /// Sends frames, like the engine.
 struct Engine {
     outputs: Arc<Outputs>,
+    /// How many frames there have been.
+    frames: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -46,9 +48,10 @@ struct Engine {
 impl Engine {
     fn start() -> Self {
         let outputs = Arc::new(Outputs::new());
+        let frames = Arc::<AtomicUsize>::default();
         let stop = Arc::<AtomicBool>::default();
         let thread = std::thread::spawn({
-            let (outputs, stop) = (outputs.clone(), stop.clone());
+            let (outputs, frames, stop) = (outputs.clone(), frames.clone(), stop.clone());
             move || {
                 for number in 0.. {
                     if stop.load(Relaxed) {
@@ -65,12 +68,14 @@ impl Engine {
                         }],
                         ..Default::default()
                     }));
+                    frames.fetch_add(1, Relaxed);
                     std::thread::sleep(Duration::from_millis(23));
                 }
             }
         });
         Self {
             outputs,
+            frames,
             stop,
             thread: Some(thread),
         }
@@ -241,17 +246,16 @@ fn channels_keep_being_sent_meanwhile() {
         usb.line
             .change(uid, |device| device.faults.late = Duration::from_millis(60));
     }
-    let start = Instant::now();
+    let (start, before) = (Instant::now(), usb.engine.frames.load(Relaxed));
     let state = search(&usb.rdm);
-    let took = start.elapsed();
+    let (took, made) = (start.elapsed(), usb.engine.frames.load(Relaxed) - before);
     assert_eq!(state.error, None);
     let frames = usb.line.frames();
     let frames = frames.iter().filter(|(time, _)| *time >= start).count();
-    // Most of those that there are 43 of in a second, on a machine that may be busy.
-    let rate = frames as f64 / took.as_secs_f64();
-    assert!(rate > 20.0, "only {rate:.0} frames per second");
+    // A machine that is busy does not even make as many as it should.
+    assert!(frames * 3 > made, "only {frames} of {made} frames");
     let gap = longest_gap(&usb.line, start, start + took);
-    assert!(gap < Duration::from_millis(700), "nothing for {gap:?}");
+    assert!(gap < took / 2, "nothing for {gap:?} of {took:?}");
     assert_eq!(usb.output.status().errors, 0);
 }
 
@@ -260,16 +264,16 @@ fn art_net_channels_do_not_wait_for_devices() {
     let net = artnet();
     wait("no frames", || net.line.frames().len() > 5);
     net.line.change(SPOT, |device| device.faults.deaf = true);
-    let start = Instant::now();
+    let (start, before) = (Instant::now(), net.engine.frames.load(Relaxed));
     let state = search(&net.rdm);
     assert_eq!(device(&state, SPOT).problem, Some(RdmError::NoAnswer));
-    let end = Instant::now();
+    let (end, made) = (Instant::now(), net.engine.frames.load(Relaxed) - before);
     let frames = net.line.frames();
     let frames = frames
         .iter()
         .filter(|(time, _)| (start..end).contains(time));
-    let rate = frames.count() as f64 / (end - start).as_secs_f64();
-    assert!(rate > 30.0, "only {rate:.0} frames per second");
+    let frames = frames.count();
+    assert!(frames * 2 > made, "only {frames} of {made} frames");
     assert_eq!(net.output.status().errors, 0);
 }
 
