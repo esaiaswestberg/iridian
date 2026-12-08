@@ -9,18 +9,32 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene as ThreeScene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Scene, SceneFixture, Vector } from '../core'
+import { type Beam, Beams } from './beams'
 import { drawLabels } from './labels'
-import { type LightFrame, header, watchLights } from './frame'
-import { Rig } from './rig'
-import type { CameraPose, StageSettings } from './settings'
+import { type LightFrame, header, light, watchLights } from './frame'
+import { Picture } from './picture'
+import { Quality } from './quality'
+import { Rig, glow } from './rig'
+import { type CameraPose, type StageSettings, defaults } from './settings'
 
 /** How far the ground goes in each direction, in metres. */
 const GROUND = 100
+/** How far light goes if nothing is in its way, in metres. */
+const REACH = 30
+/** How much haze there is, if hazers are on and not. */
+const HAZER = 0.8
+/** How long it takes for haze to spread, in seconds. */
+const SPREAD = 3
+/** How much of the time lights are on while they strobe. */
+const FLASH = 0.3
+/** Light that is darker than this cannot be seen. */
+const DARK = 0.004
 /** More pixels than this per point cannot be told apart. */
 const MAX_PIXEL_RATIO = 2
 
@@ -56,14 +70,26 @@ export class StageView {
   #bounds = new Box3()
   /** Whether the camera is somewhere on purpose. */
   #placed = false
-  #settings: Pick<StageSettings, 'labels'> = { labels: true }
+  #settings: Omit<StageSettings, 'cameras'> = defaults
+  readonly #beams = new Beams()
+  readonly #picture: Picture
+  readonly #quality = new Quality()
+  /** Whether the lights have changed since they were drawn. */
+  #lightsChanged = false
+  /** Whether what labels depend on has. */
+  #labelsChanged = true
+  /** How much of what hazers put out has spread, from 0 to 1. */
+  #spread = 0
+  /** When it was last drawn, in milliseconds. */
+  #drawnAt = 0
   #visible = true
   #request: number | undefined
 
   /** Throws if there is no WebGL. */
   constructor(container: HTMLElement) {
     this.#container = container
-    this.#renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.#renderer = new WebGLRenderer({ powerPreference: 'high-performance' })
+    this.#picture = new Picture(this.#renderer, this.#beams)
     this.#labels = document.createElement('canvas')
     this.#labels.className = 'stage-labels'
     container.append(this.#renderer.domElement, this.#labels)
@@ -84,7 +110,10 @@ export class StageView {
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement)
     this.#controls.maxDistance = GROUND * 2
     this.#controls.zoomToCursor = true
-    this.#controls.addEventListener('change', this.invalidate)
+    this.#controls.addEventListener('change', () => {
+      this.#labelsChanged = true
+      this.invalidate()
+    })
     this.#controls.addEventListener('start', () => {
       this.#placed = true
     })
@@ -102,6 +131,8 @@ export class StageView {
     this.#visible = false
     this.#unwatch()
     this.#rig.dispose()
+    this.#beams.dispose()
+    this.#picture.dispose()
     this.#observer.disconnect()
     this.#controls.dispose()
     this.#scene.traverse((object) => {
@@ -119,7 +150,8 @@ export class StageView {
     this.#fixtures = fixtures
     this.#sceneId = id
     this.#rig.setFixtures(fixtures)
-    if (this.#frame) this.#setLights(this.#frame)
+    this.#lightsChanged = true
+    this.#labelsChanged = true
 
     this.#bounds.makeEmpty()
     for (const { position } of fixtures) this.#bounds.expandByPoint(new Vector3(...position))
@@ -134,20 +166,28 @@ export class StageView {
     this.invalidate()
   }
 
-  setSettings({ labels }: StageSettings) {
-    this.#settings = { labels }
+  setSettings(settings: StageSettings) {
+    this.#settings = settings
+    this.#labelsChanged = true
     this.invalidate()
+  }
+
+  /** How long frames take, and how large they are in pixels. */
+  get statistics() {
+    const { width, height } = this.#renderer.getDrawingBufferSize(new Vector2())
+    return { ...this.#quality.statistics, width, height, scale: this.#quality.scale }
   }
 
   #setLights(frame: LightFrame) {
     this.#frame = frame
-    if (frame[header.scene] === this.#sceneId) this.#rig.update(frame)
+    this.#lightsChanged = true
     this.invalidate()
   }
 
   /** Nothing is drawn while it cannot be seen. */
   setVisible(visible: boolean) {
     this.#visible = visible
+    this.#quality.pause()
     this.invalidate()
   }
 
@@ -187,9 +227,11 @@ export class StageView {
   /** Has it drawn again. */
   readonly invalidate = () => {
     if (!this.#visible || this.#request !== undefined) return
-    this.#request = requestAnimationFrame(() => {
+    this.#request = requestAnimationFrame((now) => {
       this.#request = undefined
-      if (this.#visible) this.#draw()
+      if (!this.#visible) return
+      if (this.#quality.frame(now)) this.#resize()
+      else this.#draw(now)
     })
   }
 
@@ -197,23 +239,85 @@ export class StageView {
     const { clientWidth: width, clientHeight: height } = this.#container
     // That of a panel behind another.
     if (width === 0 || height === 0) return
-    const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)
+    const full = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)
+    const ratio = full * this.#quality.scale
     this.#renderer.setPixelRatio(ratio)
     this.#renderer.setSize(width, height)
-    this.#labels.width = width * ratio
-    this.#labels.height = height * ratio
+    this.#picture.setSize(Math.floor(width * ratio), Math.floor(height * ratio))
+    this.#labels.width = width * full
+    this.#labels.height = height * full
+    this.#labelsChanged = true
     this.#camera.aspect = width / height
     this.#camera.updateProjectionMatrix()
     // At once, as the canvas is empty now.
-    if (this.#visible) this.#draw()
+    if (this.#visible) this.#draw(performance.now())
   }
 
-  #draw() {
-    this.#renderer.render(this.#scene, this.#camera)
-    const labels = this.#settings.labels ? this.#fixtures : []
-    drawLabels(this.#labels, this.#camera, labels)
+  #draw(now: number) {
+    const frame = this.#frame?.[header.scene] === this.#sceneId ? this.#frame : undefined
+    if (frame && this.#lightsChanged) this.#rig.update(frame)
+    this.#lightsChanged = false
+
+    const { beams, haze, labels } = this.#settings
+    if (beams) this.#beams.set(this.#beamsOf(frame, now), this.#camera, this.#picture.height)
+    const amount = Math.min(1, haze + this.#haze(frame, now) * HAZER)
+    this.#picture.draw(this.#scene, this.#camera, this.#beams, beams ? amount : undefined)
+    this.#drawnAt = now
+
+    if (this.#labelsChanged) drawLabels(this.#labels, this.#camera, labels ? this.#fixtures : [])
+    this.#labelsChanged = false
     for (const shown of this.#shown.splice(0)) shown()
   }
+
+  /** How much of it is from hazers. It comes and goes slowly. */
+  #haze(frame: LightFrame | undefined, now: number): number {
+    const wanted = frame?.[header.haze] ?? 0
+    const difference = wanted - this.#spread
+    // It may not have been drawn for a while.
+    const seconds = Math.min((now - this.#drawnAt) / 1000, 0.1)
+    if (Math.abs(difference) < 0.005) this.#spread = wanted
+    else {
+      this.#spread += difference * (1 - Math.exp(-seconds / SPREAD))
+      this.invalidate()
+    }
+    return this.#spread
+  }
+
+  /** The light that can be seen. */
+  #beamsOf(frame: LightFrame | undefined, now: number): Beam[] {
+    const beams: Beam[] = []
+    if (!frame) return beams
+    for (const { fixture, lens, offset, position, quaternion } of this.#rig.lights) {
+      const color = glow(new Color(), frame, offset)
+      // Cells share what a fixture of their size can do.
+      color.multiplyScalar(1 / Math.sqrt(fixture.lights.length))
+      if (Math.max(color.r, color.g, color.b) < DARK || lens.size[0] === 0) continue
+      const strobe = frame[offset + light.strobe] ?? 0
+      if (strobe > 0) {
+        // Even if nothing else changes.
+        this.invalidate()
+        if (((now / 1000) * strobe) % 1 > FLASH) continue
+      }
+      const angle = Math.min(Math.max(frame[offset + light.angle] ?? 0, 1), 150)
+      const slope = Math.tan(((angle / 2) * Math.PI) / 180)
+      const radius = Math.min(...lens.size) / 2
+      const length = reach(position, down.clone().applyQuaternion(quaternion), slope)
+      beams.push({ position, quaternion, radius, slope, length, color })
+    }
+    return beams
+  }
+}
+
+const down = new Vector3(0, -1, 0)
+
+/** How long a beam is until all of it is below the ground. */
+function reach(from: Vector3, direction: Vector3, slope: number): number {
+  if (from.y <= 0 || direction.y >= 0) return REACH
+  // The side that gets there last. It is at an angle to the middle.
+  const across = Math.sqrt(1 - direction.y ** 2)
+  const descent = -direction.y - slope * across
+  // It starts a bit to the side.
+  return descent <= 0.01 ? REACH : Math.min((from.y + 0.3) / descent, REACH)
 }
 
 function disposeOf(mesh: Mesh) {

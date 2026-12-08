@@ -40,7 +40,7 @@ The visualizer renders, from the **actual DMX output** (after merging, so you se
 
 - fixture bodies: generic shapes per fixture type, or the GDTF model when available,
 - beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,
-- hazer output as increased beam visibility,
+- hazer output as increased beam visibility, on top of what **View → Haze** says,
 - stage geometry and venue models.
 
 Interaction:
@@ -48,6 +48,6 @@ Interaction:
 - Drag to orbit the camera, drag with the right button or ⌘ to pan, and scroll to zoom. **Front**, **Top** and **Side** show all of the rig. **Cameras** saves where the camera is under a name, in the project's `.iridian/stage.json`.
 - Click or box-select fixtures to send the selection to the **programmer**.
 - Hover a fixture to see its id, patch, and current attribute values.
-- Toggle labels, beams and the address overlay.
+- Toggle labels and beams in **View**. **Statistics** tells how fast it is drawn.
 
 There is also a **2D plan view** (top-down, orthographic), which is the same scene rendered from above with simplified symbols, useful for patching and focusing.

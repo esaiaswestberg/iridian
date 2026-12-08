@@ -1445,20 +1445,23 @@ input::placeholder {
   pointer-events: none;
 }
 
-.stage-cameras-button {
-  anchor-name: --stage-cameras;
-}
-
-.stage-cameras {
+.stage-menu {
   /* Where it would be without anchors. */
   inset: 80px auto auto 50%;
 }
 
-@supports (position-anchor: --stage-cameras) {
-  .stage-cameras {
-    position-anchor: --stage-cameras;
+@supports (position-anchor: --stage) {
+  .stage-menu {
     inset: anchor(bottom) auto auto anchor(left);
+    position-try-fallbacks: flip-inline;
   }
+}
+
+.stage-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
 }
 
 .stage-camera {
