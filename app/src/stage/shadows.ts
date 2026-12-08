@@ -218,6 +218,8 @@ export class Shadows {
   /** Gives tiles to beams that could have something in their way, and draws these. */
   draw(beams: readonly Beam[]) {
     const renderer = this.#renderer
+    // Even if there are no shadows, as beams cannot be drawn without the texture.
+    renderer.initRenderTarget(this.#target)
     if (!renderer.extensions.has('WEBGL_clip_cull_distance')) return
     const lights = this.#nextLights()
     const numbers = lights.image.data as Float32Array
