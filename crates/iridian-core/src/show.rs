@@ -6,7 +6,7 @@ use iridian_fixtures::{Attribute, AttributeValue, FixtureDefinition, MapperOptio
 use serde::Deserialize;
 
 use crate::{
-    Location, Surfaces,
+    Location, StageElement, Surfaces,
     generator::Generated,
     layer::{BASE, LayerDeclaration},
     playback::PlaybackCommand,
@@ -19,6 +19,7 @@ use crate::{
 pub struct Declarations {
     pub fixtures: Vec<FixtureDeclaration>,
     pub groups: Vec<GroupDeclaration>,
+    pub stage: Vec<StageElement>,
     pub surfaces: Surfaces,
     /// The MIDI devices that are used, each once.
     pub midi: Vec<MidiDeclaration>,

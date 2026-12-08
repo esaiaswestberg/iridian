@@ -71,6 +71,7 @@ export {
   type Fixture,
   type FixtureOptions,
   type PatchOptions,
+  type PlaceOptions,
   type WhiteStrategy,
 } from './fixture'
 export {

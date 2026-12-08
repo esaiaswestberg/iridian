@@ -129,6 +129,7 @@
     addCue: (stack, timing, releases, actions) => ops.op_add_cue(stack, timing, releases, actions),
     declareEvent: (event) => ops.op_declare_event(event, ...caller()),
     setEvent: (event, actions) => ops.op_set_event(event, actions),
+    declareStage: (element) => ops.op_declare_stage(element, ...caller()),
     declareTrack: (track) => ops.op_declare_track(track, ...caller()),
     declareMarker: (name, time) => ops.op_declare_marker(name, time, ...caller()),
     declareTempoMap: (map) => ops.op_declare_tempo_map(map, ...caller()),

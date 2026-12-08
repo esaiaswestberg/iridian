@@ -129,7 +129,9 @@ float pool(vec3 place, vec3 normal, float footprint) {
 
 void main() {
   // What is looked at through the beam, from the camera to the first thing behind it.
-  vec2 uv = gl_FragCoord.xy / resolution;
+  // Exactly where the depth is known, as normals would be wrong otherwise.
+  vec2 size = vec2(textureSize(depths, 0));
+  vec2 uv = (floor(gl_FragCoord.xy / resolution * size) + 0.5) / size;
   vec3 start = inBeam(at(uv, 0.0));
   float depth = texture(depths, uv).r;
   vec3 end = inBeam(at(uv, depth));

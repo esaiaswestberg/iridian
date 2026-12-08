@@ -18,21 +18,34 @@ This is a right-handed, Y-up system, the same as glTF and three.js.
 ## Stage geometry in code
 
 ```ts
-import { stage, truss, deck, box, screen, model } from '@iridian/sdk/stage'
+import { fixture } from '@iridian/sdk'
+import { MovingWash } from '@iridian/fixtures-generic'
+import { stage, truss, deck, box, screen } from '@iridian/sdk/stage'
 
 stage.floor({ width: 12, depth: 8 })
 deck({ position: [0, 0, -2], size: [4, 0.6, 2], name: 'Drum riser' })
+box({ position: [-5, 0, 0], size: [0.8, 1.6, 0.8], rotation: [0, 20, 0] })
 export const frontTruss = truss({ from: [-6, 6, 1], to: [6, 6, 1], profile: 'box-30' })
 const backTruss = truss({ from: [-6, 7, -6], to: [6, 7, -6] })
 screen({ position: [0, 4, -7.5], size: [8, 4.5] })
-model('assets/venue.glb', { position: [0, 0, 0], scale: 1 })   // glTF/GLB or OBJ
 ```
+
+| | Position | Size |
+|---|---|---|
+| `floor` | middle of the front edge, the origin by default | `width` and `depth` |
+| `deck`, `box` | middle of the bottom | width, height, depth |
+| `screen` | its middle. It faces the audience | width, height |
+| `truss` | `from` one end `to` the other | `profile`: `box-30` (default), `box-40`, `triangle-30`, `ladder-30` or `pipe` |
+
+All of these are in `stage` as well, such as `stage.truss()`. They are only there to be seen.
 
 Fixtures can be positioned relative to geometry:
 
 ```ts
-fixture(MacAura, { id: 'w1', patch: '1.1', on: frontTruss.at(0.25) })   // 25% along the truss, hung below it
+fixture(MovingWash, { id: 'w1', patch: '1.1', on: frontTruss.at(0.25) })   // 25% along the truss, hung below it
 ```
+
+The fixture's `position` is then below the truss, at a distance that leaves room for a clamp and half of the height in its definition. On an upright truss it is in front instead.
 
 ## The 3D view
 

@@ -15,7 +15,7 @@ use iridian_fixtures::{
 };
 
 use crate::{
-    Location, Surfaces, UNIVERSE_SIZE, UniverseId,
+    Location, StageElement, Surfaces, UNIVERSE_SIZE, UniverseId,
     layer::{BUILT_IN, Layer, LayerDeclaration, PROGRAMMER},
     playback::PlaybackCommand,
     show::{
@@ -158,6 +158,7 @@ pub struct ShowGraph {
     /// How many parts all fixtures have.
     pub parts: usize,
     pub groups: Vec<GroupDeclaration>,
+    pub stage: Vec<StageElement>,
     pub surfaces: Arc<Surfaces>,
     /// From the lowest to the highest.
     pub layers: Vec<Layer>,
@@ -236,6 +237,7 @@ impl ShowGraph {
             initial: initial.collect(),
             writes: Vec::new(),
             groups: declarations.groups.clone(),
+            stage: declarations.stage.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
             fixtures,
         };

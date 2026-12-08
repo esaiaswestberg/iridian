@@ -5,6 +5,8 @@
  * implements them.
  */
 
+import type { StageElement } from './stage'
+
 /** Matches `FixturePatch` in crates/iridian-core/src/show.rs. */
 export interface FixturePatch {
   name: string
@@ -326,6 +328,7 @@ export interface Bridge {
   /** Returns a number that stands for the event. */
   declareEvent(event: EventDeclaration): number
   setEvent(event: number, actions: EventActions): void
+  declareStage(element: StageElement): void
   declareTrack(track: { file: string; start: TimeSpec; output: string | null }): void
   declareMarker(name: string, time: TimeSpec): void
   declareTempoMap(map: readonly { at: TimeSpec; bpm: number }[]): void

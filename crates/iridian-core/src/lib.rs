@@ -9,6 +9,7 @@ pub mod layer;
 mod location;
 pub mod playback;
 pub mod show;
+mod stage;
 pub mod tempo_map;
 pub mod timecode;
 pub mod timeline;
@@ -18,3 +19,4 @@ pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaratio
 pub use frame::{Frame, InvalidUniverse, Slots, UNIVERSE_SIZE, UniverseFrame, UniverseId};
 pub use graph::{Fixture, GraphDiff, Place, Problem, ShowGraph};
 pub use location::Location;
+pub use stage::{StageElement, StageKind, TrussProfile};

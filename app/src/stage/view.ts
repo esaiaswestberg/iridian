@@ -17,6 +17,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Scene, SceneFixture, Vector } from '../core'
 import { type Beam, Beams } from './beams'
+import { Elements } from './elements'
 import { facets, goboLayer } from './gobos'
 import { drawLabels } from './labels'
 import { type LightFrame, header, light, watchLights } from './frame'
@@ -65,6 +66,7 @@ export class StageView {
   #fixtures: SceneFixture[] = []
   #sceneId = 0
   readonly #rig = new Rig()
+  readonly #elements = new Elements()
   /** What the lights are doing. It can be about another scene. */
   #frame: LightFrame | undefined
   /** To call once what has changed has been drawn. */
@@ -113,7 +115,7 @@ export class StageView {
     grid.position.y = -0.01
     // It is not a thing that light could fall on.
     grid.material.depthWrite = false
-    this.#scene.add(ground, grid, this.#rig.group)
+    this.#scene.add(ground, grid, this.#elements.group, this.#rig.group)
 
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement)
     this.#controls.maxDistance = GROUND * 2
@@ -139,6 +141,7 @@ export class StageView {
     this.#visible = false
     this.#unwatch()
     this.#rig.dispose()
+    this.#elements.dispose()
     this.#beams.dispose()
     this.#picture.dispose()
     this.#observer.disconnect()
@@ -154,15 +157,17 @@ export class StageView {
   }
 
   /** Shows another version of the show. The camera stays where it is. */
-  setScene({ id, fixtures }: Scene) {
+  setScene({ id, fixtures, stage }: Scene) {
     this.#fixtures = fixtures
     this.#sceneId = id
     this.#prisms.clear()
     this.#rig.setFixtures(fixtures)
+    this.#elements.set(stage)
     this.#lightsChanged = true
     this.#labelsChanged = true
 
     this.#bounds.makeEmpty()
+    this.#elements.expand(this.#bounds)
     for (const { position } of fixtures) this.#bounds.expandByPoint(new Vector3(...position))
     // So that there is something to see around a single fixture, and the floor.
     this.#bounds.expandByPoint(new Vector3(-2, 0, 0))
@@ -170,7 +175,7 @@ export class StageView {
     if (!this.#placed) {
       this.lookFrom('audience')
       // Until there is something to look at.
-      this.#placed = fixtures.length > 0
+      this.#placed = fixtures.length > 0 || stage.length > 0
     }
     this.invalidate()
   }

@@ -1,6 +1,6 @@
 //! Describes the stage to the visualizer.
 
-use iridian_core::{Fixture, ShowGraph, show::part_name};
+use iridian_core::{Fixture, ShowGraph, StageElement, show::part_name};
 use iridian_fixtures::{Attribute, Shape};
 use serde::Serialize;
 
@@ -13,6 +13,8 @@ pub struct SceneView {
     id: u64,
     /// In the order of the code.
     fixtures: Vec<SceneFixture>,
+    /// What else is on the stage.
+    stage: Vec<StageElement>,
 }
 
 #[derive(Clone, Serialize)]
@@ -63,6 +65,7 @@ impl From<&ShowGraph> for SceneView {
         Self {
             id: id(show),
             fixtures: show.fixtures.iter().map(SceneFixture::from).collect(),
+            stage: show.stage.clone(),
         }
     }
 }
@@ -153,6 +156,33 @@ fixture(RgbPar, { id: 'par', name: 'Par', patch: '2.101', mode: '3ch' })",
         assert_eq!(par["pan"], Value::Null);
         assert_eq!(par["lights"], json!([null]));
         assert_eq!(par["cells"], json!([]));
+    }
+
+    #[test]
+    fn the_scene_has_what_is_on_the_stage() {
+        let scene = scene(
+            "import { screen, truss } from '@iridian/sdk/stage'
+screen({ name: 'Wall', position: [0, 4, -7], size: [8, 4.5] })
+truss({ from: [-6, 6, 1], to: [6, 6, 1], profile: 'triangle-30' })
+fixture(Hazer, { id: 'hazer', patch: '1.1', mode: '1ch' })",
+        );
+        let expected = json!([
+            {
+                "type": "screen",
+                "name": "Wall",
+                "position": [0.0, 4.0, -7.0],
+                "rotation": [0.0, 0.0, 0.0],
+                "size": [8.0, 4.5],
+            },
+            {
+                "type": "truss",
+                "name": null,
+                "from": [-6.0, 6.0, 1.0],
+                "to": [6.0, 6.0, 1.0],
+                "profile": "triangle-30",
+            },
+        ]);
+        assert_eq!(scene["stage"], expected);
     }
 
     #[test]

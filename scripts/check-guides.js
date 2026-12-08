@@ -16,6 +16,7 @@ const guides = [
   'groups',
   'inputs',
   'show-lock',
+  'stage',
   'timeline',
 ]
 
