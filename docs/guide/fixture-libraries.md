@@ -58,3 +58,5 @@ It exports definitions built with `defineFixture()`. A package may include glTF 
 ## Why convert to code?
 
 Converted definitions are committed with the project, so a show never depends on a library website being online, and any manual fix you make to a definition is versioned. Re-importing shows a diff before overwriting.
+
+The code says where a definition comes from and what could not be converted. From a terminal, `iridian import <file> --project <folder>` does the same as the app. It shows what would change in a file that is there already, and replaces it only with `--overwrite`.

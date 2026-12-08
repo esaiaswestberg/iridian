@@ -1,21 +1,18 @@
 //! Reads and writes the files of the project, for the editor.
 
 use std::{
-    fs, io,
+    fs,
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
+use iridian_project::files::{self, Saved};
 use serde::Serialize;
 
 use crate::{lock::ProblemView, state::State};
 
-/// Files that are larger are not code.
-const MAX_SIZE: u64 = 2_000_000;
 /// No show has nearly as many.
 const MAX_FILES: usize = 5000;
-/// In the project. Watched by nobody, unlike where the file ends up.
-const TEMPORARY: &str = ".iridian/editor.tmp";
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct File {
@@ -30,14 +27,6 @@ pub struct File {
 pub struct ProjectFiles {
     files: Vec<File>,
     type_errors: Vec<ProblemView>,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Saved {
-    Saved,
-    /// Somebody else has changed the file.
-    Conflict,
 }
 
 /// Makes sure that the UI does not mean a project that was open before.
@@ -69,7 +58,7 @@ pub fn read_file(
     file: &str,
 ) -> Result<String, String> {
     check(&state, &project)?;
-    read(&project, file).map_err(|error| format!("Could not read {file}: {error}"))
+    files::read(&project, file).map_err(|error| format!("Could not read {file}: {error}"))
 }
 
 /// Saves a file, if nobody changed it since it had the text `before`. Creates it, if there is none.
@@ -82,7 +71,8 @@ pub fn write_file(
     text: &str,
 ) -> Result<Saved, String> {
     check(&state, &project)?;
-    write(&project, file, before, text).map_err(|error| format!("Could not save {file}: {error}"))
+    files::write(&project, file, before, text)
+        .map_err(|error| format!("Could not save {file}: {error}"))
 }
 
 /// Files and folders that start with a dot are left out, and so are packages.
@@ -124,61 +114,6 @@ fn list(project: &Path) -> Vec<File> {
     files
 }
 
-/// The path of a file, if it is inside the project.
-pub fn find(project: &Path, file: &str) -> Option<PathBuf> {
-    let path = project.join(file).canonicalize().ok()?;
-    (path.starts_with(project) && path.is_file()).then_some(path)
-}
-
-fn read(project: &Path, file: &str) -> io::Result<String> {
-    let path = find(project, file).ok_or(io::ErrorKind::NotFound)?;
-    if fs::metadata(&path)?.len() > MAX_SIZE {
-        return Err(io::Error::other("it is too large"));
-    }
-    fs::read_to_string(path)
-}
-
-fn write(project: &Path, file: &str, before: Option<&str>, text: &str) -> io::Result<Saved> {
-    let path = match (find(project, file), before) {
-        (Some(path), Some(before)) => {
-            if fs::read(&path)? != before.as_bytes() {
-                return Ok(Saved::Conflict);
-            }
-            path
-        }
-        (Some(_), None) => return Ok(Saved::Conflict),
-        // Also if it was deleted.
-        (None, _) => new_path(project, file)?,
-    };
-    // Renamed, so that nobody sees a file that is half-written.
-    let temporary = project.join(TEMPORARY);
-    fs::create_dir_all(temporary.parent().expect("it is in a folder"))?;
-    fs::write(&temporary, text)?;
-    if let Ok(metadata) = fs::metadata(&path) {
-        fs::set_permissions(&temporary, metadata.permissions())?;
-    }
-    fs::rename(temporary, path)?;
-    Ok(Saved::Saved)
-}
-
-/// Where to create a file. Its folder is created too.
-fn new_path(project: &Path, file: &str) -> io::Result<PathBuf> {
-    let valid = file
-        .split('/')
-        .all(|part| !part.is_empty() && !part.starts_with('.') && part != "node_modules");
-    if !valid {
-        return Err(io::Error::other("that is not a valid name"));
-    }
-    let path = project.join(file);
-    let folder = path.parent().expect("it is in the project");
-    fs::create_dir_all(folder)?;
-    // A link may lead elsewhere.
-    match folder.canonicalize()?.starts_with(project) && !path.exists() {
-        true => Ok(path),
-        false => Err(io::Error::other("there is something else")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,16 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn only_files_of_the_project_are_found() {
-        let (_dir, project) = project();
-        let expected = Some(project.join("src/main.ts"));
-        assert_eq!(find(&project, "src/main.ts"), expected);
-        for file in ["src", "src/nope.ts", "../secret.ts", "iridian://sdk", ""] {
-            assert_eq!(find(&project, file), None, "{file}");
-        }
-    }
-
-    #[test]
     fn hidden_files_and_packages_are_not_listed() {
         let (_dir, project) = project();
         for file in [".git/x", "node_modules/x", "src/deep/b.ts", "iridian.json"] {
@@ -214,27 +139,5 @@ mod tests {
         std::os::unix::fs::symlink(&project, project.join("src/loop")).unwrap();
         let files: Vec<_> = list(&project).into_iter().map(|file| file.path).collect();
         assert_eq!(files, ["iridian.json", "src/deep/b.ts", "src/main.ts"]);
-    }
-
-    #[test]
-    fn a_file_is_saved_unless_somebody_else_changed_it() {
-        let (_dir, project) = project();
-        let save = |before, text| write(&project, "src/main.ts", before, text).unwrap();
-        assert_eq!(save(Some("main"), "new"), Saved::Saved);
-        assert_eq!(save(Some("main"), "newer"), Saved::Conflict);
-        assert_eq!(save(None, "newer"), Saved::Conflict);
-        assert_eq!(read(&project, "src/main.ts").unwrap(), "new");
-    }
-
-    #[test]
-    fn files_are_created_only_inside_the_project() {
-        let (dir, project) = project();
-        let create = |file: &str| write(&project, file, None, "x");
-        assert_eq!(create("src/new/a.ts").unwrap(), Saved::Saved);
-        assert_eq!(read(&project, "src/new/a.ts").unwrap(), "x");
-        std::os::unix::fs::symlink(dir.path(), project.join("out")).unwrap();
-        for file in ["../a.ts", "/tmp/a.ts", "out/a.ts", ".git/a.ts", "", "src"] {
-            assert!(create(file).is_err(), "{file}");
-        }
     }
 }

@@ -88,3 +88,7 @@ A group's attribute set is the intersection of its members' sets. For typing, th
 
 - Patch: no overlapping channels within a universe, footprint fits in 512, mode exists.
 - Definitions, when `defineFixture()` is called: channel names are unique per mode, `fine` refers to an existing channel, ranges are sorted and non-overlapping, and wheels and cells that channels refer to exist. Keys that do not exist are errors, too.
+
+## Conversion
+
+Importers ([`iridian-import`](../../crates/iridian-import/)) turn a file into a definition and a list of what they could not convert. One generator ([`code.rs`](../../crates/iridian-import/src/code.rs)) turns any definition into code. As files come from anywhere, all of it ends up in literals and comments that nothing in the file can end, and the result is validated like any other definition.

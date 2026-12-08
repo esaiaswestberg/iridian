@@ -1,4 +1,5 @@
 use std::{
+    error::Error,
     fs::File,
     io::{self, BufWriter},
     path::{Path, PathBuf},
@@ -7,10 +8,12 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
+use iridian_import::{Import, Plan};
+use iridian_project::{MANIFEST_FILE, files::Saved};
 use iridian_script::{LogEntry, LogLevel};
 use iridian_show::offline::{self, Recording};
 
-/// Runs Iridian projects without the app.
+/// Works with Iridian projects without the app.
 #[derive(Parser)]
 #[command(name = "iridian")]
 struct Cli {
@@ -34,6 +37,18 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         record: Option<PathBuf>,
     },
+    /// Convert a fixture from another program's library to code.
+    Import {
+        /// The file.
+        file: PathBuf,
+        /// The project's folder.
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        /// Replace code that was imported before, even if it has been edited since. Without this, only
+        /// show what would change.
+        #[arg(long)]
+        overwrite: bool,
+    },
 }
 
 fn parse_time(text: &str) -> Result<Duration, String> {
@@ -50,13 +65,29 @@ fn parse_time(text: &str) -> Result<Duration, String> {
 }
 
 fn main() -> ExitCode {
-    let Command::Run {
-        project,
-        offline: _,
-        until,
-        record,
-    } = Cli::parse().command;
-    let recording = match offline::record(&project, until, print_log) {
+    match Cli::parse().command {
+        Command::Run {
+            project,
+            offline: _,
+            until,
+            record,
+        } => run(&project, until, record.as_deref()),
+        Command::Import {
+            file,
+            project,
+            overwrite,
+        } => match import(&file, &project, overwrite) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+    }
+}
+
+fn run(project: &Path, until: Duration, record: Option<&Path>) -> ExitCode {
+    let recording = match offline::record(project, until, print_log) {
         Ok(recording) => recording,
         Err(problems) => {
             for problem in problems {
@@ -67,12 +98,39 @@ fn main() -> ExitCode {
     };
     print!("{recording}");
     if let Some(path) = record
-        && let Err(e) = save(&recording, &path)
+        && let Err(e) = save(&recording, path)
     {
         eprintln!("error: {}: {e}", path.display());
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn import(file: &Path, project: &Path, overwrite: bool) -> Result<ExitCode, Box<dyn Error>> {
+    if !project.join(MANIFEST_FILE).is_file() {
+        return Err(format!("{} is not an Iridian project", project.display()).into());
+    }
+    let project = project.canonicalize()?;
+    let import = Import::read(file)?;
+    for note in &import.notes {
+        eprintln!("warning: {note}");
+    }
+    let plan = Plan::new(&project, &import)?;
+    if plan.overwrites() {
+        print!("{}", plan.diff());
+        if !overwrite {
+            eprintln!(
+                "error: {} is different. Use --overwrite to replace it",
+                plan.path
+            );
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    match plan.write(&project)? {
+        Saved::Saved => println!("{}", plan.path),
+        Saved::Conflict => return Err(format!("{} has just changed", plan.path).into()),
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn save(recording: &Recording, path: &Path) -> io::Result<()> {
