@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   Scene as ThreeScene,
   Vector2,
   Vector3,
@@ -16,6 +17,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Scene, SceneFixture, Vector } from '../core'
 import { type Beam, Beams } from './beams'
+import { facets, goboLayer } from './gobos'
 import { drawLabels } from './labels'
 import { type LightFrame, header, light, watchLights } from './frame'
 import { Picture } from './picture'
@@ -31,6 +33,8 @@ const REACH = 30
 const HAZER = 0.8
 /** How long it takes for haze to spread, in seconds. */
 const SPREAD = 3
+/** How many times a second prisms turn at most. */
+const PRISM = 1
 /** How much of the time lights are on while they strobe. */
 const FLASH = 0.3
 /** Light that is darker than this cannot be seen. */
@@ -80,6 +84,8 @@ export class StageView {
   #labelsChanged = true
   /** How much of what hazers put out has spread, from 0 to 1. */
   #spread = 0
+  /** How far the prisms of lights have turned, by where the lights are in frames. */
+  readonly #prisms = new Map<number, number>()
   /** When it was last drawn, in milliseconds. */
   #drawnAt = 0
   #visible = true
@@ -105,6 +111,8 @@ export class StageView {
     ground.position.y = -0.02
     const grid = new GridHelper(GROUND * 2, GROUND * 2, 0x39445c, 0x1d2330)
     grid.position.y = -0.01
+    // It is not a thing that light could fall on.
+    grid.material.depthWrite = false
     this.#scene.add(ground, grid, this.#rig.group)
 
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement)
@@ -149,6 +157,7 @@ export class StageView {
   setScene({ id, fixtures }: Scene) {
     this.#fixtures = fixtures
     this.#sceneId = id
+    this.#prisms.clear()
     this.#rig.setFixtures(fixtures)
     this.#lightsChanged = true
     this.#labelsChanged = true
@@ -259,9 +268,9 @@ export class StageView {
     this.#lightsChanged = false
 
     const { beams, haze, labels } = this.#settings
-    if (beams) this.#beams.set(this.#beamsOf(frame, now), this.#camera, this.#picture.height)
+    this.#beams.set(this.#beamsOf(frame, now), this.#camera, this.#picture.height)
     const amount = Math.min(1, haze + this.#haze(frame, now) * HAZER)
-    this.#picture.draw(this.#scene, this.#camera, this.#beams, beams ? amount : undefined)
+    this.#picture.draw(this.#scene, this.#camera, this.#beams, beams ? amount : 0)
     this.#drawnAt = now
 
     if (this.#labelsChanged) drawLabels(this.#labels, this.#camera, labels ? this.#fixtures : [])
@@ -269,12 +278,16 @@ export class StageView {
     for (const shown of this.#shown.splice(0)) shown()
   }
 
+  /** Since it was last drawn. That may have been a while ago. */
+  #seconds(now: number) {
+    return Math.min(Math.max(now - this.#drawnAt, 0) / 1000, 0.1)
+  }
+
   /** How much of it is from hazers. It comes and goes slowly. */
   #haze(frame: LightFrame | undefined, now: number): number {
     const wanted = frame?.[header.haze] ?? 0
     const difference = wanted - this.#spread
-    // It may not have been drawn for a while.
-    const seconds = Math.min((now - this.#drawnAt) / 1000, 0.1)
+    const seconds = this.#seconds(now)
     if (Math.abs(difference) < 0.005) this.#spread = wanted
     else {
       this.#spread += difference * (1 - Math.exp(-seconds / SPREAD))
@@ -286,6 +299,7 @@ export class StageView {
   /** The light that can be seen. */
   #beamsOf(frame: LightFrame | undefined, now: number): Beam[] {
     const beams: Beam[] = []
+    const seconds = this.#seconds(now)
     if (!frame) return beams
     for (const { fixture, lens, offset, position, quaternion } of this.#rig.lights) {
       const color = glow(new Color(), frame, offset)
@@ -302,13 +316,33 @@ export class StageView {
       const slope = Math.tan(((angle / 2) * Math.PI) / 180)
       const radius = Math.min(...lens.size) / 2
       const length = reach(position, down.clone().applyQuaternion(quaternion), slope)
-      beams.push({ position, quaternion, radius, slope, length, color })
+      const gobo = goboLayer(fixture.gobos[(frame[offset + light.gobo] ?? 0) - 1])
+      const count = facets(fixture.prisms[(frame[offset + light.prism] ?? 0) - 1])
+      const beam = { position, quaternion, radius, slope, length, color, gobo }
+      if (count === 1) {
+        beams.push(beam)
+        continue
+      }
+      const speed = frame[offset + light.prismRotation] ?? 0
+      if (speed !== 0) this.invalidate()
+      const turned = (this.#prisms.get(offset) ?? 0) + speed * PRISM * seconds
+      this.#prisms.set(offset, turned % 1)
+      // Each gets some of the light, and goes a bit to the side.
+      color.multiplyScalar(1 / Math.sqrt(count))
+      const aside = new Quaternion().setFromAxisAngle(across, (angle * 0.6 * Math.PI) / 180)
+      for (let i = 0; i < count; i++) {
+        const around = new Quaternion().setFromAxisAngle(down, (turned + i / count) * Math.PI * 2)
+        around.premultiply(quaternion).multiply(aside)
+        const direction = down.clone().applyQuaternion(around)
+        beams.push({ ...beam, quaternion: around, length: reach(position, direction, slope) })
+      }
     }
     return beams
   }
 }
 
 const down = new Vector3(0, -1, 0)
+const across = new Vector3(1, 0, 0)
 
 /** How long a beam is until all of it is below the ground. */
 function reach(from: Vector3, direction: Vector3, slope: number): number {
