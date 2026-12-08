@@ -72,6 +72,7 @@ fn expected() -> Model {
         indices: vec![0, 1, 2],
         parts: vec![ModelPart {
             indices: 3,
+            joint: Joint::Base,
             surface: Surface::plain([1.0, 0.0, 0.0, 1.0]),
         }],
         ..Model::default()
@@ -132,6 +133,7 @@ f 1/1/1 2/1/1 4/1/1
         model.parts,
         [ModelPart {
             indices: 9,
+            joint: Joint::Base,
             surface: Surface::plain(GREY)
         }]
     );
@@ -414,7 +416,7 @@ fn huge_models_are_refused() {
     let mut model = Model::default();
     let corner = || std::iter::repeat_n([0.0; 3], 3);
     let surface = Surface::plain(GREY);
-    let result = model.add(corner(), &[], std::iter::repeat(0), surface);
+    let result = model.add(Joint::Base, corner(), &[], std::iter::repeat(0), surface);
     let error = result.unwrap_err();
     assert!(error.contains("more than 2 million triangles"), "{error}");
 }
@@ -511,7 +513,7 @@ fn field(across: u32) -> Model {
     });
     let mut model = Model::default();
     model
-        .add(corners, &[], indices, Surface::plain(GREY))
+        .add(Joint::Base, corners, &[], indices, Surface::plain(GREY))
         .unwrap();
     model
 }
@@ -579,4 +581,66 @@ fn strange_models_can_have_shadows() {
         }
         assert!(outline::outline(&model, 20).indices.len() <= 60);
     }
+}
+
+#[test]
+fn the_models_of_fixtures_say_what_turns() {
+    let mut body = Body::default();
+    let triangle = |x: f32| {
+        let mut model = Model::default();
+        let corners = [[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x, 1.0, 0.0]];
+        model.add_plain(corners.into_iter(), 0..3);
+        model
+    };
+    for (joint, x) in Joint::ALL.into_iter().zip([1.0, 2.0, 3.0]) {
+        body.add(joint, &triangle(x), |position| position).unwrap();
+    }
+    body.lens = Some((Joint::Head, [1.0, 2.0, 3.0], 0.25));
+    let model = load("a.glb", &[("a.glb", &body.write().unwrap())]).unwrap();
+    let parts: Vec<_> = model.parts.iter().map(|p| (p.joint, p.indices)).collect();
+    assert_eq!(parts, Joint::ALL.map(|joint| (joint, 3)));
+    let first = |i: usize| model.positions[model.indices[i * 3] as usize][0];
+    assert_eq!([0, 1, 2].map(first), [1.0, 2.0, 3.0]);
+    let lens = Lens {
+        joint: Joint::Head,
+        position: [1.0, 2.0, 3.0],
+        width: 0.25,
+    };
+    assert_eq!(model.lens, Some(lens));
+}
+
+#[test]
+fn the_models_of_fixtures_are_simple() {
+    let mut model = Model::default();
+    for part in 0..2 {
+        let corner = |i: u32| [(i % 200) as f32, (i / 200) as f32, part as f32];
+        let corners = (0..60_000).map(corner);
+        let triangles = (0..59_000).flat_map(|i| [i, i + 1, i + 200]);
+        let surface = Surface {
+            image: Some(0),
+            ..Surface::plain([1.0; 4])
+        };
+        let joint = Joint::ALL[part];
+        model.add(joint, corners, &[], triangles, surface).unwrap();
+    }
+    let simple = model.for_fixture();
+    let count = simple.indices.len() / 3;
+    assert!((100..=3000).contains(&count), "{count}");
+    assert!(simple.positions.len() <= count * 3);
+    assert_eq!(simple.parts.len(), 2);
+    assert!(
+        simple
+            .parts
+            .iter()
+            .all(|p| p.surface == Surface::plain(GREY))
+    );
+    assert!(simple.images.is_empty() && simple.uvs.is_empty());
+    let total: u32 = simple.parts.iter().map(|part| part.indices).sum();
+    assert_eq!(total as usize, simple.indices.len());
+    assert!(
+        simple
+            .indices
+            .iter()
+            .all(|i| (*i as usize) < simple.positions.len())
+    );
 }

@@ -5,17 +5,15 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::{
-    Model, Surface,
+    MOST_IN_FIXTURE, Model, Surface,
     outline::{Area, simplify},
 };
 
-/// How many triangles a fixture may have, as there can be hundreds of them.
-const MOST_TRIANGLES: usize = 3000;
-
 /// What a part of a fixture turns along with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Joint {
     /// Nothing.
+    #[default]
     Base,
     /// Its pan.
     Yoke,
@@ -33,6 +31,11 @@ impl Joint {
             Self::Yoke => "yoke",
             Self::Head => "head",
         }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        let named = |joint: &Self| name.eq_ignore_ascii_case(joint.name());
+        Self::ALL.into_iter().find(named)
     }
 }
 
@@ -69,7 +72,7 @@ impl Body {
             });
             let own: Vec<u32> = own.collect();
             let target = &mut self.parts[joint as usize];
-            target.add(positions.into_iter(), &[], own.into_iter(), surface)?;
+            target.add(joint, positions.into_iter(), &[], own.into_iter(), surface)?;
         }
         Ok(())
     }
@@ -87,7 +90,7 @@ impl Body {
     pub fn write(&self) -> Option<Vec<u8>> {
         let mut file = File::default();
         let total: usize = self.parts.iter().map(|part| part.indices.len() / 3).sum();
-        let share = (MOST_TRIANGLES as f64 / total.max(1) as f64).min(1.0);
+        let share = (MOST_IN_FIXTURE as f64 / total.max(1) as f64).min(1.0);
         for joint in Joint::ALL {
             file.part(joint.name(), &self.parts[joint as usize], share);
         }

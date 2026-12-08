@@ -30,8 +30,8 @@ use crate::state::State;
 /// The library had 3 MB in 2026.
 const MAX_DOWNLOAD: u64 = 100_000_000;
 
-/// For all of it.
-const TIMEOUT: Duration = Duration::from_secs(120);
+/// For all of it. The website can take more than a minute.
+const TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
 pub struct Library {

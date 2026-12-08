@@ -27,6 +27,8 @@ struct SceneFixture {
     shape: Shape,
     /// Width, height and depth, in metres, if they are known.
     dimensions: Option<[f64; 3]>,
+    /// The file with its 3D model, if it has one.
+    model: Option<String>,
     /// In metres.
     position: [f64; 3],
     /// In degrees, around its own Y axis, then X, then Z.
@@ -96,6 +98,7 @@ impl From<&Fixture> for SceneFixture {
             address: fixture.address,
             shape: fixture.definition.shape,
             dimensions: physical.dimensions,
+            model: physical.model.clone(),
             position: fixture.position,
             rotation: fixture.rotation,
             // See docs/adr/0020-pan-and-tilt.md.

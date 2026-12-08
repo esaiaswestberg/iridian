@@ -1,4 +1,4 @@
-//! The 3D models that are on the stage.
+//! The 3D models that are on the stage, and those of fixtures.
 
 use std::{
     collections::BTreeMap,
@@ -28,6 +28,8 @@ const MOST_WARNINGS: usize = 5;
 pub struct ModelInfo {
     /// Its path, as in the code.
     pub file: String,
+    /// Whether it is that of fixtures. Such a model is simpler.
+    pub fixture: bool,
     pub state: ModelState,
 }
 
@@ -51,10 +53,13 @@ pub struct Situation {
 
 /// Loads models in the background, until dropped.
 pub struct Models {
-    known: Arc<Mutex<BTreeMap<String, Known>>>,
+    known: Arc<Mutex<BTreeMap<Key, Known>>>,
     /// Ends the thread when it is dropped. It is not waited for, as it can take a while.
     _stop: Sender<()>,
 }
+
+/// Its path, and whether it is that of fixtures.
+type Key = (String, bool);
 
 struct Known {
     state: ModelState,
@@ -104,8 +109,9 @@ impl Models {
 
     pub fn info(&self) -> Vec<ModelInfo> {
         let known = self.known.lock().unwrap();
-        let info = known.iter().map(|(file, known)| ModelInfo {
+        let info = known.iter().map(|((file, fixture), known)| ModelInfo {
             file: file.clone(),
+            fixture: *fixture,
             state: known.state.clone(),
         });
         info.collect()
@@ -122,7 +128,7 @@ impl Models {
 struct Loader {
     project: PathBuf,
     log: Arc<Log>,
-    known: Arc<Mutex<BTreeMap<String, Known>>>,
+    known: Arc<Mutex<BTreeMap<Key, Known>>>,
 }
 
 impl Loader {
@@ -131,14 +137,21 @@ impl Loader {
         for element in &situation.show.stage {
             if let StageKind::Model { file, .. } = &element.kind {
                 wanted
-                    .entry(file.clone())
+                    .entry((file.clone(), false))
                     .or_insert(element.declared_at.clone());
             }
         }
+        for fixture in &situation.show.fixtures {
+            if let Some(file) = &fixture.definition.physical.model {
+                wanted
+                    .entry((file.clone(), true))
+                    .or_insert(fixture.declared_at.clone());
+            }
+        }
         let mut known = self.known.lock().unwrap();
-        known.retain(|file, _| wanted.contains_key(file));
-        for file in wanted.keys() {
-            known.entry(file.clone()).or_insert_with(|| Known {
+        known.retain(|key, _| wanted.contains_key(key));
+        for key in wanted.keys() {
+            known.entry(key.clone()).or_insert_with(|| Known {
                 state: ModelState::Loading,
                 model: None,
                 stamp: Vec::new(),
@@ -148,13 +161,14 @@ impl Loader {
             });
         }
         drop(known);
-        for (file, location) in wanted {
-            self.check(&file, location, situation);
+        for (key, location) in wanted {
+            self.check(&key, location, situation);
         }
     }
 
     /// Loads a model if that has not been done, or if its file has changed.
-    fn check(&self, file: &str, location: Option<Location>, situation: &Situation) {
+    fn check(&self, key: &Key, location: Option<Location>, situation: &Situation) {
+        let (file, fixture) = key;
         let path = self.project.join(file);
         let stamps = |files: &[PathBuf]| {
             let files = files.iter().map(|file| stamp(file));
@@ -164,7 +178,7 @@ impl Loader {
         };
         {
             let mut known = self.known.lock().unwrap();
-            let Some(known) = known.get_mut(file) else {
+            let Some(known) = known.get_mut(key) else {
                 return;
             };
             let now = stamps(&known.files);
@@ -184,9 +198,12 @@ impl Loader {
         }
         // Meanwhile, the one from before is still there.
         let before = stamp(&path);
-        let result = Model::load(&path);
+        let result = Model::load(&path).map(|model| match fixture {
+            true => model.for_fixture(),
+            false => model,
+        });
         let mut known = self.known.lock().unwrap();
-        let Some(known) = known.get_mut(file) else {
+        let Some(known) = known.get_mut(key) else {
             return;
         };
         known.files = match &result {

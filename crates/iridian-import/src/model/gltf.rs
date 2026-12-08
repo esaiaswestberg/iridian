@@ -9,7 +9,7 @@ use gltf::{
 };
 use serde_json::Value;
 
-use super::{GREY, MOST_TRIANGLES, Model, Surface, compression, images::Images, read};
+use super::{GREY, Joint, Lens, MOST_TRIANGLES, Model, Surface, compression, images::Images, read};
 
 /// Nodes within nodes. More are probably a circle.
 const DEEPEST: usize = 64;
@@ -97,7 +97,7 @@ fn assemble(
     }
     let scene = gltf.default_scene().or_else(|| gltf.scenes().next());
     for node in scene.iter().flat_map(|scene| scene.nodes()) {
-        reader.node(&node, &IDENTITY, 0)?;
+        reader.node(&node, &IDENTITY, Joint::Base, 0)?;
     }
     Ok(reader.model)
 }
@@ -160,7 +160,13 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn node(&mut self, node: &Node, parent: &Matrix, depth: usize) -> Result<(), String> {
+    fn node(
+        &mut self,
+        node: &Node,
+        parent: &Matrix,
+        joint: Joint,
+        depth: usize,
+    ) -> Result<(), String> {
         self.nodes += 1;
         if depth > DEEPEST || self.nodes > MOST_NODES {
             return Err("it has too many parts within parts".into());
@@ -169,16 +175,35 @@ impl Reader<'_> {
             Transform::Matrix { matrix } => multiply(parent, &matrix),
             transform => multiply(parent, &transform.matrix()),
         };
+        // That of a fixture says with their names what turns.
+        let name = node.name().unwrap_or_default();
+        let joint = Joint::named(name).unwrap_or(joint);
+        if name.eq_ignore_ascii_case("lens") && self.model.lens.is_none() {
+            let [x, y, z, _] = matrix[3];
+            let [a, b, c, _] = matrix[0];
+            let (position, width) = ([x, y, z], (a * a + b * b + c * c).sqrt());
+            let finite = position.iter().all(|n| n.is_finite()) && width.is_finite();
+            self.model.lens = finite.then_some(Lens {
+                joint,
+                position,
+                width,
+            });
+        }
         for primitive in node.mesh().iter().flat_map(|mesh| mesh.primitives()) {
-            self.primitive(&primitive, &matrix)?;
+            self.primitive(&primitive, &matrix, joint)?;
         }
         for child in node.children() {
-            self.node(&child, &matrix, depth + 1)?;
+            self.node(&child, &matrix, joint, depth + 1)?;
         }
         Ok(())
     }
 
-    fn primitive(&mut self, primitive: &Primitive, matrix: &Matrix) -> Result<(), String> {
+    fn primitive(
+        &mut self,
+        primitive: &Primitive,
+        matrix: &Matrix,
+        joint: Joint,
+    ) -> Result<(), String> {
         let mode = primitive.mode();
         if !matches!(
             mode,
@@ -235,8 +260,13 @@ impl Reader<'_> {
             None => uvs.collect(),
         };
         let surface = self.surface(&material, !uvs.is_empty());
-        self.model
-            .add(positions.into_iter(), &uvs, indices.into_iter(), surface)
+        self.model.add(
+            joint,
+            positions.into_iter(),
+            &uvs,
+            indices.into_iter(),
+            surface,
+        )
     }
 
     fn surface(&mut self, material: &Material, has_uvs: bool) -> Surface {

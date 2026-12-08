@@ -23,6 +23,7 @@ import { type Beam, Beams } from './beams'
 import { Elements } from './elements'
 import { facets, goboLayer } from './gobos'
 import { drawLabels } from './labels'
+import { Models } from './models'
 import { drawPlanLabels, drawSymbols, symbolAt } from './plan'
 import { type Area, type How, watchPointer } from './pointing'
 import { type LightFrame, header, light, watchLights } from './frame'
@@ -88,8 +89,9 @@ export class StageView {
   readonly #container: HTMLElement
   #fixtures: SceneFixture[] = []
   #sceneId = 0
-  readonly #rig = new Rig()
-  readonly #elements = new Elements(() => this.#modelsChanged())
+  readonly #models = new Models(() => this.#modelsChanged())
+  readonly #rig = new Rig(this.#models)
+  readonly #elements = new Elements(this.#models)
   /** What the lights are doing. It can be about another scene. */
   #frame: LightFrame | undefined
   /** To call once what has changed has been drawn. */
@@ -208,6 +210,7 @@ export class StageView {
     this.#ignorePointer()
     this.#rig.dispose()
     this.#elements.dispose()
+    this.#models.set([])
     this.#beams.dispose()
     this.#picture.dispose()
     this.#shadows.dispose()
@@ -276,11 +279,13 @@ export class StageView {
   }
 
   setModels(models: readonly StageModel[]) {
-    this.#elements.setModels(models)
+    this.#models.set(models)
     this.#modelsChanged()
   }
 
   #modelsChanged() {
+    this.#elements.fill()
+    if (this.#rig.setModels()) this.#lightsChanged = true
     this.#blockersChanged = true
     this.#updateBounds()
     this.invalidate()

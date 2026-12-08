@@ -25,4 +25,5 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0019](0019-timeline-in-the-engine.md) | The engine plays the timeline |
 | [0020](0020-pan-and-tilt.md) | Pan and tilt turn around a fixture's own axes |
 | [0021](0021-shadows.md) | Every beam casts shadows, from one picture of all of them |
+| [0022](0022-fixture-models.md) | Models of fixtures are glTF whose parts have names |
 | [0023](0023-rdm.md) | RDM shares the line with DMX, and DMX goes first |

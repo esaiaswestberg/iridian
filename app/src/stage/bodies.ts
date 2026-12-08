@@ -1,11 +1,9 @@
-import { Matrix4, Vector3 } from 'three'
+import { type Box3, Matrix4, Vector3 } from 'three'
 import type { SceneFixture, Shape, Vector } from '../core'
+import { type Joint, joints } from './models'
 
 /** What bodies are made of. Both are a metre in size, and a can stands upright. */
 export type Primitive = 'box' | 'can'
-
-/** What a part of a fixture turns along with. */
-export type Joint = 'base' | 'yoke' | 'head'
 
 /** A piece of a fixture's body. */
 export interface Part {
@@ -23,6 +21,14 @@ export interface Lens {
   position: Vector3
   /** Across and along, in metres. */
   size: [number, number]
+}
+
+/** The model of a fixture. */
+export interface FixtureModel {
+  /** How large what turns along with each joint is, before it turns. */
+  bounds: Partial<Record<Joint, Box3>>
+  /** Where light comes out, if it says so. */
+  lens: { joint: Joint; position: Vector3; width: number } | undefined
 }
 
 /** What a fixture looks like, around its position. It hangs, and points down. */
@@ -44,6 +50,27 @@ const sizes: Record<Shape, Vector> = {
   smoke: [0.3, 0.25, 0.5],
   dimmer: [0.26, 0.4, 0.26],
   other: [0.3, 0.3, 0.3],
+}
+
+/** Those that look like their model. The light of cells comes out of a plane. */
+export function lensesOf(fixture: SceneFixture, { bounds, lens }: FixtureModel): Lens[] {
+  // What turns the most is where light comes out of, if it does not say.
+  const joint = lens?.joint ?? joints.findLast((joint) => bounds[joint]) ?? 'base'
+  const box = bounds[joint]
+  const size = box ? Math.min(box.max.x - box.min.x, box.max.z - box.min.z) * 0.8 : 0.1
+  const middle = lens?.position ?? new Vector3(0, box?.min.y ?? 0, 0)
+  const cell = cellSize(fixture)
+  return fixture.lights.map((number): Lens => {
+    const at = number === null ? undefined : fixture.cells[number]
+    const [x, y, z] = at?.position ?? [middle.x, 0, middle.z]
+    const across = at ? cell : makesLight(fixture) ? (lens?.width ?? size) : 0
+    const position = new Vector3(x, y + middle.y - LENS / 2, z)
+    return { primitive: at ? 'box' : 'can', joint, position, size: [across, across] }
+  })
+}
+
+function makesLight({ shape }: SceneFixture) {
+  return shape !== 'hazer' && shape !== 'smoke'
 }
 
 /** How thick what light comes out of is. */
@@ -114,8 +141,8 @@ export function bodyOf(fixture: SceneFixture): Body {
     const position = new Vector3(x, y + face - LENS / 2, z)
     return { primitive: 'box', joint, position, size: [cell, cell] }
   })
-  const makesLight = fixture.shape !== 'hazer' && fixture.shape !== 'smoke'
-  return { parts, lenses: makesLight ? lenses : lenses.map((lens) => ({ ...lens, size: [0, 0] })) }
+  if (makesLight(fixture)) return { parts, lenses }
+  return { parts, lenses: lenses.map((lens) => ({ ...lens, size: [0, 0] })) }
 }
 
 /** The matrix of a lens before its joint turns. */

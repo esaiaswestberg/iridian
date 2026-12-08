@@ -15,8 +15,8 @@ import {
   Quaternion,
   Vector3,
 } from 'three'
-import type { StageElement, StageModel, TrussProfile, Vector } from '../core'
-import { type Model, disposeModel, fetchModel, showThrough } from './models'
+import type { StageElement, TrussProfile, Vector } from '../core'
+import { type Models, showThrough } from './models'
 import { rotation } from './pose'
 import type { Blockers } from './shadows'
 
@@ -73,15 +73,11 @@ export class Elements {
   #disposables: { dispose: () => void }[] = []
   /** Where models are, by their file. */
   #places: [file: string, place: Group][] = []
-  /** Models that have been asked for, by their number. */
-  readonly #models = new Map<number, { model?: Model }>()
-  #wanted: readonly StageModel[] = []
   #plan = false
-  readonly #onChange: () => void
+  readonly #models: Models
 
-  /** Calls back if a model appears later on. */
-  constructor(onChange: () => void) {
-    this.#onChange = onChange
+  constructor(models: Models) {
+    this.#models = models
   }
 
   set(elements: readonly StageElement[]) {
@@ -95,7 +91,7 @@ export class Elements {
       } else if (element.type === 'model') this.#addModel(element)
       else this.#add(element)
     }
-    this.#fill()
+    this.fill()
     if (tubes.length === 0) return
     const geometry = this.#keep(new CylinderGeometry(0.5, 0.5, 1, 8, 1, true))
     const material = this.#keep(new MeshLambertMaterial({ color: 0x8b94a7 }))
@@ -116,7 +112,7 @@ export class Elements {
     this.group.updateMatrixWorld(true)
     blockers.boxes.push(...this.#boxes)
     for (const [file, place] of this.#places) {
-      const model = this.#modelOf(file)
+      const model = this.#models.get(file, false)
       if (!model) continue
       const { corners, slack } = model.outline
       blockers.models.push({ corners, slack, matrix: place.matrixWorld })
@@ -127,42 +123,11 @@ export class Elements {
   setPlan(plan: boolean) {
     if (plan === this.#plan) return
     this.#plan = plan
-    this.#fill()
-  }
-
-  /** Says which models there are. They are asked for if they are not known. */
-  setModels(models: readonly StageModel[]) {
-    this.#wanted = models
-    const numbers = new Set(models.map(({ number }) => number))
-    for (const [number, { model }] of this.#models) {
-      if (numbers.has(number)) continue
-      this.#models.delete(number)
-      if (model) disposeModel(model)
-    }
-    for (const number of numbers) {
-      if (number !== null && !this.#models.has(number)) this.#fetch(number)
-    }
-    this.#fill()
+    this.fill()
   }
 
   dispose() {
     this.#clear()
-    this.setModels([])
-  }
-
-  #fetch(number: number) {
-    const entry: { model?: Model } = {}
-    this.#models.set(number, entry)
-    fetchModel(number).then(
-      (model) => {
-        // It may not be needed any more.
-        if (this.#models.get(number) !== entry) return disposeModel(model)
-        entry.model = model
-        this.#fill()
-        this.#onChange()
-      },
-      (error: unknown) => console.error('Could not get a model:', error),
-    )
   }
 
   #addModel({ file, position, rotation: turned, scale, up }: StageElement & { type: 'model' }) {
@@ -180,20 +145,14 @@ export class Elements {
   }
 
   /** Puts models where they belong, if they are there. */
-  #fill() {
+  fill() {
     for (const [file, place] of this.#places) {
       place.clear()
-      const model = this.#modelOf(file)
+      const model = this.#models.get(file, false)
       if (!model) continue
       showThrough(model, this.#plan)
       place.add(new Mesh(model.geometry, model.materials))
     }
-  }
-
-  /** If it is there. */
-  #modelOf(file: string): Model | undefined {
-    const number = this.#wanted.find((model) => model.file === file)?.number
-    return this.#models.get(number ?? -1)?.model
   }
 
   #clear() {
