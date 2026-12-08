@@ -178,19 +178,16 @@ function DeviceRow(props: { device: RdmDevice; fixture: Fixture | undefined; tel
         </button>
       </div>
       {problem && <p className="error">The last request failed: {problem}</p>}
-      {patch.problems
-        // That is in the column of the patch already.
-        .filter(() => !patch.unpatched)
-        .map(({ text, fix }) => (
-          <p key={text} className="warning">
-            {text}{' '}
-            {fix && (
-              <button type="button" disabled={device.busy} onClick={() => tell(device, fix[1])}>
-                {fix[0]}
-              </button>
-            )}
-          </p>
-        ))}
+      {patch.problems.map(({ text, fix }) => (
+        <p key={text} className="warning">
+          {text}{' '}
+          {fix && (
+            <button type="button" disabled={device.busy} onClick={() => tell(device, fix[1])}>
+              {fix[0]}
+            </button>
+          )}
+        </p>
+      ))}
       {messages.map(({ severity, text }) => (
         <p key={text} className={severity === 'advisory' ? 'hint' : severity}>
           {text}

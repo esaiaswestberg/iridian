@@ -51,15 +51,7 @@ pub fn compare(
                 patch.fixture = Some(fixture.id.clone());
                 patch.problems.extend(wrong_mode(device, fixture));
                 if !taken.insert(position) {
-                    let mut others = devices[..i].iter();
-                    let same = |d: &&DeviceView| {
-                        (d.universe, d.address) == (device.universe, device.address)
-                    };
-                    let other = others.find(same).map_or("another", DeviceView::name);
-                    patch.problems.push(Mismatch {
-                        text: format!("Has the same address as {other}"),
-                        fix: None,
-                    });
+                    patch.problems.extend(same_address(devices, i));
                     lost.push(i);
                 }
             }
@@ -122,14 +114,13 @@ pub fn compare(
             });
         } else if !shared {
             patch.unpatched = device.address.is_some();
-            let text = match patch.unpatched {
-                true => "Not patched",
-                false => "Has no address",
-            };
-            patch.problems.push(Mismatch {
-                text: text.into(),
-                fix: None,
-            });
+            if !patch.unpatched {
+                patch.problems.push(Mismatch {
+                    text: "Has no address".into(),
+                    fix: None,
+                });
+            }
+            patch.problems.extend(same_address(devices, i));
         }
         devices[i].patch = patch;
     }
@@ -140,6 +131,20 @@ pub fn compare(
             && !overlapped.contains(position)
     });
     missing.map(|(_, fixture)| fixture.id.clone()).collect()
+}
+
+/// Whether one of the devices before it has the same address.
+fn same_address(devices: &[DeviceView], i: usize) -> Option<Mismatch> {
+    let device = &devices[i];
+    let address = device.address?;
+    let mut others = devices[..i].iter();
+    let other = others.find(|d| {
+        d.known && d.footprint > 0 && (d.universe, d.address) == (device.universe, Some(address))
+    })?;
+    Some(Mismatch {
+        text: format!("Has the same address as {}", other.name()),
+        fix: None,
+    })
 }
 
 /// What is wrong with the mode of a device that has the address of a fixture.
@@ -296,6 +301,12 @@ mod tests {
             "Could be par1, which is patched at 1.101",
         ];
         assert_eq!(texts(&devices[1]), expected);
+
+        // Also where there is no fixture.
+        let mut devices = [1, 2].map(|_| device("Strobe", 2, 50, 2));
+        check(&mut devices, &[]);
+        assert!(texts(&devices[0]).is_empty());
+        assert_eq!(texts(&devices[1]), ["Has the same address as Strobe"]);
     }
 
     #[test]
@@ -313,7 +324,7 @@ mod tests {
         check(&mut devices, &[]);
         let unpatched = devices.each_ref().map(|d| d.patch.unpatched);
         assert_eq!(unpatched, [true, false, true, false, false]);
-        assert_eq!(texts(&devices[0]), ["Not patched"]);
+        assert!(texts(&devices[0]).is_empty());
         let text = "Uses channels of wash, which is patched at 1.1–11";
         assert_eq!(texts(&devices[1]), [text]);
         assert_eq!(devices[3].patch, Patch::default());
