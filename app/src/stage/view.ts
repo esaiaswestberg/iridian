@@ -4,8 +4,10 @@ import {
   DirectionalLight,
   GridHelper,
   HemisphereLight,
+  MOUSE,
   Mesh,
   MeshBasicMaterial,
+  OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
@@ -20,6 +22,7 @@ import { type Beam, Beams } from './beams'
 import { Elements } from './elements'
 import { facets, goboLayer } from './gobos'
 import { drawLabels } from './labels'
+import { drawPlanLabels, drawSymbols } from './plan'
 import { type LightFrame, header, light, watchLights } from './frame'
 import { Picture } from './picture'
 import { Quality } from './quality'
@@ -40,6 +43,10 @@ const PRISM = 1
 const FLASH = 0.3
 /** Light that is darker than this cannot be seen. */
 const DARK = 0.004
+/** How much of the plan there is above and below its middle, in metres, before it is zoomed. */
+const PLAN = 10
+/** How far above everything the plan is seen from, so that beams that go up are in it. */
+const ABOVE = 40
 /** More pixels than this per point cannot be told apart. */
 const MAX_PIXEL_RATIO = 2
 
@@ -58,9 +65,13 @@ export type Preset = keyof typeof presets
 export class StageView {
   readonly #renderer: WebGLRenderer
   readonly #labels: HTMLCanvasElement
+  /** Where those of the plan are. */
+  readonly #symbols: HTMLCanvasElement
   readonly #scene = new ThreeScene()
   readonly #camera = new PerspectiveCamera(50, 1, 0.1, 500)
   readonly #controls: OrbitControls
+  readonly #planCamera = new OrthographicCamera()
+  readonly #planControls: OrbitControls
   readonly #observer: ResizeObserver
   readonly #container: HTMLElement
   #fixtures: SceneFixture[] = []
@@ -76,6 +87,7 @@ export class StageView {
   #bounds = new Box3()
   /** Whether the camera is somewhere on purpose. */
   #placed = false
+  #planPlaced = false
   #settings: Omit<StageSettings, 'cameras'> = defaults
   readonly #beams = new Beams()
   readonly #picture: Picture
@@ -100,7 +112,9 @@ export class StageView {
     this.#picture = new Picture(this.#renderer, this.#beams)
     this.#labels = document.createElement('canvas')
     this.#labels.className = 'stage-labels'
-    container.append(this.#renderer.domElement, this.#labels)
+    this.#symbols = document.createElement('canvas')
+    this.#symbols.className = 'stage-labels'
+    container.append(this.#renderer.domElement, this.#symbols, this.#labels)
 
     this.#scene.background = new Color(0x0b0d12)
     const sun = new DirectionalLight(0xffffff, 1.2)
@@ -120,13 +134,28 @@ export class StageView {
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement)
     this.#controls.maxDistance = GROUND * 2
     this.#controls.zoomToCursor = true
-    this.#controls.addEventListener('change', () => {
-      this.#labelsChanged = true
-      this.invalidate()
-    })
     this.#controls.addEventListener('start', () => {
       this.#placed = true
     })
+    // Upstage is at the top.
+    this.#planCamera.up.set(0, 0, -1)
+    this.#planCamera.position.set(0, ABOVE, 0)
+    this.#planControls = new OrbitControls(this.#planCamera, this.#renderer.domElement)
+    this.#planControls.enabled = false
+    this.#planControls.enableRotate = false
+    this.#planControls.mouseButtons.LEFT = MOUSE.PAN
+    this.#planControls.zoomToCursor = true
+    this.#planControls.minZoom = 0.05
+    this.#planControls.maxZoom = 50
+    this.#planControls.addEventListener('start', () => {
+      this.#planPlaced = true
+    })
+    for (const controls of [this.#controls, this.#planControls]) {
+      controls.addEventListener('change', () => {
+        this.#labelsChanged = true
+        this.invalidate()
+      })
+    }
     this.#observer = new ResizeObserver(() => this.#resize())
     this.#observer.observe(container)
     this.#resize()
@@ -146,6 +175,7 @@ export class StageView {
     this.#picture.dispose()
     this.#observer.disconnect()
     this.#controls.dispose()
+    this.#planControls.dispose()
     this.#scene.traverse((object) => {
       if (object instanceof Mesh) disposeOf(object as Mesh)
     })
@@ -154,6 +184,7 @@ export class StageView {
     this.#renderer.forceContextLoss()
     this.#renderer.domElement.remove()
     this.#labels.remove()
+    this.#symbols.remove()
   }
 
   /** Shows another version of the show. The camera stays where it is. */
@@ -172,11 +203,21 @@ export class StageView {
       // Until there is something to look at.
       this.#placed = fixtures.length > 0 || stage.length > 0
     }
+    if (!this.#planPlaced) {
+      this.showAll()
+      this.#planPlaced = fixtures.length > 0 || stage.length > 0
+    }
     this.invalidate()
   }
 
   setSettings(settings: StageSettings) {
+    const { plan } = settings
     this.#settings = settings
+    this.#controls.enabled = !plan
+    this.#planControls.enabled = plan
+    this.#rig.group.visible = !plan
+    this.#elements.setPlan(plan)
+    this.#symbols.hidden = !plan
     this.#labelsChanged = true
     this.invalidate()
   }
@@ -204,6 +245,14 @@ export class StageView {
     // So that there is something to see around a single fixture, and the floor.
     this.#bounds.expandByPoint(new Vector3(-2, 0, 0))
     this.#bounds.expandByPoint(new Vector3(2, 2, -2))
+
+    const above = this.#bounds.max.y + ABOVE
+    this.#planCamera.position.y = above
+    // Beams end below the ground.
+    this.#planCamera.far = above - Math.min(this.#bounds.min.y, 0) + REACH
+    this.#planCamera.updateProjectionMatrix()
+    this.#planControls.target.y = 0
+    this.#planControls.update()
   }
 
   #setLights(frame: LightFrame) {
@@ -252,6 +301,20 @@ export class StageView {
     this.pose = { position: position.toArray(), target: center.toArray() }
   }
 
+  /** Has all of the rig in the plan. */
+  showAll() {
+    const { x, z } = this.#bounds.getCenter(new Vector3())
+    const size = this.#bounds.getSize(new Vector3())
+    const height = Math.max(size.z, size.x / this.#camera.aspect) * 1.15 + 1
+    this.#planCamera.zoom = (PLAN * 2) / height
+    this.#planCamera.position.set(x, this.#planCamera.position.y, z)
+    this.#planCamera.updateProjectionMatrix()
+    this.#planControls.target.set(x, 0, z)
+    this.#planControls.update()
+    this.#labelsChanged = true
+    this.invalidate()
+  }
+
   /** Has it drawn again. */
   readonly invalidate = () => {
     if (!this.#visible || this.#request !== undefined) return
@@ -272,11 +335,17 @@ export class StageView {
     this.#renderer.setPixelRatio(ratio)
     this.#renderer.setSize(width, height)
     this.#picture.setSize(Math.floor(width * ratio), Math.floor(height * ratio))
-    this.#labels.width = width * full
-    this.#labels.height = height * full
+    for (const canvas of [this.#labels, this.#symbols]) {
+      canvas.width = width * full
+      canvas.height = height * full
+    }
     this.#labelsChanged = true
     this.#camera.aspect = width / height
     this.#camera.updateProjectionMatrix()
+    Object.assign(this.#planCamera, { top: PLAN, bottom: -PLAN })
+    this.#planCamera.right = (PLAN * width) / height
+    this.#planCamera.left = -this.#planCamera.right
+    this.#planCamera.updateProjectionMatrix()
     // At once, as the canvas is empty now.
     if (this.#visible) this.#draw(performance.now())
   }
@@ -284,15 +353,23 @@ export class StageView {
   #draw(now: number) {
     const frame = this.#frame?.[header.scene] === this.#sceneId ? this.#frame : undefined
     if (frame && this.#lightsChanged) this.#rig.update(frame)
+    const { plan, beams, haze, labels } = this.#settings
+    const camera = plan ? this.#planCamera : this.#camera
+    if (plan && (this.#lightsChanged || this.#labelsChanged)) {
+      drawSymbols(this.#symbols, camera, this.#fixtures, this.#rig.lights, frame)
+    }
     this.#lightsChanged = false
 
-    const { beams, haze, labels } = this.#settings
-    this.#beams.set(this.#beamsOf(frame, now), this.#camera, this.#picture.height)
+    this.#beams.set(this.#beamsOf(frame, now), camera, this.#picture.height)
     const amount = Math.min(1, haze + this.#haze(frame, now) * HAZER)
-    this.#picture.draw(this.#scene, this.#camera, this.#beams, beams ? amount : 0)
+    this.#picture.draw(this.#scene, camera, this.#beams, beams ? amount : 0)
     this.#drawnAt = now
 
-    if (this.#labelsChanged) drawLabels(this.#labels, this.#camera, labels ? this.#fixtures : [])
+    if (this.#labelsChanged && plan) {
+      drawPlanLabels(this.#labels, camera, this.#fixtures, this.#settings)
+    } else if (this.#labelsChanged) {
+      drawLabels(this.#labels, camera, labels ? this.#fixtures : [])
+    }
     this.#labelsChanged = false
     for (const shown of this.#shown.splice(0)) shown()
   }

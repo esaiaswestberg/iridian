@@ -83,16 +83,36 @@ function Toolbar(props: {
   const { view, settings, onChange } = props
   return (
     <div className="log-controls stage-controls">
-      {presets.map(([preset, title]) => (
-        <button key={preset} type="button" onClick={() => view.lookFrom(preset)}>
-          {title}
+      <div className="stage-modes" role="group" aria-label="Kind of view">
+        <button
+          type="button"
+          aria-pressed={!settings.plan}
+          onClick={() => onChange({ plan: false })}
+        >
+          3D
         </button>
-      ))}
-      <Cameras
-        view={view}
-        cameras={settings.cameras}
-        onChange={(cameras) => onChange({ cameras })}
-      />
+        <button type="button" aria-pressed={settings.plan} onClick={() => onChange({ plan: true })}>
+          Plan
+        </button>
+      </div>
+      {settings.plan ? (
+        <button type="button" onClick={() => view.showAll()}>
+          Show all
+        </button>
+      ) : (
+        <>
+          {presets.map(([preset, title]) => (
+            <button key={preset} type="button" onClick={() => view.lookFrom(preset)}>
+              {title}
+            </button>
+          ))}
+          <Cameras
+            view={view}
+            cameras={settings.cameras}
+            onChange={(cameras) => onChange({ cameras })}
+          />
+        </>
+      )}
       <Options settings={settings} onChange={onChange} />
       <span className="spacer" />
       {settings.statistics && <Statistics view={view} />}
@@ -131,7 +151,7 @@ function Options(props: {
   onChange: (some: Partial<StageSettings>) => void
 }) {
   const { settings, onChange } = props
-  const flag = (name: 'labels' | 'beams' | 'statistics', title: string) => (
+  const flag = (name: 'labels' | 'addresses' | 'beams' | 'statistics', title: string) => (
     <label>
       <input
         type="checkbox"
@@ -145,6 +165,7 @@ function Options(props: {
     <Menu title="View">
       <div className="stage-options">
         {flag('labels', 'Labels')}
+        {settings.plan && flag('addresses', 'Addresses')}
         {flag('beams', 'Beams')}
         <label title="How much there is in the air, besides that of hazers">
           Haze{' '}

@@ -10,6 +10,8 @@ export interface Model {
 
 /** How many numbers there are for a part of a model: how many indices it has, and its colour. */
 const PART = 5
+/** How much of one there is to see if it is translucent. */
+const TRANSLUCENT = 0.3
 
 /** Asks for a model by its number. */
 export async function fetchModel(number: number): Promise<Model> {
@@ -36,9 +38,7 @@ function unpack(buffer: ArrayBuffer): Model {
     materials.push(
       new MeshLambertMaterial({
         color: new Color(red, green, blue),
-        opacity,
-        transparent: opacity < 1,
-        depthWrite: opacity >= 1,
+        userData: { opacity },
         // They need no normals, and some have faces that are turned around.
         flatShading: true,
         side: DoubleSide,
@@ -46,7 +46,20 @@ function unpack(buffer: ArrayBuffer): Model {
     )
   }
   geometry.computeBoundingSphere()
-  return { geometry, materials }
+  const model = { geometry, materials }
+  showThrough(model, false)
+  return model
+}
+
+/** Makes it translucent, or as it is meant to be. */
+export function showThrough({ materials }: Model, translucent: boolean) {
+  for (const material of materials) {
+    const opacity = (material.userData as { opacity: number }).opacity
+    material.opacity = translucent ? opacity * TRANSLUCENT : opacity
+    material.transparent = material.opacity < 1
+    material.depthWrite = !material.transparent
+    material.needsUpdate = true
+  }
 }
 
 export function disposeModel({ geometry, materials }: Model) {
