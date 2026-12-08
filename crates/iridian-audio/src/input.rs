@@ -203,13 +203,14 @@ impl Simulated {
         let after =
             |samples: usize| self.start + Duration::from_secs_f64(samples as f64 / self.rate);
         let mut one = Vec::with_capacity(BLOCK);
+        let opened = Instant::now();
         for i in 0.. {
             let end = after((i + 1) * BLOCK);
-            let now = Instant::now();
-            if end < now {
+            // What comes late is not lost.
+            if end < opened {
                 continue;
             }
-            std::thread::sleep(end - now);
+            std::thread::sleep(end.saturating_duration_since(Instant::now()));
             if !go_on() {
                 return;
             }

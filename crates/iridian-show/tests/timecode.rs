@@ -9,6 +9,7 @@ use std::{
 };
 
 use common::{CI_TRIES, Rig, STEPS};
+use iridian_engine::make_current_thread_realtime;
 use iridian_show::Session;
 
 /// A sender on its own address. All addresses that start with 127 are this computer, but only the first
@@ -50,20 +51,24 @@ impl Sender {
             (2, _) => 30.0 / 1.001,
             (_, fps) => fps as f64,
         };
+        // As this tests what is received, not how well this can send.
+        make_current_thread_realtime(Duration::from_secs_f64(1.0 / fps)).unwrap();
         let mut frame = (origin.elapsed().as_secs_f64() * fps).ceil();
+        let mut late = Vec::new();
         loop {
             let at = origin + Duration::from_secs_f64(frame / fps);
             if at > until || stop.load(SeqCst) {
-                return;
+                break;
             }
-            // Sleeping can take longer.
-            let early = at - Duration::from_millis(12);
-            std::thread::sleep(early.saturating_duration_since(Instant::now()));
-            while Instant::now() < at {
-                std::thread::yield_now();
-            }
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
             self.send(frame as u64);
+            late.push(at.elapsed().as_secs_f64() * 1000.0);
             frame += 1.0;
+        }
+        late.sort_by(f64::total_cmp);
+        if let Some(most) = late.last() {
+            let usually = late[late.len() / 2];
+            eprintln!("sent {usually:.1} ms late usually, {most:.1} ms at most");
         }
     }
 }
@@ -160,20 +165,26 @@ fn what_is_repeated_has_stopped() {
     let rig = rig(port);
     let session = open(&rig);
     let sender = Sender::new(port, 0, (1, 25));
+    let half = Duration::from_millis(20);
+    make_current_thread_realtime(half).unwrap();
+    let mut next = Instant::now();
+    let mut send = |frame| {
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        sender.send(frame);
+        next += half;
+    };
     // Each is sent twice.
     for frame in 1000..1050 {
-        sender.send(frame);
-        std::thread::sleep(Duration::from_millis(20));
-        sender.send(frame);
-        std::thread::sleep(Duration::from_millis(20));
+        send(frame);
+        send(frame);
         if frame > 1010 {
             assert!(session.playback().transport.playing, "{frame}");
         }
     }
     for _ in 0..20 {
-        sender.send(1050);
-        std::thread::sleep(Duration::from_millis(20));
+        send(1050);
     }
+    std::thread::sleep(2 * half);
     let transport = session.playback().transport.clone();
     assert!(
         !transport.playing && transport.position == 42.0,
