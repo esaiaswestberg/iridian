@@ -235,6 +235,66 @@ fn imports_are_found() {
     assert!(project.logged()[0].ends_with("a b c d par main nested sub"));
 }
 
+/// A package with a fixture, and a project that uses it.
+fn package(manifest: &str, model: &str) -> Project {
+    let code = format!(
+        "import {{ defineFixture }} from '@iridian/sdk'
+        export const Spot = defineFixture({{
+            name: 'Spot', manufacturer: 'Acme', shape: 'par', physical: {{ model: '{model}' }},
+            modes: {{ '1ch': [{{ name: 'Dimmer', attribute: 'dimmer' }}] }},
+        }})"
+    );
+    Project::new(&[
+        (
+            "src/main.ts",
+            "import { fixture } from '@iridian/sdk'
+            import { Spot } from '@acme/fixtures'
+            fixture(Spot, { id: 'a', patch: '1.1', mode: '1ch' })",
+        ),
+        ("node_modules/@acme/fixtures/package.json", manifest),
+        ("node_modules/@acme/fixtures/dist/fixtures.js", &code),
+    ])
+}
+
+#[test]
+fn packages_can_have_fixtures() {
+    let project = package(
+        r#"{ "main": "nope.js", "iridian": { "fixtures": "./dist/fixtures.js", "sdk": "*" } }"#,
+        "../models/spot.glb",
+    );
+    let script = project.load().unwrap();
+    let fixture = &script.declarations.fixtures[0];
+    assert_eq!(
+        fixture.definition.physical.model.as_deref(),
+        Some("node_modules/@acme/fixtures/models/spot.glb")
+    );
+    for (manifest, model, expected) in [
+        (
+            r#"{ "iridian": { "fixtures": "./dist/fixtures.js", "sdk": "^99.0.0" } }"#,
+            "a.glb",
+            "src/main.ts:2:34: The package '@acme/fixtures' needs version ^99.0.0 of Iridian's SDK, but this is ",
+        ),
+        (
+            r#"{ "iridian": { "fixtures": "./dist/fixtures.js", "sdk": 1 } }"#,
+            "a.glb",
+            "The package '@acme/fixtures' does not say which version",
+        ),
+        (
+            r#"{ "iridian": { "fixtures": "../../../src/main.ts" } }"#,
+            "a.glb",
+            "The package '@acme/fixtures' has no module '@acme/fixtures'",
+        ),
+        (
+            r#"{ "iridian": { "fixtures": "./dist/fixtures.js" } }"#,
+            "../../secret.glb",
+            "Spot: The model '../../secret.glb' must be in the same project or package",
+        ),
+    ] {
+        let error = package(manifest, model).load().unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
 #[test]
 fn imports_that_fail_say_why_and_where() {
     for (import, expected) in [

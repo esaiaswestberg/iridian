@@ -118,7 +118,7 @@
   // The SDK picks this up while it loads. It is gone by the time that project code runs.
   // The types are in packages/sdk/src/bridge.ts.
   globalThis.__iridian = {
-    defineFixture: (json) => ops.op_define_fixture(json),
+    defineFixture: (json) => ops.op_define_fixture(json, caller()[0]),
     declareFixture: (id, definition, patch) =>
       ops.op_declare_fixture(id, definition, patch, ...caller()),
     declareGroup: (name) => ops.op_declare_group(name, ...caller()),

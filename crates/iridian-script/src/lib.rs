@@ -8,6 +8,7 @@ mod loader;
 mod log;
 mod memory;
 mod ops;
+mod package;
 mod resolve;
 mod script;
 mod watch;

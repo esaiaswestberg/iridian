@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use deno_core::ModuleSpecifier;
 use serde_json::Value;
 
-use crate::builtin;
+use crate::{builtin, package::Manifest};
 
 const EXTENSIONS: [&str; 4] = ["ts", "js", "mts", "mjs"];
 
@@ -83,7 +83,7 @@ fn find_file(path: &Path) -> Option<PathBuf> {
 }
 
 /// Removes `.` and `..`, so that each module has only one URL.
-fn normalize(path: &Path) -> PathBuf {
+pub fn normalize(path: &Path) -> PathBuf {
     use std::path::Component::*;
     let mut result = PathBuf::new();
     for component in path.components() {
@@ -122,17 +122,21 @@ fn resolve_package(specifier: &str, referrer: &ModuleSpecifier) -> Result<Module
     })?;
     // Follows links, so that a package finds its own dependencies.
     let package = package.canonicalize().unwrap_or(package);
-    let file = package_file(&package, rest)
+    let manifest = Manifest::read(&package);
+    manifest.check(name)?;
+    let file = package_file(&package, &manifest, rest)
         .ok_or_else(|| format!("The package '{name}' has no module '{specifier}'"))?;
     file_url(&file)
 }
 
 /// The file for a subpath of a package, which is empty or starts with a slash.
-fn package_file(package: &Path, subpath: &str) -> Option<PathBuf> {
-    let manifest = std::fs::read_to_string(package.join("package.json")).ok();
-    let manifest: Value = manifest
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+fn package_file(package: &Path, manifest: &Manifest, subpath: &str) -> Option<PathBuf> {
+    if subpath.is_empty()
+        && let Some(fixtures) = manifest.fixtures()
+    {
+        let path = find_file(&package.join(fixtures))?;
+        return path.starts_with(package).then_some(path);
+    }
     if let Some(exports) = manifest.get("exports") {
         let target = export_target(exports, &format!(".{subpath}"))?;
         let path = normalize(&package.join(target));

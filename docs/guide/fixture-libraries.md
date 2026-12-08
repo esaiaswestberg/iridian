@@ -56,13 +56,23 @@ npm install @iridian/fixtures-martin
 import { MacAura, MacQuantumWash } from '@iridian/fixtures-martin'
 ```
 
-A package is an npm package whose `package.json` contains:
+Reload the show after installing one: Iridian doesn't watch `node_modules`.
+
+A package is an npm package of ES modules whose `package.json` contains:
 
 ```json
-{ "iridian": { "fixtures": "./dist/index.js", "sdk": "^1.0.0" } }
+{ "type": "module", "types": "./dist/index.d.ts", "iridian": { "fixtures": "./dist/index.js", "sdk": ">=0.0.0" } }
 ```
 
-It exports definitions built with `defineFixture()`. A package may include glTF models.
+- `fixtures` is the module to import. It exports definitions built with `defineFixture()`.
+- `sdk` is the range of versions of `@iridian/sdk` that the package works with, as npm writes them. If Iridian's isn't in it, importing the package is an error that says so.
+- `types` (or `exports`) is for TypeScript, as in any package. With it, the editor completes and checks the package's modes.
+
+A package may include glTF models. A definition's `physical.model` that starts with `./` or `../` is relative to the module that calls `defineFixture()`, and has to be in the same package:
+
+```js
+physical: { model: '../models/mac-aura.glb' }
+```
 
 ## Why convert to code?
 
