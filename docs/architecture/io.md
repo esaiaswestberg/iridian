@@ -8,11 +8,10 @@ All drivers implement:
 trait OutputDriver: Send {
     fn universes(&self) -> &[UniverseId];
     fn send(&mut self, frame: &Frame) -> Result<(), OutputError>;
+    fn after_frame(&mut self) {}                // time for RDM
     fn stop(&mut self) {}                       // disabled or removed
 }
 ```
-
-RDM will add an optional `RdmTransport` ([#114](https://github.com/esaiaswestberg/iridian/issues/114)).
 
 Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
 
@@ -25,6 +24,16 @@ Each driver runs on its own thread with a bounded queue of size 1, so a stale fr
 | DMXking | USB serial | Pro-compatible protocol |
 | uDMX | USB control transfers (`nusb`) | |
 | Eurolite USB-DMX512 PRO | USB serial | Pro-compatible variant |
+
+### RDM
+
+Outputs that can do RDM (Art-Net, Enttec Pro and DMXking) also have an `RdmTransport`, which finds devices and sends them requests. A `Controller` uses it on a thread of its own, and keeps what is known about the devices. Over USB, RDM shares the line with the channels, so the output's thread sends one message every few frames ([ADR-0023](../adr/0023-rdm.md)). Art-Net nodes look for devices themselves (ArtTodControl, ArtTodRequest, ArtTodData), and pass on messages (ArtRdm).
+
+There are simulated devices for tests ([`simulator.rs`](../../crates/iridian-io-dmx/src/rdm/simulator.rs)), and for trying it out:
+
+```sh
+cargo run -p iridian-io-dmx --features simulator --example rdm_simulator
+```
 
 macOS specifics: FTDI devices, including Open DMX, use the serial driver built into macOS, so there is nothing to install. See [ADR-0015](../adr/0015-usb-dmx-drivers.md), which is provisional until tested on hardware.
 

@@ -32,7 +32,7 @@ use iridian_script::{
 use serde_json::Value;
 
 use crate::{
-    ControlChanges, Log, OutputInfo, TypeChecker,
+    ControlChanges, Log, OutputInfo, RdmInfo, TypeChecker,
     checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
@@ -531,6 +531,16 @@ impl Session {
     /// The Art-Net nodes that have been found.
     pub fn artnet_nodes(&self) -> Vec<Node> {
         self.shared.outputs.lock().unwrap().artnet_nodes()
+    }
+
+    /// The RDM devices of each output that can have some.
+    pub fn rdm(&self) -> Vec<RdmInfo> {
+        self.shared.outputs.lock().unwrap().rdm()
+    }
+
+    /// Looks for RDM devices on all outputs that are enabled. This changes nothing on them.
+    pub fn search_rdm(&self) {
+        self.shared.outputs.lock().unwrap().search_rdm();
     }
 
     pub fn engine_stats(&self) -> LoopStats {

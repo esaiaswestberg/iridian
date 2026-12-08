@@ -17,6 +17,7 @@ use iridian_core::Frame;
 use crate::{
     OutputDriver, OutputError,
     mailbox::{Mail, Mailbox},
+    rdm::Gate,
 };
 
 /// How often the status is refreshed.
@@ -70,6 +71,18 @@ impl Output {
     /// A disabled output sends nothing at all, which is not the same as sending zeros.
     pub fn set_enabled(&self, enabled: bool) {
         self.shared.enabled.store(enabled, Relaxed);
+    }
+}
+
+impl Output {
+    /// Says whether it may send, also after it has been dropped.
+    pub fn gate(&self) -> Gate {
+        let shared = self.shared.clone();
+        Arc::new(move || {
+            shared.enabled.load(Relaxed)
+                && shared.all_enabled.load(Relaxed)
+                && !shared.mailbox.is_closed()
+        })
     }
 }
 
@@ -179,7 +192,7 @@ fn run(shared: &Shared, mut driver: impl OutputDriver) {
                 sending = false;
             }
             status.state = OutputState::Disabled;
-        } else if let Mail::Frame(frame) = mail {
+        } else if let Mail::Frame(frame) = &mail {
             if !driver
                 .universes()
                 .iter()
@@ -188,7 +201,7 @@ fn run(shared: &Shared, mut driver: impl OutputDriver) {
                 status.state = OutputState::Idle;
             } else {
                 sending = true;
-                match guarded(|| driver.send(&frame)) {
+                match guarded(|| driver.send(frame)) {
                     Ok(()) => {
                         sent += 1;
                         status.state = OutputState::Connected;
@@ -205,6 +218,13 @@ fn run(shared: &Shared, mut driver: impl OutputDriver) {
         }
         if closed {
             return;
+        }
+        if enabled && matches!(mail, Mail::Frame(_)) {
+            let after_frame = || {
+                driver.after_frame();
+                Ok(())
+            };
+            guarded(after_frame).ok();
         }
 
         let counted = counting_since.elapsed();

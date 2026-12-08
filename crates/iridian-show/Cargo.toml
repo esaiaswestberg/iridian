@@ -30,6 +30,7 @@ thiserror = "2"
 uuid = "1.29.3"
 
 [dev-dependencies]
+iridian-io-dmx = { path = "../iridian-io-dmx", features = ["simulator"] }
 rosc = "0.11.4"
 rusty_link = "0.4.9"
 tempfile = "3"

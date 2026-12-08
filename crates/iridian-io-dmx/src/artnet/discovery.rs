@@ -7,17 +7,21 @@ use std::{
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicU64, Ordering::Relaxed},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     time::{Duration, Instant},
 };
 
-use super::{ArtTimecode, PortAddress, packet};
+use super::{ArtTimecode, PortAddress, packet, rdm::FromNode};
 use crate::udp;
 
 /// Between polls, as the specification recommends.
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// A node that stays silent for this long is gone.
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How many packets about RDM wait for somebody to look at them. If nobody does, more are lost.
+const MAX_WAITING: usize = 1024;
 
 /// A device that answered an ArtPoll.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +51,8 @@ pub struct ArtNet {
     state: Mutex<State>,
     /// Those who want to know about timecode.
     listeners: Mutex<Vec<(u64, OnTimecode)>>,
+    /// Those who want to know about RDM.
+    rdm_listeners: Mutex<Vec<SyncSender<(Ipv4Addr, FromNode)>>>,
 }
 
 /// Receives who has sent timecode, when it came, and what it is.
@@ -85,6 +91,7 @@ impl ArtNet {
             socket,
             state: Mutex::default(),
             listeners: Mutex::default(),
+            rdm_listeners: Mutex::default(),
         });
         let weak = Arc::downgrade(&this);
         std::thread::Builder::new()
@@ -106,6 +113,13 @@ impl ArtNet {
             network: self.clone(),
             number,
         }
+    }
+
+    /// Gets what nodes say about RDM.
+    pub(super) fn listen_to_rdm(&self) -> Receiver<(Ipv4Addr, FromNode)> {
+        let (sender, receiver) = mpsc::sync_channel(MAX_WAITING);
+        self.rdm_listeners.lock().unwrap().push(sender);
+        receiver
     }
 
     pub(super) fn socket(&self) -> &UdpSocket {
@@ -174,6 +188,14 @@ impl ArtNet {
             for (_, on_timecode) in self.listeners.lock().unwrap().iter_mut() {
                 on_timecode(*sender.ip(), now, timecode);
             }
+            return;
+        }
+        if let Some(rdm) = packet::parse_rdm(&buffer[..length]) {
+            let mut listeners = self.rdm_listeners.lock().unwrap();
+            listeners.retain(|listener| {
+                let sent = listener.try_send((*sender.ip(), rdm.clone()));
+                !matches!(sent, Err(TrySendError::Disconnected(_)))
+            });
             return;
         }
         let Some(reply) = packet::parse_poll_reply(&buffer[..length]) else {
