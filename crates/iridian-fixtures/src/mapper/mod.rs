@@ -31,8 +31,10 @@ pub struct MapperOptions {
 /// How a fixture's attributes set its channels. This is worked out once, when the code loads.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mapper {
-    /// The value of each channel if nothing sets it. Empty for a cell, as its fixture has them.
+    /// The value of each channel if nothing sets it.
     defaults: Vec<u8>,
+    /// Whether it sets only the channels of a cell.
+    is_cell: bool,
     dimmers: Vec<Ranged>,
     emitters: Vec<EmitterChannel>,
     /// How colours are mixed from the emitters.
@@ -49,7 +51,7 @@ pub struct Mapper {
     controls: Choice,
     /// What dims the fixture.
     dimming: Dimming,
-    /// The level of a dimmer without a channel of its own, if nothing sets it.
+    /// The level of a dimmer if nothing sets it, not even its channel's default.
     level: f32,
 }
 
@@ -120,6 +122,8 @@ impl Choice {
 
 /// The beam angles of a fixture that zooms, in degrees, if the definition does not say.
 const ZOOM: [f32; 2] = [5.0, 50.0];
+/// How bright a dimmer is, if the definition does not say.
+const DIMMER: Span = ([0, 255], [0.0, 1.0]);
 /// How fast a strobe is, in hertz, if the definition does not say.
 const STROBE: Span = ([1, 255], [1.0, 20.0]);
 
@@ -147,10 +151,12 @@ impl Mapper {
         options: MapperOptions,
         cell: Option<usize>,
     ) -> Self {
-        let mut mapper = Self::default();
-        if cell.is_none() {
-            mapper.defaults = channels.iter().map(|c| c.default.unwrap_or(0)).collect();
-        } else if attributes(channels, None).contains(&Attribute::Dimmer) {
+        let mut mapper = Self {
+            defaults: channels.iter().map(|c| c.default.unwrap_or(0)).collect(),
+            is_cell: cell.is_some(),
+            ..Self::default()
+        };
+        if cell.is_some() && attributes(channels, None).contains(&Attribute::Dimmer) {
             // Cells are lit, so that the dimmer of the whole fixture is all that is needed.
             mapper.level = 1.0;
         }
@@ -253,16 +259,19 @@ impl Mapper {
 
     /// Sets a fixture's channels.
     pub fn map(&self, values: &AttributeValues, slots: &mut [u8]) {
-        for (slot, default) in slots.iter_mut().zip(&self.defaults) {
-            *slot = *default;
+        // The fixture has set those of its cells, too.
+        if !self.is_cell {
+            for (slot, default) in slots.iter_mut().zip(&self.defaults) {
+                *slot = *default;
+            }
         }
         let dimmer = match values.get(Attribute::Dimmer) {
             Some(AttributeValue::Scalar(value)) => Some(value),
             _ => None,
         };
-        if let Some(dimmer) = dimmer {
-            for channel in &self.dimmers {
-                channel.set_number(slots, dimmer, ([0, 255], [0.0, 1.0]));
+        for channel in &self.dimmers {
+            if let Some(level) = dimmer.or_else(|| self.initial_level(channel)) {
+                channel.set_number(slots, level, DIMMER);
             }
         }
         self.map_color(values, dimmer, slots);
@@ -289,6 +298,11 @@ impl Mapper {
             };
             angle.output.set(slots, 0.5 + value / angle.range);
         }
+    }
+
+    /// What a dimmer's channel is set to if nothing sets it, unless that is its default.
+    fn initial_level(&self, channel: &Ranged) -> Option<f32> {
+        (self.level > 0.0 && !channel.has_default).then_some(self.level)
     }
 
     /// The name of one of the things that `control` can do.

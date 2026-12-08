@@ -676,6 +676,59 @@ fn cells_have_channels_of_their_own() {
 }
 
 #[test]
+fn cells_with_dimmer_channels_are_lit_if_the_fixture_has_a_dimmer() {
+    let cell = |cell: usize, default: Option<u8>| {
+        let name = format!("Dimmer {cell}");
+        let mut channel = json!({ "name": name, "attribute": "dimmer", "cell": cell });
+        if let Some(default) = default {
+            channel["default"] = default.into();
+        }
+        channel
+    };
+    // The channels, and how bright each cell looks.
+    let result = |channels: Value, level: Option<f32>| {
+        let definition = json!({
+            "name": "Bar", "manufacturer": "Test", "shape": "bar",
+            "cells": { "columns": 2, "spacing": 0.1 },
+            "modes": { "only": channels },
+        });
+        let definition = FixtureDefinition::from_json(&definition.to_string()).unwrap();
+        let channels = &definition.modes["only"];
+        let mapper = |cell| Mapper::new(&definition, channels, MapperOptions::default(), cell);
+        let mut values = AttributeValues::default();
+        let mut slots = vec![99; channels.len()];
+        mapper(None).map(&values, &mut slots);
+        if let Some(level) = level {
+            values.set(Attribute::Dimmer, AttributeValue::Scalar(level));
+        }
+        let looks = [0, 1].map(|cell| {
+            mapper(Some(cell)).map(&values, &mut slots);
+            mapper(Some(cell)).look(&values).intensity
+        });
+        (slots, looks)
+    };
+    let dimmer = json!({ "name": "Dimmer", "attribute": "dimmer" });
+    let both = json!([dimmer, cell(0, None), cell(1, None)]);
+    assert_eq!(result(both.clone(), None), (vec![0, 255, 255], [1.0; 2]));
+    assert_eq!(result(both.clone(), Some(0.0)), (vec![0, 0, 0], [0.0; 2]));
+    assert_eq!(result(both, Some(0.2)), (vec![0, 51, 51], [0.2; 2]));
+    // The definition can say otherwise.
+    let default = json!([dimmer, cell(0, Some(51)), cell(1, Some(0))]);
+    assert_eq!(result(default, None), (vec![0, 51, 0], [0.2, 0.0]));
+    // Nothing else could turn them off.
+    let alone = json!([cell(0, None), cell(1, None)]);
+    assert_eq!(result(alone, None), (vec![0, 0], [0.0; 2]));
+    // Two channels make up one value.
+    let fine = json!([
+        dimmer,
+        { "name": "Dimmer 0", "attribute": "dimmer", "cell": 0, "fine": "Fine" },
+        { "name": "Fine", "cell": 0 },
+        cell(1, None),
+    ]);
+    assert_eq!(result(fine, None), (vec![0, 255, 255, 255], [1.0; 2]));
+}
+
+#[test]
 fn the_look_matches_the_channels() {
     let close = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} is not {b}");
     let look = |fixture: &Fixture| fixture.mapper.look(&fixture.values);

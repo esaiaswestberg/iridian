@@ -1,6 +1,6 @@
 //! What a fixture looks like if its attributes have some values.
 
-use super::{Dimming, Mapper, NEUTRAL, STROBE, output::Ranged};
+use super::{DIMMER, Dimming, Mapper, NEUTRAL, STROBE, output::Ranged};
 use crate::{Attribute, AttributeValue, AttributeValues, Color, Strobe};
 
 /// What a part of a fixture looks like. The channels that `map` sets would have it do the same.
@@ -75,8 +75,8 @@ impl Mapper {
         match self.dimming {
             Dimming::Channels => dimmer.unwrap_or_else(|| {
                 let levels = self.dimmers.iter().map(|channel| {
-                    let usual = ([0, 255], [0.0, 1.0]);
-                    channel.number_at(self.default_of(channel), usual)
+                    let level = self.initial_level(channel);
+                    level.unwrap_or_else(|| channel.number_at(self.default_of(channel), DIMMER))
                 });
                 levels.fold(0.0, f32::max)
             }),
