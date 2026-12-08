@@ -56,6 +56,8 @@ pub enum TempoSource {
     /// The tempo map.
     Timeline,
     MidiClock,
+    /// Ableton Link.
+    Link,
     /// The music that is heard. It says where in the beat it is, but not which beat that is.
     Audio,
 }
@@ -129,6 +131,9 @@ pub struct TransportConfig {
     pub beats_per_bar: u32,
     /// The name of the device that MIDI clock is from. Any, if left out.
     pub midi_clock_device: Option<String>,
+    /// How many beats there are in what all apps that use Ableton Link start at the same time. A bar, if left
+    /// out.
+    pub link_quantum: Option<f64>,
 }
 
 impl Default for TransportConfig {
@@ -140,6 +145,7 @@ impl Default for TransportConfig {
             tempo_source: TempoSource::default(),
             beats_per_bar: 4,
             midi_clock_device: None,
+            link_quantum: None,
         }
     }
 }

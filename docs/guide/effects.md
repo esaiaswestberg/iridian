@@ -136,13 +136,7 @@ Iridian keeps the beat, not your code, so it carries on across reloads and does 
 
 With `tempo.source = 'timeline'`, the tempo is that of the [tempo map](timeline.md#markers-and-tempo-maps).
 
-With `tempo.source = 'midi-clock'`, it follows a [MIDI device](inputs.md#midi-clock), and with `'audio'` the [music](inputs.md#audio-analysis). If there is nothing from a source, the tempo stays as it was, and can be set and tapped.
-
-Ableton Link as a source of the tempo is planned:
-
-```ts not-yet
-tempo.source = 'link'
-```
+With `tempo.source = 'midi-clock'`, it follows a [MIDI device](inputs.md#midi-clock), with `'link'` [other apps on the network](inputs.md#ableton-link), and with `'audio'` the [music](inputs.md#audio-analysis). If there is nothing from a source, the tempo stays as it was, and can be set and tapped.
 
 Effects can also have a tempo of their own, e.g. `bpm: speedFader`. At 0, they follow the global one.
 

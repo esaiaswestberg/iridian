@@ -107,7 +107,7 @@ export type PlaybackCommand =
 export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
 
 /** Matches `TempoSource` in crates/iridian-core/src/transport.rs. */
-export type TempoSource = 'manual' | 'timeline' | 'midi-clock' | 'audio'
+export type TempoSource = 'manual' | 'timeline' | 'midi-clock' | 'link' | 'audio'
 
 /** Matches `TimeInput` in crates/iridian-core/src/transport.rs. */
 export type TimeSpec =
@@ -125,6 +125,8 @@ export interface TransportConfig {
   tempoSource: TempoSource
   beatsPerBar: number
   midiClockDevice: string | null
+  /** A bar if it is `null`. */
+  linkQuantum: number | null
 }
 
 /** Matches `MomentInfo` in crates/iridian-script/src/ops.rs. */
@@ -133,6 +135,8 @@ export interface Moment {
   readonly beat: number
   readonly bpm: number
   readonly tempoSource: TempoSource
+  /** How many other apps there are that use Ableton Link. */
+  readonly linkPeers: number
   /** The last tempo that was in its parameter. */
   readonly declaredBpm: number | null
   /** The last playback command that Iridian has followed. */

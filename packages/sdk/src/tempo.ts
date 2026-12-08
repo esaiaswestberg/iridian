@@ -19,6 +19,17 @@ export interface Beat {
   readonly phase: number
 }
 
+/** Ableton Link, which keeps the beat together with other apps on the network. */
+export interface LinkTempo {
+  /** How many other apps there are. */
+  readonly peers: Signal<number>
+  /**
+   * How many beats there are in what all apps start at the same time. Defaults to a bar. Can only be
+   * set while the code loads.
+   */
+  quantum: number
+}
+
 /** How fast the music is, in beats per minute, and where in it we are. */
 export interface Tempo extends Signal<number> {
   /**
@@ -37,7 +48,8 @@ export interface Tempo extends Signal<number> {
   /**
    * Where it comes from. Defaults to `'manual'`, which is what code sets and people tap. With
    * `'timeline'`, it is from `transport.tempoMap()`. With `'midi-clock'`, it is from a MIDI device.
-   * With `'audio'`, it is that of the music that Iridian plays or hears.
+   * With `'link'`, it is that of Ableton Link, which apps on the network share. With `'audio'`, it is
+   * that of the music that Iridian plays or hears.
    *
    * If there is nothing from there, the tempo stays what it was, and can be set and tapped.
    */
@@ -47,6 +59,8 @@ export interface Tempo extends Signal<number> {
    * of the device itself. Any, if this is `undefined`. Can only be set while the code loads.
    */
   midiClockDevice: string | undefined
+  /** Ableton Link, if that is the source. */
+  readonly link: LinkTempo
   /** How many beats there have been. Carries on when the tempo changes. */
   readonly beat: number
   /** Defaults to 4. */
@@ -63,9 +77,28 @@ export interface Tempo extends Signal<number> {
 const SLOWEST = 1
 const FASTEST = 999
 
-const SOURCES: readonly TempoSource[] = ['manual', 'timeline', 'midi-clock', 'audio']
+const SOURCES: readonly TempoSource[] = ['manual', 'timeline', 'midi-clock', 'link', 'audio']
+
+class OwnLink implements LinkTempo {
+  readonly peers = new State(now().linkPeers)
+  #quantum: number | undefined
+
+  get quantum(): number {
+    return this.#quantum ?? tempo.beatsPerBar
+  }
+
+  set quantum(quantum: number) {
+    checkInteger(quantum, 'tempo.link.quantum', 1, 64)
+    if (!isLoading() || recording()) {
+      throw new Error('tempo.link.quantum can only be set while the code loads')
+    }
+    this.#quantum = quantum
+    declareTransport({ linkQuantum: quantum })
+  }
+}
 
 class OwnTempo extends Readable<number> implements Tempo {
+  readonly link = new OwnLink()
   readonly #bpm = new State(now().bpm)
   /** Only kept up to date once someone has asked. */
   #beat: State<number> | undefined
@@ -192,7 +225,8 @@ class OwnTempo extends Readable<number> implements Tempo {
   }
 
   #update(): void {
-    const { beat, bpm, applied, declaredBpm, tempoSource } = now()
+    const { beat, bpm, applied, declaredBpm, tempoSource, linkPeers } = now()
+    this.link.peers.put(linkPeers)
     if (applied >= this.#sourceTold) this.#source = tempoSource
     const parameter = this.#parameter && Math.fround(this.#parameter.value)
     // Until then, what the code has said is not in there.

@@ -132,6 +132,8 @@ pub struct Moment {
     /// In beats per minute.
     pub bpm: f64,
     pub tempo_source: TempoSource,
+    /// How many other apps there are that use Ableton Link.
+    pub link_peers: u64,
     /// The last tempo that code has set in a parameter. Others may have been set since.
     pub declared_bpm: Option<f32>,
     /// The last command that the engine has followed.
@@ -195,6 +197,7 @@ impl Default for Moment {
             beat: 0.0,
             bpm: DEFAULT_BPM,
             tempo_source: TempoSource::default(),
+            link_peers: 0,
             declared_bpm: None,
             applied: Applied::default(),
             playback: Arc::default(),

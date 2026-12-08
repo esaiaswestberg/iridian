@@ -28,7 +28,9 @@ thiserror = "2"
 uuid = "1.29.3"
 
 [dev-dependencies]
+libc = "0.2.191"
 rosc = "0.11.4"
+rusty_link = "0.4.9"
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

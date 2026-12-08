@@ -60,6 +60,7 @@ enum Message {
     Tempo(Instant, TempoSample),
     Audio(Instant, AudioSample),
     AudioAvailable(bool),
+    LinkPeers(u64),
 }
 
 impl EngineCommands {
@@ -82,6 +83,11 @@ impl EngineCommands {
     /// Audio says what is heard, or is about to be.
     pub fn audio(&self, at: Instant, sample: AudioSample) {
         let _ = self.0.send(Message::Audio(at, sample));
+    }
+
+    /// How many other apps there are that use Ableton Link.
+    pub fn link_peers(&self, peers: u64) {
+        let _ = self.0.send(Message::LinkPeers(peers));
     }
 
     /// Whether audio can be played, so that the transport can wait for it.
@@ -142,6 +148,7 @@ impl Engine {
                             let at = at.saturating_duration_since(epoch);
                             renderer.receive_audio(at.as_secs_f64(), sample);
                         }
+                        Message::LinkPeers(peers) => renderer.set_link_peers(*peers),
                         Message::AudioAvailable(available) => {
                             renderer.set_audio_available(*available);
                         }
