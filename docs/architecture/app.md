@@ -17,7 +17,8 @@
   - Playback (effects and cue stacks)
   - Fixtures and groups
   - DMX monitor
-  - Outputs and devices, RDM
+  - Outputs and devices
+  - RDM
   - Log and errors
   - Library browser
 
@@ -44,6 +45,10 @@ The 3D view. See [Visualizer](visualizer.md). How it is looked at, such as the c
 Sets fixtures by hand, for focusing and testing. Select fixtures, cells or groups, and set what they can do. What is set is on top of everything else until it is cleared, also when the code changes or hangs, as the engine keeps it by the ids of fixtures. The status bar says so while there is anything, and in Show Lock the panel is marked as live.
 
 **Export as code** turns what is set on the selection, or on everything if there is none, into code to paste into a cue or anywhere else.
+
+## RDM
+
+Lists [RDM](../guide/outputs.md#rdm) devices next to the fixtures that they are, going by universe and address, and says what does not match. The app compares them whenever the panel asks, four times a second while it is visible, which sends nothing. Devices are only asked or told something when the user clicks.
 
 ## Editor
 

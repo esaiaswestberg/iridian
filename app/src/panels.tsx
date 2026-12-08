@@ -6,6 +6,7 @@ import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
 import { PlaybackPanel } from './PlaybackPanel'
 import { ProgrammerPanel } from './ProgrammerPanel'
+import { RdmPanel } from './RdmPanel'
 import { SurfacesPanel } from './SurfacesPanel'
 import { TimelinePanel } from './TimelinePanel'
 
@@ -19,6 +20,7 @@ const titles = {
   fixtures: 'Fixtures',
   'dmx-monitor': 'DMX monitor',
   outputs: 'Outputs & devices',
+  rdm: 'RDM',
   log: 'Log',
   library: 'Library',
 }
@@ -41,6 +43,7 @@ const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   timeline: TimelinePanel,
   programmer: ProgrammerPanel,
   outputs: OutputsPanel,
+  rdm: RdmPanel,
   log: LogPanel,
 }
 
@@ -90,5 +93,6 @@ export function applyDefaultLayout(api: DockviewApi) {
   add(api, 'programmer', { referencePanel: 'stage', direction: 'below' })
   add(api, 'playback', { referencePanel: 'programmer', direction: 'within' })
   add(api, 'outputs', { referencePanel: 'programmer', direction: 'within' })
+  add(api, 'rdm', { referencePanel: 'programmer', direction: 'within' })
   add(api, 'library', { referencePanel: 'programmer', direction: 'within' })
 }

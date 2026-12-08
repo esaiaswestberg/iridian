@@ -1582,3 +1582,92 @@ form.stage-camera button {
 .stage-notes .error {
   color: #ff8080;
 }
+
+.rdm > p,
+.rdm-device > p {
+  margin: 4px 0;
+}
+
+.rdm > header {
+  margin-bottom: 6px;
+}
+
+.rdm button:disabled {
+  opacity: 0.5;
+}
+
+.rdm p button,
+.rdm-field button,
+.rdm-columns > button:not(.rdm-name) {
+  background: #1c2230;
+}
+
+.rdm button[aria-pressed='true'] {
+  background: #24407e;
+}
+
+.rdm h3 {
+  margin: 12px 0 4px;
+}
+
+.rdm-device {
+  padding: 4px 0;
+  border-top: 1px solid #2a3142;
+}
+
+.rdm-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.rdm-name {
+  text-align: left;
+}
+
+.rdm-fixture button {
+  padding: 0 4px;
+  margin-left: -4px;
+}
+
+.rdm-details {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  max-width: 420px;
+  padding: 6px 0 6px 24px;
+}
+
+.rdm-field {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.rdm-field label {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+}
+
+.rdm-details dl {
+  width: 100%;
+  margin: 0;
+}
+
+.rdm-details dl > div {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+}
+
+.rdm-details dt {
+  color: #7d869a;
+}
+
+.rdm-details dd {
+  margin: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}

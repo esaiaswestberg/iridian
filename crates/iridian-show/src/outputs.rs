@@ -43,6 +43,8 @@ pub struct RdmInfo {
     /// The name of the output.
     pub output: String,
     pub enabled: bool,
+    /// Those that it can have devices on.
+    pub universes: Vec<u32>,
     pub state: RdmState,
 }
 
@@ -323,7 +325,13 @@ impl OutputManager {
     /// The RDM devices of each output that can have some.
     pub fn rdm(&self) -> Vec<RdmInfo> {
         let infos = self.running.iter().filter_map(|running| {
+            let mut universes = running.config.universes();
+            if !matches!(running.config, OutputConfig::Artnet(_)) {
+                // Only the first port of USB interfaces has RDM.
+                universes.truncate(1);
+            }
             Some(RdmInfo {
+                universes,
                 output: display_name(&running.config),
                 enabled: running.config.enabled(),
                 state: running.rdm.as_ref()?.state(),
