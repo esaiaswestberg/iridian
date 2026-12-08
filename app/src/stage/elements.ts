@@ -1,0 +1,170 @@
+import {
+  type Box3,
+  BoxGeometry,
+  type BufferGeometry,
+  CylinderGeometry,
+  EdgesGeometry,
+  Group,
+  InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  Quaternion,
+  Vector3,
+} from 'three'
+import type { StageElement, TrussProfile, Vector } from '../core'
+import { rotation } from './pose'
+
+/** Where the tubes along a truss are, as seen from its end, and how thick they are. */
+const profiles: Record<TrussProfile, { tubes: [number, number][]; thickness: number }> = {
+  'box-30': { tubes: square(0.12), thickness: 0.05 },
+  'box-40': { tubes: square(0.17), thickness: 0.05 },
+  'triangle-30': {
+    tubes: [
+      [-0.12, 0.08],
+      [0.12, 0.08],
+      [0, -0.12],
+    ],
+    thickness: 0.05,
+  },
+  'ladder-30': {
+    tubes: [
+      [0, 0.12],
+      [0, -0.12],
+    ],
+    thickness: 0.05,
+  },
+  pipe: { tubes: [[0, 0]], thickness: 0.05 },
+}
+
+function square(half: number): [number, number][] {
+  return [
+    [-half, -half],
+    [half, -half],
+    [half, half],
+    [-half, half],
+  ]
+}
+
+/** How far it is from one brace of a truss to the next, in metres. */
+const BRACE = 0.5
+const BRACE_THICKNESS = 0.02
+/** Longer ones get fewer braces for their length. */
+const MAX_BRACES = 100
+const FLOOR_THICKNESS = 0.01
+const SCREEN_THICKNESS = 0.08
+
+const up = new Vector3(0, 1, 0)
+
+/** What is on the stage besides fixtures. */
+export class Elements {
+  readonly group = new Group()
+  #disposables: { dispose: () => void }[] = []
+
+  set(elements: readonly StageElement[]) {
+    this.dispose()
+    const tubes: Matrix4[] = []
+    for (const element of elements) {
+      if (element.type === 'truss') tubes.push(...trussTubes(element))
+      else this.#add(element)
+    }
+    if (tubes.length === 0) return
+    const geometry = this.#keep(new CylinderGeometry(0.5, 0.5, 1, 8, 1, true))
+    const material = this.#keep(new MeshLambertMaterial({ color: 0x8b94a7 }))
+    const mesh = this.#keep(new InstancedMesh(geometry, material, tubes.length))
+    tubes.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
+    mesh.frustumCulled = false
+    this.group.add(mesh)
+  }
+
+  /** Makes a box larger so that everything is in it. */
+  expand(bounds: Box3) {
+    this.group.updateMatrixWorld(true)
+    for (const child of this.group.children) bounds.expandByObject(child)
+  }
+
+  dispose() {
+    this.group.clear()
+    for (const disposable of this.#disposables.splice(0)) disposable.dispose()
+  }
+
+  #add(element: Exclude<StageElement, { type: 'truss' }>) {
+    const { type, position, size } = element
+    const [width, second, third] = size
+    const place = new Group()
+    place.position.set(...position)
+    if (type !== 'floor') place.quaternion.copy(rotation(element.rotation))
+    const add = (color: number, [w, h, d]: Vector, at: Vector) => {
+      const geometry: BufferGeometry = this.#keep(new BoxGeometry(w, h, d))
+      const material: Material = this.#keep(new MeshLambertMaterial({ color }))
+      const mesh = new Mesh(geometry, material)
+      const edges = new LineSegments(
+        this.#keep(new EdgesGeometry(geometry)),
+        // Light does not fall on lines.
+        this.#keep(new LineBasicMaterial({ color: 0x566079, depthWrite: false })),
+      )
+      mesh.position.set(...at)
+      edges.position.set(...at)
+      place.add(mesh, edges)
+    }
+    if (type === 'floor') {
+      const at: Vector = [0, -FLOOR_THICKNESS / 2, -second / 2]
+      add(0x262b36, [width, FLOOR_THICKNESS, second], at)
+    } else if (type === 'screen') {
+      add(0x0d1017, [width, second, SCREEN_THICKNESS], [0, 0, 0])
+    } else {
+      const height = second
+      add(type === 'deck' ? 0x2f3542 : 0x3d4555, [width, height, third ?? 1], [0, height / 2, 0])
+    }
+    this.group.add(place)
+  }
+
+  #keep<T extends { dispose: () => void }>(disposable: T): T {
+    this.#disposables.push(disposable)
+    return disposable
+  }
+}
+
+/** Where the tubes of a truss are. */
+function trussTubes(truss: Extract<StageElement, { type: 'truss' }>): Matrix4[] {
+  const from = new Vector3(...truss.from)
+  const to = new Vector3(...truss.to)
+  const { tubes, thickness } = profiles[truss.profile]
+  const along = to.clone().sub(from)
+  const length = along.length()
+  along.normalize()
+  const isUpright = Math.abs(along.y) > 0.95
+  const side = along
+    .clone()
+    .cross(isUpright ? new Vector3(0, 0, -1) : up)
+    .normalize()
+  const above = side.clone().cross(along)
+  const point = ([x, y]: [number, number], distance: number) =>
+    from.clone().addScaledVector(side, x).addScaledVector(above, y).addScaledVector(along, distance)
+
+  const result = tubes.map((tube) => between(point(tube, 0), point(tube, length), thickness))
+  const braces = Math.min(Math.max(Math.round(length / BRACE), 1), MAX_BRACES)
+  const sides = tubes.length === 2 ? 1 : tubes.length === 1 ? 0 : tubes.length
+  for (let i = 0; i < sides; i++) {
+    const pair = [tubes[i], tubes[(i + 1) % tubes.length]] as [[number, number], [number, number]]
+    for (let brace = 0; brace < braces; brace++) {
+      const [a, b] = brace % 2 === 0 ? pair : [pair[1], pair[0]]
+      const start = point(a, (brace / braces) * length)
+      const end = point(b, ((brace + 1) / braces) * length)
+      result.push(between(start, end, BRACE_THICKNESS))
+    }
+  }
+  return result
+}
+
+/** Has a can reach from a point to another. */
+function between(from: Vector3, to: Vector3, thickness: number): Matrix4 {
+  const along = to.clone().sub(from)
+  const length = along.length()
+  const turned = new Quaternion().setFromUnitVectors(up, along.normalize())
+  const middle = from.clone().add(to).multiplyScalar(0.5)
+  return new Matrix4().compose(middle, turned, new Vector3(thickness, length, thickness))
+}

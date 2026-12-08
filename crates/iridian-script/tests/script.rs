@@ -8,7 +8,7 @@ use std::{
 };
 
 use iridian_core::{
-    Location,
+    Location, StageKind, TrussProfile,
     playback::Moment,
     show::{Command, Target, Value, Write},
 };
@@ -538,6 +538,124 @@ fn colours_can_be_written_in_several_ways() {
         let code = format!("import {{ color, rgb }} from '@iridian/sdk'\n{code}");
         let error = error(&[("src/main.ts", &code)]);
         assert!(error.starts_with("src/main.ts:2:"), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn things_can_be_on_the_stage() {
+    let code = "
+import { defineFixture, fixture } from '@iridian/sdk'
+import { Dimmer } from '@iridian/fixtures-generic'
+import { deck, screen, stage, truss } from '@iridian/sdk/stage'
+stage.floor({ width: 12, depth: 8 })
+deck({ name: 'Riser', position: [0, 0, -2], size: [4, 0.6, 2] })
+stage.box({ position: [5, 0, 0], rotation: [0, 45, 0], size: [1, 2, 1] })
+screen({ position: [0, 4, -7.5], size: [8, 4.5] })
+const front = truss({ from: [-6, 6, 1], to: [6, 6, 1] })
+const tower = truss({ from: [4, 0, 0], to: [4, 4, 0], profile: 'pipe' })
+const Tall = defineFixture({ ...Dimmer, physical: { dimensions: [1, 2, 1] } })
+fixture(Dimmer, { id: 'start', patch: '1.1', on: front.at(0) })
+fixture(Tall, { id: 'tall', patch: '1.2', on: front.at(0.75) })
+fixture(Dimmer, { id: 'side', patch: '1.3', on: tower.at(0.5) })
+console.log(front.length)";
+    let project = Project::new(&[("src/main.ts", code)]);
+    let declarations = project.load().unwrap().declarations;
+    assert_eq!(project.log.lock().unwrap()[0].message, "12");
+    let stage: Vec<_> = declarations.stage.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        stage,
+        [
+            StageKind::Floor {
+                position: [0.0; 3],
+                size: [12.0, 8.0],
+            },
+            StageKind::Deck {
+                position: [0.0, 0.0, -2.0],
+                rotation: [0.0; 3],
+                size: [4.0, 0.6, 2.0],
+            },
+            StageKind::Box {
+                position: [5.0, 0.0, 0.0],
+                rotation: [0.0, 45.0, 0.0],
+                size: [1.0, 2.0, 1.0],
+            },
+            StageKind::Screen {
+                position: [0.0, 4.0, -7.5],
+                rotation: [0.0; 3],
+                size: [8.0, 4.5],
+            },
+            StageKind::Truss {
+                from: [-6.0, 6.0, 1.0],
+                to: [6.0, 6.0, 1.0],
+                profile: TrussProfile::Box30,
+            },
+            StageKind::Truss {
+                from: [4.0, 0.0, 0.0],
+                to: [4.0, 4.0, 0.0],
+                profile: TrussProfile::Pipe,
+            },
+        ]
+    );
+    let deck = &declarations.stage[1];
+    assert_eq!(deck.name.as_deref(), Some("Riser"));
+    assert_eq!(deck.declared_at.as_ref().unwrap().line, 6);
+
+    // Below the truss: half of it, a clamp, and half of the fixture. Next to one that is upright.
+    let fixtures = declarations.fixtures.iter();
+    let places: Vec<_> =
+        (fixtures.map(|f| f.patch.position.map(|m| (m * 1000.0).round() / 1000.0))).collect();
+    assert_eq!(
+        places,
+        [[-6.0, 5.555, 1.0], [3.0, 4.755, 1.0], [4.0, 2.0, 0.325]]
+    );
+}
+
+#[test]
+fn mistakes_on_the_stage_are_explained() {
+    for (code, expected) in [
+        (
+            "stage.floor({ width: 0, depth: 8 })",
+            "The width and depth of a floor must be two lengths of up to 1000 metres, not [0, 8]",
+        ),
+        (
+            "stage.deck({ position: [0, 0], size: [1, 1, 1] } as any)",
+            "The position of a deck must be three numbers, as [x, y, z], not [0, 0]",
+        ),
+        (
+            "stage.screen({ position: [0, 0, 0], size: [1, 1, 1] } as any)",
+            "The size of a screen must be two lengths",
+        ),
+        (
+            "stage.truss({ from: [0, 0, 0], to: [0, 0, 0] })",
+            "A truss must be from 0.01 to 1000 metres long, not 0",
+        ),
+        (
+            "stage.truss({ from: [0, 0, 0], to: [1, 0, 0], profile: 'round' } as any)",
+            "The profile of a truss must be one of 'box-30', 'box-40', 'triangle-30', 'ladder-30', 'pipe', not \"round\"",
+        ),
+        (
+            "front.at(1.5)",
+            "A place on a truss must be from 0 to 1, not 1.5",
+        ),
+        (
+            "fixture(Dimmer, { id: 'a', patch: '1.1', on: front } as any)",
+            "What fixture 'a' is on must be a place on a truss, such as front.at(0.5), not",
+        ),
+        (
+            "fixture(Dimmer, { id: 'a', patch: '1.1', on: front.at(0), position: [0, 0, 0] } as any)",
+            "Fixture 'a' needs either a position or something that it is on, not both",
+        ),
+    ] {
+        let code = format!(
+            "import {{ fixture }} from '@iridian/sdk'
+import {{ Dimmer }} from '@iridian/fixtures-generic'
+import {{ stage }} from '@iridian/sdk/stage'
+const front = stage.truss({{ from: [0, 5, 0], to: [1, 5, 0] }})
+{code}"
+        );
+        let project = Project::new(&[("src/main.ts", &code)]);
+        let error = project.load().map(|_| ()).unwrap_err().to_string();
         assert!(error.contains(expected), "{error}");
     }
 }

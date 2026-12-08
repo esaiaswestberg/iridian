@@ -10,7 +10,7 @@ use std::{
 use deno_core::{OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
-    ControlDeclaration, ControlKey, Location, SurfaceDeclaration, Surfaces,
+    ControlDeclaration, ControlKey, Location, StageElement, SurfaceDeclaration, Surfaces,
     audio::AudioFeatures,
     control::{ControlInput, ControlValue},
     generator::{Generated, Generator},
@@ -50,6 +50,7 @@ struct Context {
     generators: Vec<Arc<Generator>>,
     fixtures: Vec<FixtureDeclaration>,
     groups: Vec<GroupDeclaration>,
+    stage: Vec<StageElement>,
     layers: Vec<LayerDeclaration>,
     effects: Vec<EffectDeclaration>,
     cue_stacks: Vec<CueStackDeclaration>,
@@ -138,6 +139,7 @@ pub fn set_up(
         generators: Vec::new(),
         fixtures: Vec::new(),
         groups: Vec::new(),
+        stage: Vec::new(),
         layers: Vec::new(),
         effects: Vec::new(),
         cue_stacks: Vec::new(),
@@ -247,6 +249,7 @@ pub fn take_declarations(state: &mut OpState) -> Declarations {
         values: values.collect(),
         fixtures: std::mem::take(&mut context.fixtures),
         groups: std::mem::take(&mut context.groups),
+        stage: std::mem::take(&mut context.stage),
         layers: std::mem::take(&mut context.layers),
         effects: std::mem::take(&mut context.effects),
         cue_stacks: std::mem::take(&mut context.cue_stacks),
@@ -528,6 +531,19 @@ fn op_declare_track(
     let context = state.borrow_mut::<Context>();
     track.declared_at = locate(&context.project, url, line.into(), column.into());
     context.tracks.push(track);
+}
+
+#[op2]
+fn op_declare_stage(
+    state: &mut OpState,
+    #[serde] mut element: StageElement,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) {
+    let context = state.borrow_mut::<Context>();
+    element.declared_at = locate(&context.project, url, line.into(), column.into());
+    context.stage.push(element);
 }
 
 /// Says what an event does.
@@ -1096,6 +1112,7 @@ deno_core::extension!(
         op_set_event,
         op_declare_marker,
         op_declare_tempo_map,
+        op_declare_stage,
         op_declare_track,
         op_declare_transport,
         op_declare_surface,

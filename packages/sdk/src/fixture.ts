@@ -17,6 +17,7 @@ import {
   type ModeOf,
 } from './definition'
 import { addToRig } from './rig'
+import { Mount } from './stage'
 import { rawChannel, type RawChannel } from './universe'
 import { add, rotate, vector, type Vector, type VectorInput } from './vector'
 
@@ -95,8 +96,6 @@ export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = Mo
   id: string
   /** A name for people. Defaults to the id. */
   name?: string
-  /** `[x, y, z]` in metres: to the audience's right, up, and towards the audience. */
-  position?: VectorInput
   /** `[x, y, z]` in degrees, around its own Y axis, then X, then Z. */
   rotation?: VectorInput
   /** For selecting it along with others. */
@@ -110,12 +109,26 @@ export type FixtureOptions<D extends FixtureDefinition, M extends ModeOf<D> = Mo
   /** Whether it turns the other way, such as because it hangs the other way around. */
   invertPan?: boolean
   invertTilt?: boolean
-} & PatchOptions &
+} & PlaceOptions &
+  PatchOptions &
   ModeOption<D, M>
 
 export type WhiteStrategy = 'extract' | 'add' | 'off'
 
-/** Where the fixture is. */
+/** Where the fixture is on the stage. */
+export type PlaceOptions =
+  | {
+      /** `[x, y, z]` in metres: to the audience's right, up, and towards the audience. */
+      position?: VectorInput
+      on?: never
+    }
+  | {
+      /** A place on a truss to hang it from, such as `front.at(0.25)`. */
+      on: Mount
+      position?: never
+    }
+
+/** Which channels the fixture has. */
 export type PatchOptions =
   | {
       /** From 1. */
@@ -175,7 +188,7 @@ export function fixture<D extends FixtureDefinition, M extends ModeOf<D> = Defau
       `The tags of fixture '${id}' must be a list of strings, not ${bridge().inspect(tags)}`,
     )
   }
-  const position = vector(options.position ?? [0, 0, 0], `The position of fixture '${id}'`)
+  const position = placeOf(id, definition, options)
   const rotation = vector(options.rotation ?? [0, 0, 0], `The rotation of fixture '${id}'`)
   bridge().declareFixture(id, number, {
     name,
@@ -285,6 +298,26 @@ function makePart({ fixture, cell, channels, dimmer, ...about }: PartOptions): A
         : new CellsAttribute(part, parts)
   }
   return Object.assign(part, attributes)
+}
+
+/** What hangs from a truss is this high if its definition does not say, in metres. */
+const HEIGHT = 0.4
+
+function placeOf(
+  id: string,
+  { physical }: FixtureDefinition,
+  { position, on }: PlaceOptions,
+): Vector {
+  if (on === undefined) return vector(position ?? ORIGIN, `The position of fixture '${id}'`)
+  if (position !== undefined) {
+    throw new Error(`Fixture '${id}' needs either a position or something that it is on, not both`)
+  }
+  if (!(on instanceof Mount)) {
+    throw new TypeError(
+      `What fixture '${id}' is on must be a place on a truss, such as front.at(0.5), not ${bridge().inspect(on)}`,
+    )
+  }
+  return on.hang(physical?.dimensions?.[1] ?? HEIGHT)
 }
 
 function patchOf(id: string, options: PatchOptions): { universe: number; address: number } {

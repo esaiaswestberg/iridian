@@ -33,6 +33,7 @@ const BASE_CONFIG_TEXT: &str = r#"// Iridian overwrites this file.
     "noEmit": true,
     "paths": {
       "@iridian/sdk": ["./types/sdk/index.d.ts"],
+      "@iridian/sdk/stage": ["./types/sdk/stage.d.ts"],
       "@iridian/fixtures-generic": ["./types/fixtures-generic/index.d.ts"],
       "@fixtures/*": ["../fixtures/*"]
     }

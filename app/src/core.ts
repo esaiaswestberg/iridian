@@ -140,7 +140,31 @@ export interface Scene {
   id: number
   /** In the order of the code. */
   fixtures: SceneFixture[]
+  /** What else is on the stage. */
+  stage: StageElement[]
 }
+
+/** Matches `StageElement` in crates/iridian-core/src/stage.rs. */
+export type StageElement = { name: string | null } & (
+  | { type: 'floor'; /** The middle of its front edge. */ position: Vector; size: [number, number] }
+  | {
+      type: 'deck' | 'box'
+      /** The middle of its bottom. */
+      position: Vector
+      rotation: Vector
+      size: Vector
+    }
+  | {
+      type: 'screen'
+      /** Its middle. */
+      position: Vector
+      rotation: Vector
+      size: [width: number, height: number]
+    }
+  | { type: 'truss'; from: Vector; to: Vector; profile: TrussProfile }
+)
+
+export type TrussProfile = 'box-30' | 'box-40' | 'triangle-30' | 'ladder-30' | 'pipe'
 
 export type Shape =
   | 'par'
@@ -312,7 +336,7 @@ type CoreEvent =
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
-let scene: Scene = { id: 0, fixtures: [] }
+let scene: Scene = { id: 0, fixtures: [], stage: [] }
 let timeline: Timeline = {
   events: [],
   markers: [],
