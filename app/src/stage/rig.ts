@@ -9,6 +9,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   Quaternion,
+  Sphere,
   Vector3,
 } from 'three'
 import type { Axis, SceneFixture } from '../core'
@@ -53,6 +54,8 @@ export const selectedColor = new Color(0xffa41b)
 const lensColor = new Color(0x14171f)
 
 const [matrix, turn, color, scale] = [new Matrix4(), new Matrix4(), new Color(), new Vector3()]
+
+const everything = new Sphere(new Vector3(), Infinity)
 
 /** The bodies of all fixtures. Pieces that look the same are drawn together. */
 export class Rig {
@@ -143,6 +146,8 @@ export class Rig {
     pieces.forEach((_, i) => mesh.setColorAt(i, first.light ? lensColor : bodyColor))
     // That of its first instance would not do.
     mesh.frustumCulled = false
+    // Finding out the right one takes a while, and three.js would do so for each frame.
+    mesh.boundingSphere = everything
     this.#pieces.set(mesh, pieces)
     this.group.add(mesh)
   }
@@ -153,8 +158,10 @@ export class Rig {
     for (const placed of this.#placed) {
       if (!all && !turns(placed)) continue
       const { fixture, joints, offset } = placed
-      const { position, quaternion } = poseOf(fixture)
-      joints.base.compose(position, quaternion, scale.set(1, 1, 1))
+      if (all) {
+        const { position, quaternion } = poseOf(fixture)
+        joints.base.compose(position, quaternion, scale.set(1, 1, 1))
+      }
       const angle = (of: number) => frame?.[offset + of] ?? 0
       joints.yoke.multiplyMatrices(joints.base, turned(fixture.pan, angle(light.pan)))
       joints.head.multiplyMatrices(joints.yoke, turned(fixture.tilt, angle(light.tilt)))
@@ -169,8 +176,6 @@ export class Rig {
         joint.decompose(piece.light.position, piece.light.quaternion, scale)
         piece.light.position.copy(piece.light.lens.position).applyMatrix4(joint)
       })
-      // It is made again once it is needed to tell what is clicked.
-      mesh.boundingSphere = null
     }
   }
 
