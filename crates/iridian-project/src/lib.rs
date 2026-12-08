@@ -1,6 +1,7 @@
 //! Manifest, file watching, state persistence.
 
 mod cid;
+pub mod files;
 mod inputs;
 mod manifest;
 mod outputs;

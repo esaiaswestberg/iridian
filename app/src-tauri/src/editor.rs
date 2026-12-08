@@ -2,7 +2,9 @@
 
 use std::process::{Command, Stdio};
 
-use crate::{code, state::State};
+use iridian_project::files;
+
+use crate::state::State;
 
 /// Editors that can open a file at a line, by the scheme of their links. The first one that is installed is used.
 const EDITORS: [&str; 3] = ["vscode", "cursor", "zed"];
@@ -19,7 +21,7 @@ pub fn open_location(
         Some(open) => open.session.project().to_owned(),
         None => return Err("No project is open".into()),
     };
-    let path = code::find(&project, file).ok_or_else(|| format!("There is no file {file}"))?;
+    let path = files::find(&project, file).ok_or_else(|| format!("There is no file {file}"))?;
     let encoded = encode(&path.to_string_lossy());
     let link = |scheme| format!("{scheme}://file{encoded}:{line}:{column}");
     let opened = EDITORS.iter().any(|scheme| open(&[&link(scheme)]))
