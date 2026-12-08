@@ -58,10 +58,15 @@ export interface CoreState {
   settings: {
     /** The keys for each, such as `Control+Alt+Super+KeyB`. */
     shortcuts: Record<ShortcutAction, string | null>
+    theme: Theme
+    /** How large everything is, in percent. */
+    scale: number
   }
   /** Why shortcuts do not work, for those that do not. */
   shortcutProblems: [ShortcutAction, string][]
 }
+
+export type Theme = 'dark' | 'lowLight'
 
 export type ShortcutAction = 'blackout' | 'releaseAll' | 'outputEnabled'
 
@@ -507,7 +512,24 @@ export function usePlayback<T>(select: (playback: Playback) => T): T {
   return useSyncExternalStore(subscribe, () => select(playback))
 }
 
+/** The cue stack that was operated last. */
+let lastStack: string | undefined
+
+/** The one that shortcuts operate: the last one that was, or else the first. */
+export function selectStack({ stacks }: Playback) {
+  return stacks.find(({ name }) => name === lastStack) ?? stacks[0]
+}
+
+/** The cue stack that shortcuts operate. */
+export function currentStack() {
+  return selectStack(playback)
+}
+
 export function play(command: PlaybackCommand) {
+  if ('stack' in command && command.stack !== lastStack) {
+    lastStack = command.stack
+    for (const listener of listeners) listener()
+  }
   void invoke('play', { command })
 }
 
@@ -592,7 +614,6 @@ export function setOutputEnabled(index: number, old: OutputConfig, enabled: bool
   void invoke('set_output_enabled', { index, old, enabled })
 }
 
-/** Turns Show Lock on or off. Asks the user first if that loads changes. */
 /** Fails if the keys cannot be used. */
 export function setShortcut(action: ShortcutAction, keys: string | null) {
   return invoke<void>('set_shortcut', { action, keys })
@@ -601,6 +622,14 @@ export function setShortcut(action: ShortcutAction, keys: string | null) {
 /** Shortcuts do nothing while the user chooses other keys. */
 export function chooseShortcut(choosing: boolean) {
   void invoke('choose_shortcut', { choosing })
+}
+
+export function setTheme(theme: Theme) {
+  return invoke<void>('set_theme', { theme })
+}
+
+export function setScale(scale: number) {
+  return invoke<void>('set_scale', { scale })
 }
 
 export function dismissRecovery() {
@@ -621,6 +650,7 @@ export function reportCrash() {
   void invoke('report_crash')
 }
 
+/** Turns Show Lock on or off. Asks the user first if that loads changes. */
 export function setLocked(locked: boolean) {
   void invoke('set_locked', { locked })
 }
