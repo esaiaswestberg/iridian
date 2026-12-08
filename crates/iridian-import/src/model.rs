@@ -7,6 +7,7 @@ mod gltf;
 mod images;
 mod meshopt;
 mod obj;
+mod outline;
 
 use std::{
     fs,
@@ -16,6 +17,7 @@ use std::{
 };
 
 pub use images::Image;
+pub use outline::Outline;
 
 /// Larger files are not read, in bytes.
 const LARGEST_FILE: u64 = 256 << 20;
@@ -38,6 +40,8 @@ pub struct Model {
     /// Each follows the one before.
     pub parts: Vec<ModelPart>,
     pub images: Vec<Image>,
+    /// What casts shadows.
+    pub outline: Outline,
     /// The files that it was made of, besides its own, also those that are missing.
     pub files: Vec<PathBuf>,
     /// What is not as it should be. These are messages for people.
@@ -86,6 +90,7 @@ impl Model {
             if !model.uvs.is_empty() {
                 model.uvs.resize(model.positions.len(), [0.0; 2]);
             }
+            model.outline = outline::outline(&model, outline::MOST_TRIANGLES);
             match model.indices.is_empty() {
                 true => Err("there is nothing in it to see".into()),
                 false => Ok(model),

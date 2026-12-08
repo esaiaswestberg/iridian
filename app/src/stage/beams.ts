@@ -1,4 +1,5 @@
 import { goboTexture } from './gobos'
+import { type Shadows, depthInTile } from './shadows'
 import {
   AddEquation,
   BackSide,
@@ -37,6 +38,8 @@ export interface Beam {
   color: { r: number; g: number; b: number }
   /** What `goboLayer` says. */
   gobo: number
+  /** Where its shadows are, or -1 if it has none. See shadows.ts. */
+  tile: number
 }
 
 /** Numbers of each beam, by attribute. */
@@ -49,11 +52,11 @@ const vertexShader = /* glsl */ `
 in vec4 origin; // and the radius
 in vec4 turn;
 in vec4 tint; // and the slope
-in vec4 extent; // the length, and the gobo
+in vec4 extent; // the length, the gobo, and the tile of shadows
 flat out vec4 vOrigin;
 flat out vec4 vTurn;
 flat out vec4 vTint;
-flat out vec2 vExtent;
+flat out vec3 vExtent;
 
 vec3 rotate(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -63,7 +66,7 @@ void main() {
   vOrigin = origin;
   vTurn = turn;
   vTint = tint;
-  vExtent = extent.xy;
+  vExtent = extent.xyz;
   float along = position.z * extent.x;
   vec2 across = position.xy * (origin.w + tint.w * along) * HULL;
   vec3 world = origin.xyz + rotate(turn, vec3(across.x, -along, across.y));
@@ -78,10 +81,13 @@ uniform mat4 unproject;
 uniform vec2 resolution;
 uniform float haze;
 uniform mediump sampler2DArray gobos;
+uniform highp sampler2DShadow shadows;
+uniform float grid;
+uniform float slack;
 flat in vec4 vOrigin;
 flat in vec4 vTurn;
 flat in vec4 vTint;
-flat in vec2 vExtent;
+flat in vec3 vExtent;
 out vec4 color;
 
 vec3 unrotate(vec4 q, vec3 v) {
@@ -111,6 +117,21 @@ float pattern(vec2 place, float level) {
 /** Different for each pixel, from 0 to 1. */
 float noise() {
   return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+}
+
+${depthInTile}
+
+/** How much light gets there, from 0 to 1. */
+float reaches(vec3 place) {
+  if (vExtent.z < 0.0) return 1.0;
+  float radius = vOrigin.w + vTint.w * place.y;
+  // Things are not in the way of their own light, even if it is not known exactly where they are.
+  float pixel = 2.0 * radius * grid / float(textureSize(shadows, 0).x);
+  float before = place.y - 0.03 - pixel - slack;
+  vec2 inTile = clamp(place.xz / radius * 0.5 + 0.5, 0.0, 1.0);
+  vec2 tile = vec2(mod(vExtent.z, grid), floor(vExtent.z / grid));
+  float depth = depthInTile(vOrigin.w, vTint.w, vExtent.x, before) * 0.5 + 0.5;
+  return textureLod(shadows, vec3((tile + inTile) / grid, clamp(depth, 0.0, 1.0)), 0.0);
 }
 
 /** How much light arrives at what is behind the beam. The normal does not have to be one. */
@@ -185,7 +206,7 @@ void main() {
     normal *= sign(dot(normal, -ray));
     float footprint = max(length(across), length(up));
     float light = pool(end, normal, footprint);
-    if (light > 0.0) onThings = light * tint(uv);
+    if (light > 0.0) onThings = light * reaches(end) * tint(uv);
   }
 
   float inAir = 0.0;
@@ -195,14 +216,24 @@ void main() {
     for (int i = 0; i < STEPS; i++) {
       vec3 point = start + ray * mix(near, far, (float(i) + first) / float(STEPS));
       float radius = vOrigin.w + slope * point.y;
-      inAir += strength(radius) * pattern(point.xz / radius, 1.5) / float(STEPS);
+      inAir += strength(radius) * pattern(point.xz / radius, 1.5) * reaches(point) / float(STEPS);
     }
   } else {
+    float done = 0.0;
+    float first = vExtent.z < 0.0 ? 0.0 : noise() * 0.5;
     for (int i = 0; i < SAMPLES; i++) {
       vec3 point = start + ray * mix(near, far, places[i]);
       float radius = vOrigin.w + slope * point.y;
       float edge = max(0.0, 1.0 - dot(point.xz, point.xz) / (radius * radius));
-      inAir += weights[i] * edge * strength(radius);
+      float light = weights[i] * edge * strength(radius);
+      if (vExtent.z >= 0.0) {
+        // Shadows are not as smooth as light, so it takes more places, which are not the same for all pixels.
+        vec3 a = start + ray * mix(near, far, done + weights[i] * first);
+        vec3 b = start + ray * mix(near, far, done + weights[i] * (first + 0.5));
+        light *= 0.5 * (reaches(a) + reaches(b));
+        done += weights[i];
+      }
+      inAir += light;
     }
   }
   color = vec4(vTint.rgb * (inAir * (far - near) * haze + onThings * 0.8), 1.0);
@@ -225,6 +256,9 @@ export class Beams {
     resolution: new Uniform(new Vector2()),
     haze: new Uniform(0),
     gobos: new Uniform(goboTexture()),
+    shadows: new Uniform<Texture | null>(null),
+    grid: new Uniform(1),
+    slack: new Uniform(0),
   }
   /** With little detail, and with more. */
   readonly #levels: [Level, Level]
@@ -285,6 +319,13 @@ const float weights[SAMPLES] = ${list(weights)};`
     large.finish(places[1])
   }
 
+  /** Says where the shadows are. */
+  shade({ texture, grid, slack }: Shadows) {
+    this.#uniforms.shadows.value = texture
+    this.#uniforms.grid.value = grid
+    this.#uniforms.slack.value = slack
+  }
+
   /** Says what it is drawn over, as seen by a camera. */
   look(
     depths: Texture,
@@ -314,7 +355,7 @@ class Level {
     this.#attributes = this.#grow(64)
   }
 
-  set(i: number, { position, quaternion, radius, slope, length, color, gobo }: Beam) {
+  set(i: number, { position, quaternion, radius, slope, length, color, gobo, tile }: Beam) {
     if (i >= this.#capacity) {
       const before = this.#attributes
       this.#attributes = this.#grow(this.#capacity * 2)
@@ -326,7 +367,7 @@ class Level {
     origin.setXYZW(i, position.x, position.y, position.z, radius)
     turn.setXYZW(i, quaternion.x, quaternion.y, quaternion.z, quaternion.w)
     tint.setXYZW(i, color.r, color.g, color.b, slope)
-    extent.setXY(i, length, gobo)
+    extent.setXYZ(i, length, gobo, tile)
   }
 
   finish(count: number) {

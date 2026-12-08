@@ -49,7 +49,8 @@ export class Quality {
     this.statistics = { average, worst: Math.max(...times) }
     // One slow frame says nothing.
     const usual = times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0
-    return this.#adjust(now, usual)
+    // If frames are only uneven, some come early to make up for those that are late.
+    return this.#adjust(now, Math.min(usual, average))
   }
 
   #adjust(now: number, usual: number): boolean {

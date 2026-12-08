@@ -29,6 +29,7 @@ import { type LightFrame, header, light, watchLights } from './frame'
 import { Picture } from './picture'
 import { Quality } from './quality'
 import { Rig, glow } from './rig'
+import { type Blockers, Shadows } from './shadows'
 import { type CameraPose, type StageSettings, defaults } from './settings'
 
 /** How far the ground goes in each direction, in metres. */
@@ -109,6 +110,9 @@ export class StageView {
   readonly #beams = new Beams()
   readonly #picture: Picture
   readonly #quality = new Quality()
+  readonly #shadows: Shadows
+  /** Whether what is in the way of light has changed. */
+  #blockersChanged = true
   /** Whether the lights have changed since they were drawn. */
   #lightsChanged = false
   /** Whether what labels depend on has. */
@@ -127,6 +131,7 @@ export class StageView {
     this.#container = container
     this.#renderer = new WebGLRenderer({ powerPreference: 'high-performance' })
     this.#picture = new Picture(this.#renderer, this.#beams)
+    this.#shadows = new Shadows(this.#renderer)
     this.#labels = document.createElement('canvas')
     this.#labels.className = 'stage-labels'
     this.#symbols = document.createElement('canvas')
@@ -205,6 +210,7 @@ export class StageView {
     this.#elements.dispose()
     this.#beams.dispose()
     this.#picture.dispose()
+    this.#shadows.dispose()
     this.#observer.disconnect()
     this.#controls.dispose()
     this.#planControls.dispose()
@@ -226,6 +232,7 @@ export class StageView {
     this.#prisms.clear()
     this.#rig.setFixtures(fixtures)
     this.#elements.set(stage)
+    this.#blockersChanged = true
     this.#lightsChanged = true
     this.#labelsChanged = true
 
@@ -274,6 +281,7 @@ export class StageView {
   }
 
   #modelsChanged() {
+    this.#blockersChanged = true
     this.#updateBounds()
     this.invalidate()
   }
@@ -393,14 +401,17 @@ export class StageView {
   #draw(now: number) {
     const frame = this.#frame?.[header.scene] === this.#sceneId ? this.#frame : undefined
     if (frame && this.#lightsChanged) this.#rig.update(frame)
-    const { plan, beams, haze, labels } = this.#settings
+    const { plan, beams, haze, labels, shadows } = this.#settings
     const camera = this.#currentCamera
     if (plan && (this.#lightsChanged || this.#labelsChanged)) {
       drawSymbols(this.#symbols, camera, this.#fixtures, this.#rig.lights, frame, this.#selected)
     }
     this.#lightsChanged = false
 
-    this.#beams.set(this.#beamsOf(frame, now), camera, this.#picture.height)
+    const lit = this.#beamsOf(frame, now)
+    // In the plan, things can be seen through.
+    if (shadows && !plan) this.#castShadows(lit)
+    this.#beams.set(lit, camera, this.#picture.height)
     const amount = Math.min(1, haze + this.#haze(frame, now) * HAZER)
     this.#picture.draw(this.#scene, camera, this.#beams, beams ? amount : 0)
     this.#drawnAt = now
@@ -412,6 +423,18 @@ export class StageView {
     }
     this.#labelsChanged = false
     for (const shown of this.#shown.splice(0)) shown()
+  }
+
+  #castShadows(beams: Beam[]) {
+    if (this.#blockersChanged) {
+      const blockers: Blockers = { boxes: [], models: [] }
+      this.#elements.block(blockers)
+      this.#rig.block(blockers)
+      this.#shadows.setBlockers(blockers)
+      this.#blockersChanged = false
+    }
+    this.#shadows.draw(beams)
+    this.#beams.shade(this.#shadows)
   }
 
   get #currentCamera() {
@@ -495,7 +518,7 @@ export class StageView {
       const length = reach(position, down.clone().applyQuaternion(quaternion), slope)
       const gobo = goboLayer(fixture.gobos[(frame[offset + light.gobo] ?? 0) - 1])
       const count = facets(fixture.prisms[(frame[offset + light.prism] ?? 0) - 1])
-      const beam = { position, quaternion, radius, slope, length, color, gobo }
+      const beam = { position, quaternion, radius, slope, length, color, gobo, tile: -1 }
       if (count === 1) {
         beams.push(beam)
         continue

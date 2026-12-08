@@ -68,6 +68,7 @@ The view shows what the lights are told to do after everything has been merged: 
 
 - fixture bodies: generic shapes per fixture type,
 - beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,
+- shadows of the stage, models and fixtures, in the haze and on things. What is less than half a metre from a light, such as the truss that it hangs from, does not block it,
 - hazer output as increased beam visibility, on top of what **View → Haze** says,
 - stage geometry and venue models.
 
@@ -76,7 +77,7 @@ Interaction:
 - Drag to orbit the camera, drag with the right button or ⌘ to pan, and scroll to zoom. **Front**, **Top** and **Side** show all of the rig. **Cameras** saves where the camera is under a name, in the project's `.iridian/stage.json`.
 - Click a fixture to select it. ⌘-click selects more or fewer, ⇧-click selects more, and ⇧-drag selects all in a rectangle. Click next to fixtures, or press Escape, to select none. The selection is that of the **programmer** and the Fixtures panel, so you can set what you have clicked by hand. That is live in [Show Lock](show-lock.md), too.
 - Hover a fixture to see its id, patch, and current attribute values.
-- Toggle labels and beams in **View**. **Statistics** tells how fast it is drawn.
+- Toggle labels, beams and shadows in **View**. **Statistics** tells how fast it is drawn.
 
 ### The plan
 

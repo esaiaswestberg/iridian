@@ -185,7 +185,10 @@ function Options(props: {
   onChange: (some: Partial<StageSettings>) => void
 }) {
   const { settings, onChange } = props
-  const flag = (name: 'labels' | 'addresses' | 'beams' | 'statistics', title: string) => (
+  const flag = (
+    name: 'labels' | 'addresses' | 'beams' | 'shadows' | 'statistics',
+    title: string,
+  ) => (
     <label>
       <input
         type="checkbox"
@@ -213,6 +216,7 @@ function Options(props: {
             onChange={(e) => onChange({ haze: e.target.valueAsNumber })}
           />
         </label>
+        {!settings.plan && flag('shadows', 'Shadows')}
         {flag('statistics', 'Statistics')}
       </div>
     </Menu>
