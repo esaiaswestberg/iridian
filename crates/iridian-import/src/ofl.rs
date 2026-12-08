@@ -7,13 +7,13 @@ mod matrix;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use iridian_fixtures::{
-    AttributePath, BeamAngle, ChannelRange, ChannelSpec, HexColor, Physical, Shape, WheelSlot,
+    AttributePath, BeamAngle, ChannelRange, ChannelSpec, Physical, Shape, WheelSlot,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::{
-    draft::{self, Draft, Notes, UNUSED, clean, rounded, unique},
+    draft::{self, Draft, Notes, UNUSED, clean, hex, metres, positive, rounded, unique},
     import::{Import, ImportError, Library},
 };
 use capability::{Context, Converted, Resolution};
@@ -248,24 +248,6 @@ fn shape(categories: &[String]) -> Shape {
         _ => None,
     });
     shapes.unwrap_or_default()
-}
-
-/// Millimetres in metres.
-fn metres(mm: f64) -> f64 {
-    rounded(mm / 1000.0)
-}
-
-fn positive(number: &f64) -> bool {
-    *number > 0.0 && number.is_finite()
-}
-
-pub fn hex(color: &str) -> Option<HexColor> {
-    let digits = color.strip_prefix('#')?;
-    let long = match digits.len() {
-        3 => digits.chars().flat_map(|digit| [digit, digit]).collect(),
-        _ => digits.to_owned(),
-    };
-    HexColor::try_from(format!("#{long}")).ok()
 }
 
 fn wheels(wheels: &BTreeMap<String, WheelSpec>) -> BTreeMap<String, Vec<WheelSlot>> {

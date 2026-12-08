@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use iridian_fixtures::{
     AttributePath, CellLayout, ChannelRange, ChannelSpec, ColorChannel, EmitterKind,
-    FixtureDefinition, Physical, RangeValue, Shape, WheelSlot,
+    FixtureDefinition, HexColor, Physical, RangeValue, Shape, WheelSlot,
 };
 
 use crate::import::{Import, ImportError, Library};
@@ -80,6 +80,25 @@ pub fn unique(name: &str, used: &mut HashSet<String>) -> String {
 /// So that they look right in code.
 pub fn rounded(number: f64) -> f64 {
     (number * 10_000.0).round() / 10_000.0
+}
+
+/// Millimetres in metres.
+pub fn metres(mm: f64) -> f64 {
+    rounded(mm / 1000.0)
+}
+
+pub fn positive(number: &f64) -> bool {
+    *number > 0.0 && number.is_finite()
+}
+
+/// A colour such as `#f80` or `#ff8800`.
+pub fn hex(color: &str) -> Option<HexColor> {
+    let digits = color.strip_prefix('#')?;
+    let long = match digits.len() {
+        3 => digits.chars().flat_map(|digit| [digit, digit]).collect(),
+        _ => digits.to_owned(),
+    };
+    HexColor::try_from(format!("#{long}")).ok()
 }
 
 const MAX_CHANNELS: usize = 512;

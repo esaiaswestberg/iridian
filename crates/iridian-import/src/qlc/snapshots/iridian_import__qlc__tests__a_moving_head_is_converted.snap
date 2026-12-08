@@ -1,0 +1,105 @@
+---
+source: crates/iridian-import/src/qlc/tests.rs
+expression: head.code().unwrap()
+---
+// From a QLC+ fixture definition. Those that come with QLC+ have the Apache 2.0 licence.
+// By Alex & Robin.
+//
+// Not converted:
+// - Colours: what `color` does not cover, which is Red and blue; Rainbow
+// - Gobos: what `gobo` does not cover, which is Scroll
+// - Shutter: what `strobe` does not cover, which is Random
+// - These have no attribute, so set them with raw(): Speed
+
+import { defineFixture } from '@iridian/sdk'
+
+export const MovingSpot200 = defineFixture({
+  name: 'Moving Spot 200',
+  manufacturer: 'Acme',
+  shape: 'moving-head',
+  physical: { dimensions: [0.3, 0.45, 0.2], weight: 12.5, beamAngle: [8, 40], panRange: 540 },
+  wheels: {
+    Colours: [
+      { name: 'White', color: '#ffffff' },
+      { name: 'Red', color: '#ff0000' },
+      { name: 'Blue', color: '#0000ff' },
+    ],
+  },
+  modes: {
+    Short: [
+      { name: 'Pan', attribute: 'pan' },
+      { name: 'Tilt', attribute: 'tilt' },
+      {
+        name: 'Shutter',
+        attribute: 'strobe',
+        ranges: [
+          { range: [0, 7], value: 'closed' },
+          { range: [8, 15], value: 'open' },
+          { range: [16, 131], value: [0.5, 25] },
+          { range: [132, 247] },
+          { range: [248, 255], value: 'open' },
+        ],
+      },
+      { name: 'Dimmer', attribute: 'dimmer' },
+    ],
+    Full: [
+      { name: 'Pan', attribute: 'pan', fine: 'Pan fine' },
+      { name: 'Pan fine' },
+      { name: 'Tilt', attribute: 'tilt', fine: 'Tilt fine' },
+      { name: 'Tilt fine' },
+      { name: 'Speed' },
+      {
+        name: 'Colours',
+        attribute: 'color.wheel',
+        wheel: 'Colours',
+        ranges: [
+          { range: [0, 15], value: 'White' },
+          { range: [16, 31], value: 'Red' },
+          { range: [32, 47] },
+          { range: [48, 63], value: 'Blue' },
+          { range: [64, 255] },
+        ],
+      },
+      {
+        name: 'Gobos',
+        attribute: 'gobo',
+        ranges: [
+          { range: [0, 15], value: 'Open' },
+          { range: [16, 31], value: 'Dots' },
+          { range: [32, 47], value: 'Stars' },
+          { range: [48, 63], value: 'Stars', shake: [0, 1] },
+          { range: [64, 79], value: 'Dots', shake: [0, 1] },
+          { range: [80, 255] },
+        ],
+      },
+      {
+        name: 'Shutter',
+        attribute: 'strobe',
+        ranges: [
+          { range: [0, 7], value: 'closed' },
+          { range: [8, 15], value: 'open' },
+          { range: [16, 131], value: [0.5, 25] },
+          { range: [132, 247] },
+          { range: [248, 255], value: 'open' },
+        ],
+      },
+      { name: 'Dimmer', attribute: 'dimmer', fine: 'Dimmer fine' },
+      { name: 'Dimmer fine' },
+      { name: 'Zoom', attribute: 'zoom', ranges: [{ range: [0, 255], value: [40, 8] }] },
+      { name: 'Focus', attribute: 'focus', ranges: [{ range: [0, 255], value: [1, 0] }] },
+      {
+        name: 'Prism',
+        attribute: 'prism',
+        ranges: [
+          { range: [0, 127], value: 'Open' },
+          { range: [128, 255], value: '3 facets' },
+        ],
+      },
+      {
+        name: 'Control',
+        attribute: 'control',
+        ranges: [{ range: [0, 99] }, { range: [100, 255], value: 'Reset' }],
+      },
+    ],
+  },
+})

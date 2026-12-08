@@ -7,7 +7,7 @@ use iridian_project::files::{self, Saved};
 
 use crate::{
     code::{self, GenerateError},
-    ofl,
+    ofl, qlc,
 };
 
 /// Where a fixture comes from.
@@ -17,6 +17,8 @@ pub enum Library {
     Json,
     /// The Open Fixture Library.
     Ofl,
+    /// QLC+.
+    Qlc,
 }
 
 impl Library {
@@ -25,6 +27,7 @@ impl Library {
         match self {
             Self::Json => "json",
             Self::Ofl => "ofl",
+            Self::Qlc => "qlc",
         }
     }
 }
@@ -106,6 +109,7 @@ impl Import {
         let extension = path.extension().unwrap_or_default().to_string_lossy();
         match &*extension.to_lowercase() {
             "json" => Self::from_json(&fs::read_to_string(path)?, path),
+            "qxf" => qlc::convert(&fs::read(path)?),
             _ => Err(ImportError::Unsupported),
         }
     }
