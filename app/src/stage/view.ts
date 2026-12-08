@@ -1,15 +1,11 @@
 import {
   Box3,
-  BoxGeometry,
   Color,
   DirectionalLight,
   GridHelper,
   HemisphereLight,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
   Scene as ThreeScene,
@@ -19,7 +15,8 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Scene, SceneFixture, Vector } from '../core'
 import { drawLabels } from './labels'
-import { poseOf } from './pose'
+import { type LightFrame, header, watchLights } from './frame'
+import { Rig } from './rig'
 import type { CameraPose, StageSettings } from './settings'
 
 /** How far the ground goes in each direction, in metres. */
@@ -48,7 +45,13 @@ export class StageView {
   readonly #observer: ResizeObserver
   readonly #container: HTMLElement
   #fixtures: SceneFixture[] = []
-  #bodies: InstancedMesh | undefined
+  #sceneId = 0
+  readonly #rig = new Rig()
+  /** What the lights are doing. It can be about another scene. */
+  #frame: LightFrame | undefined
+  /** To call once what has changed has been drawn. */
+  #shown: (() => void)[] = []
+  readonly #unwatch: () => void
   /** What there is to look at. */
   #bounds = new Box3()
   /** Whether the camera is somewhere on purpose. */
@@ -76,7 +79,7 @@ export class StageView {
     ground.position.y = -0.02
     const grid = new GridHelper(GROUND * 2, GROUND * 2, 0x39445c, 0x1d2330)
     grid.position.y = -0.01
-    this.#scene.add(ground, grid)
+    this.#scene.add(ground, grid, this.#rig.group)
 
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement)
     this.#controls.maxDistance = GROUND * 2
@@ -88,11 +91,17 @@ export class StageView {
     this.#observer = new ResizeObserver(() => this.#resize())
     this.#observer.observe(container)
     this.#resize()
+    this.#unwatch = watchLights((frame, shown) => {
+      this.#shown.push(shown)
+      this.#setLights(frame)
+    })
   }
 
   dispose() {
     if (this.#request !== undefined) cancelAnimationFrame(this.#request)
     this.#visible = false
+    this.#unwatch()
+    this.#rig.dispose()
     this.#observer.disconnect()
     this.#controls.dispose()
     this.#scene.traverse((object) => {
@@ -106,20 +115,11 @@ export class StageView {
   }
 
   /** Shows another version of the show. The camera stays where it is. */
-  setScene({ fixtures }: Scene) {
+  setScene({ id, fixtures }: Scene) {
     this.#fixtures = fixtures
-    if (this.#bodies) {
-      this.#scene.remove(this.#bodies)
-      disposeOf(this.#bodies)
-    }
-    const material = new MeshLambertMaterial({ color: 0x5d6880 })
-    this.#bodies = new InstancedMesh(new BoxGeometry(0.3, 0.3, 0.3), material, fixtures.length)
-    const [matrix, scale] = [new Matrix4(), new Vector3(1, 1, 1)]
-    fixtures.forEach((fixture, i) => {
-      const { position, quaternion } = poseOf(fixture)
-      this.#bodies?.setMatrixAt(i, matrix.compose(position, quaternion, scale))
-    })
-    this.#scene.add(this.#bodies)
+    this.#sceneId = id
+    this.#rig.setFixtures(fixtures)
+    if (this.#frame) this.#setLights(this.#frame)
 
     this.#bounds.makeEmpty()
     for (const { position } of fixtures) this.#bounds.expandByPoint(new Vector3(...position))
@@ -136,6 +136,12 @@ export class StageView {
 
   setSettings({ labels }: StageSettings) {
     this.#settings = { labels }
+    this.invalidate()
+  }
+
+  #setLights(frame: LightFrame) {
+    this.#frame = frame
+    if (frame[header.scene] === this.#sceneId) this.#rig.update(frame)
     this.invalidate()
   }
 
@@ -206,11 +212,11 @@ export class StageView {
     this.#renderer.render(this.#scene, this.#camera)
     const labels = this.#settings.labels ? this.#fixtures : []
     drawLabels(this.#labels, this.#camera, labels)
+    for (const shown of this.#shown.splice(0)) shown()
   }
 }
 
 function disposeOf(mesh: Mesh) {
   mesh.geometry.dispose()
   for (const material of [mesh.material].flat()) material.dispose()
-  if (mesh instanceof InstancedMesh) mesh.dispose()
 }
