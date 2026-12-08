@@ -22,6 +22,7 @@ serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = { features = ["preserve_order"], version = "1.0.156" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

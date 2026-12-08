@@ -18,6 +18,7 @@ use crate::{
     dmx::Watching,
     fixtures::RigView,
     language_server::LanguageServer,
+    library::Library,
     lock::LockView,
     menu,
     models::ModelView,
@@ -55,6 +56,7 @@ pub struct State {
     /// For the editor.
     pub language_server: Mutex<Option<LanguageServer>>,
     pub waveforms: Waveforms,
+    pub library: Library,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -121,6 +123,7 @@ impl State {
             type_checker,
             language_server: Mutex::new(None),
             waveforms: Waveforms::default(),
+            library: Library::default(),
             ui: Mutex::new(None),
         }
     }

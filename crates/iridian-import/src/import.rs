@@ -91,7 +91,7 @@ pub enum ImportError {
     Read(#[from] io::Error),
     #[error("The file is too large")]
     TooLarge,
-    #[error("This kind of file cannot be imported")]
+    #[error("This kind of file cannot be imported. It has to be .gdtf, .qxf, or .json")]
     Unsupported,
     #[error("The file is damaged, or something else than it seems to be: {0}")]
     Damaged(String),
@@ -111,18 +111,34 @@ impl Import {
             return Err(ImportError::TooLarge);
         }
         let extension = path.extension().unwrap_or_default().to_string_lossy();
+        Self::convert(&extension, &fs::read(path)?, Some(path))
+    }
+
+    /// Reads a file's content. The kind is what its name ends with.
+    pub fn from_bytes(extension: &str, bytes: &[u8]) -> Result<Self, ImportError> {
+        if bytes.len() as u64 > MAX_SIZE {
+            return Err(ImportError::TooLarge);
+        }
+        Self::convert(extension, bytes, None)
+    }
+
+    fn convert(extension: &str, bytes: &[u8], path: Option<&Path>) -> Result<Self, ImportError> {
         match &*extension.to_lowercase() {
-            "json" => Self::from_json(&fs::read_to_string(path)?, path),
-            "gdtf" => gdtf::convert(&fs::read(path)?),
-            "qxf" => qlc::convert(&fs::read(path)?),
+            "json" => {
+                let json = std::str::from_utf8(bytes);
+                let json = json.map_err(|e| ImportError::Damaged(e.to_string()))?;
+                Self::from_json(json, path)
+            }
+            "gdtf" => gdtf::convert(bytes),
+            "qxf" => qlc::convert(bytes),
             _ => Err(ImportError::Unsupported),
         }
     }
 
-    fn from_json(json: &str, path: &Path) -> Result<Self, ImportError> {
+    fn from_json(json: &str, path: Option<&Path>) -> Result<Self, ImportError> {
         let value = serde_json::from_str(json).map_err(|e| ImportError::Damaged(e.to_string()))?;
         if ofl::is_ofl(&value) {
-            let keys = OflKeys::find(path);
+            let keys = path.and_then(OflKeys::find);
             return ofl::convert(json, keys.as_ref().map(OflKeys::origin));
         }
         Ok(Self {

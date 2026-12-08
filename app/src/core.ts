@@ -588,6 +588,84 @@ export function pendingChanges() {
   return invoke<FileChange[]>('pending_changes')
 }
 
+/** What there is in the copy of the Open Fixture Library. Matches `LibraryView` in src-tauri/src/library.rs. */
+export interface Library {
+  /** By manufacturer and name. */
+  fixtures: LibraryFixture[]
+  /** When it was downloaded, in milliseconds since 1970. `null` if it never was. */
+  synced: number | null
+}
+
+export interface LibraryFixture {
+  key: string
+  manufacturer: string
+  name: string
+  categories: string[]
+}
+
+/** A fixture that could be added to the project. Matches `PreviewView` there. */
+export interface FixturePreview {
+  id: number
+  name: string
+  manufacturer: string
+  /** What it is called in code. */
+  export: string
+  /** Where its code goes. */
+  path: string
+  /** Where its 3D model goes, if it has one. */
+  model: string | null
+  origin: string[]
+  /** What could not be converted. */
+  notes: string[]
+  modes: { name: string; channels: FixtureChannel[] }[]
+  /** Whether it is in the project already. */
+  file: 'new' | 'same' | 'different'
+  /** What is in the file and what would be, if these differ. */
+  change: { before: string; after: string } | null
+  /** Whether it would replace another 3D model. */
+  replacesModel: boolean
+}
+
+export interface FixtureChannel {
+  name: string
+  /** What it controls, if that is known. */
+  attribute: string | null
+  /** Whether these are the lower 8 of 16 bits. */
+  fine: boolean
+  /** From 1, if it is for one only. */
+  cell: number | null
+}
+
+export function library() {
+  return invoke<Library>('library')
+}
+
+/** Downloads the Open Fixture Library. */
+export function syncLibrary() {
+  return invoke<Library>('sync_library')
+}
+
+export function previewLibraryFixture(key: string) {
+  return invoke<FixturePreview>('preview_library_fixture', { key })
+}
+
+/** Asks the user for a file. `null` if they do not choose one. */
+export function chooseFixtureFile() {
+  return invoke<FixturePreview | null>('choose_fixture_file')
+}
+
+export async function previewFixtureFile(file: File) {
+  // All that counts of its name, which can have letters that are not allowed here.
+  const extension = /\.([a-z]+)$/i.exec(file.name)?.[1] ?? ''
+  const content = new Uint8Array(await file.arrayBuffer())
+  return invoke<FixturePreview>('preview_fixture_file', content, { headers: { extension } })
+}
+
+/** Adds a fixture to the project. If somebody else has changed the file, nothing is written. */
+export function addFixture(id: number) {
+  return invoke<{ conflict: boolean; preview: FixturePreview }>('add_fixture', { id })
+}
+
 /** Stops all effects, releases all cue stacks, and clears the programmer. */
 export function releaseAll() {
   void invoke('release_all')

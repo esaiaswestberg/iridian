@@ -1582,3 +1582,149 @@ form.stage-camera button {
 .stage-notes .error {
   color: #ff8080;
 }
+
+.library {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: inline-size;
+}
+
+.library.dropping {
+  outline: 2px solid #2f5fd0;
+  outline-offset: -2px;
+}
+
+.library-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+}
+
+.library-bar input {
+  flex: 1;
+}
+
+.library-bar button {
+  white-space: nowrap;
+}
+
+.library-error {
+  margin: 0;
+  padding: 0 8px 6px;
+}
+
+.library-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.library-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 4px;
+  overflow: auto;
+}
+
+.library-list button:not(.primary) {
+  flex: none;
+  text-align: left;
+}
+
+.library-list .active {
+  background: #2a3142;
+}
+
+.library-list > p {
+  margin: 4px 10px;
+}
+
+.library-empty {
+  max-width: 400px;
+  margin: 12px;
+}
+
+.library-details {
+  flex: 2;
+  min-width: 0;
+  padding: 0 10px 10px;
+  border-left: 1px solid #2a3142;
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.library-details header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.library-details h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.library-details .primary {
+  padding: 4px 14px;
+}
+
+.library-details p,
+.library-details ul {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.library-details details {
+  margin: 8px 0;
+}
+
+.library-diff {
+  display: flex;
+  height: 260px;
+  margin-bottom: 8px;
+  border: 1px solid #2a3142;
+}
+
+.library-usage pre {
+  margin: 0 0 4px;
+  padding: 8px;
+  border-radius: 4px;
+  background: #0b0d12;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.library-channels {
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+
+.library-channels :is(th, td) {
+  padding: 1px 16px 1px 0;
+  text-align: left;
+}
+
+.library-channels th {
+  font-weight: 400;
+  color: #7d869a;
+}
+
+.library-channels td:first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+/* One at a time, if there is no room for both. */
+@container (width < 560px) {
+  .detail .library-list {
+    display: none;
+  }
+
+  .library-details {
+    border-left: 0;
+  }
+}
