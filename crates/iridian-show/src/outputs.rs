@@ -12,7 +12,7 @@ use iridian_io_dmx::{
     Output, OutputStatus, Outputs,
     artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, ArtNetRdm, PortAddress},
     rdm::{Controller, RdmState, Setting, Uid},
-    sacn::{self, SacnConfig, SacnOutput, SacnTarget},
+    sacn::{self, Announcer, SacnConfig, SacnOutput, SacnTarget},
     usb::{UsbKind, UsbOutput},
 };
 use iridian_project::{Manifest, OutputConfig, sacn_cid};
@@ -87,6 +87,8 @@ pub struct OutputManager {
     running: Vec<Running>,
     artnet: Option<Arc<ArtNet>>,
     cid: Option<Uuid>,
+    /// Started with the first sACN output.
+    announcer: Option<Announcer>,
     /// For each of `running`.
     json: Vec<Value>,
     /// Whether the outputs come from this machine's overrides.
@@ -100,6 +102,7 @@ impl OutputManager {
             running: Vec::new(),
             artnet: None,
             cid: None,
+            announcer: None,
             json: Vec::new(),
             overridden: false,
         }
@@ -247,6 +250,14 @@ impl OutputManager {
                     sync_universe: c.sync_universe,
                 };
                 let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
+                match self.announcer() {
+                    Ok(announcer) => announcer.add(&driver),
+                    // Receivers can do without.
+                    Err(e) => {
+                        let message = format!("sACN universes cannot be announced: {e}");
+                        log.write(LogLevel::Warn, message);
+                    }
+                }
                 let output = outputs.start(&name, c.enabled, driver);
                 output.map(|output| (output, None))
             }
@@ -371,6 +382,13 @@ impl OutputManager {
         match setting {
             Some(setting) => rdm.set(universe, uid, setting),
             None => rdm.read(universe, uid),
+        }
+    }
+
+    fn announcer(&mut self) -> io::Result<&Announcer> {
+        match &mut self.announcer {
+            Some(announcer) => Ok(announcer),
+            none => Ok(none.insert(Announcer::start()?)),
         }
     }
 
