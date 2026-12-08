@@ -20,6 +20,9 @@ use crate::Log;
 /// How often to find out which are needed, and whether their files have changed.
 const INTERVAL: Duration = Duration::from_millis(250);
 
+/// How many warnings about a model there are in the log.
+const MOST_WARNINGS: usize = 5;
+
 /// A model that is on the stage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelInfo {
@@ -57,9 +60,11 @@ struct Known {
     state: ModelState,
     model: Option<Arc<Model>>,
     /// What it was loaded from.
-    stamp: Stamp,
-    /// What the file was like the last time. If it changes, it may not be complete yet.
-    seen: Stamp,
+    stamp: Vec<Stamp>,
+    /// The other files that it is made of.
+    files: Vec<PathBuf>,
+    /// What they were like the last time. If one changes, it may not be complete yet.
+    seen: Vec<Stamp>,
     /// Which load of the code it has been checked for.
     checked: u64,
 }
@@ -136,8 +141,9 @@ impl Loader {
             known.entry(file.clone()).or_insert_with(|| Known {
                 state: ModelState::Loading,
                 model: None,
-                stamp: None,
-                seen: None,
+                stamp: Vec::new(),
+                files: Vec::new(),
+                seen: Vec::new(),
                 checked: 0,
             });
         }
@@ -150,18 +156,24 @@ impl Loader {
     /// Loads a model if that has not been done, or if its file has changed.
     fn check(&self, file: &str, location: Option<Location>, situation: &Situation) {
         let path = self.project.join(file);
-        let now = stamp(&path);
+        let stamps = |files: &[PathBuf]| {
+            let files = files.iter().map(|file| stamp(file));
+            std::iter::once(stamp(&path))
+                .chain(files)
+                .collect::<Vec<_>>()
+        };
         {
             let mut known = self.known.lock().unwrap();
             let Some(known) = known.get_mut(file) else {
                 return;
             };
+            let now = stamps(&known.files);
             let new = known.state == ModelState::Loading;
             // It stays as it is until changes are applied.
             if !new && situation.locked && known.checked == situation.loads {
                 return;
             }
-            let settled = std::mem::replace(&mut known.seen, now) == now || new;
+            let settled = std::mem::replace(&mut known.seen, now.clone()) == now || new;
             if !settled {
                 return;
             }
@@ -171,14 +183,27 @@ impl Loader {
             }
         }
         // Meanwhile, the one from before is still there.
+        let before = stamp(&path);
         let result = Model::load(&path);
         let mut known = self.known.lock().unwrap();
         let Some(known) = known.get_mut(file) else {
             return;
         };
-        known.stamp = now;
+        known.files = match &result {
+            Ok(model) => model.files.clone(),
+            Err(_) => Vec::new(),
+        };
+        known.stamp = stamps(&known.files);
+        known.stamp[0] = before;
+        known.seen.clone_from(&known.stamp);
         match result {
             Ok(model) => {
+                for warning in model.warnings.iter().take(MOST_WARNINGS) {
+                    self.log.warning(Problem {
+                        message: format!("In the model {file}, {warning}"),
+                        location: location.clone(),
+                    });
+                }
                 static NUMBER: AtomicU64 = AtomicU64::new(1);
                 known.state = ModelState::Loaded(NUMBER.fetch_add(1, SeqCst));
                 known.model = Some(Arc::new(model));

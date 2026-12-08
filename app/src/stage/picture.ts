@@ -107,7 +107,8 @@ export class Picture {
     if (this.#things.depthTexture) {
       this.#unproject.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
       const { width, height } = this.#beams
-      beams.look(this.#things.depthTexture, this.#unproject, width, height, haze)
+      const { texture, depthTexture } = this.#things
+      beams.look(depthTexture, texture, this.#unproject, width, height, haze)
       renderer.render(this.#beamScene, camera)
     }
 

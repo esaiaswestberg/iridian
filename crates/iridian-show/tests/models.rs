@@ -110,6 +110,38 @@ fn the_show_goes_on_without_a_model() {
 }
 
 #[test]
+fn models_are_loaded_again_if_their_materials_change() {
+    let rig = Rig::new(CODE);
+    let obj = "mtllib venue.mtl\nusemtl wall\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/1 2/1 3/1\n";
+    rig.save_file("venue.mtl", "newmtl wall\nmap_Kd wall.png\n");
+    rig.save_file("venue.obj", obj);
+    let session = rig.open();
+    let first = loaded(&rig, &session, 1);
+    let warnings = || {
+        let log = rig.log.since(0);
+        let wall = log.iter().filter(|r| r.message.contains("wall.png"));
+        wall.map(|r| r.message.clone()).collect::<Vec<_>>()
+    };
+    let expected =
+        "In the model venue.obj, the image wall.png cannot be shown: there is no file wall.png";
+    assert_eq!(warnings(), [expected]);
+    std::thread::sleep(LONG_ENOUGH);
+    assert_eq!(loaded(&rig, &session, 1), first);
+
+    let other =
+        |number| move |state: &ModelState| matches!(state, ModelState::Loaded(n) if *n != number);
+    rig.save_file("wall.png", "nonsense");
+    wait(&rig, &session, "another version", other(first));
+    let second = loaded(&rig, &session, 1);
+    let last =
+        "In the model venue.obj, the image wall.png cannot be shown: it is neither PNG nor JPEG";
+    assert_eq!(warnings(), [expected, last]);
+    rig.save_file("venue.mtl", "newmtl wall\nKd 1 0 0\n");
+    wait(&rig, &session, "without it", other(second));
+    lit(&rig);
+}
+
+#[test]
 fn show_lock_keeps_models_as_they_are() {
     let rig = Rig::new(CODE);
     rig.save_file("venue.obj", TRIANGLE);
