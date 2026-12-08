@@ -45,7 +45,7 @@ The visualizer renders, from the **actual DMX output** (after merging, so you se
 
 Interaction:
 
-- Orbit, pan and zoom the camera. Use the preset views (front, top, side) and saved camera positions.
+- Drag to orbit the camera, drag with the right button or ⌘ to pan, and scroll to zoom. **Front**, **Top** and **Side** show all of the rig. **Cameras** saves where the camera is under a name, in the project's `.iridian/stage.json`.
 - Click or box-select fixtures to send the selection to the **programmer**.
 - Hover a fixture to see its id, patch, and current attribute values.
 - Toggle labels, beams and the address overlay.

@@ -17,6 +17,7 @@ mod programmer;
 mod project;
 mod recent;
 mod scene;
+mod stage;
 mod state;
 mod status;
 mod surfaces;
@@ -63,6 +64,8 @@ pub fn run() {
             programmer::programmer_code,
             project::choose_project,
             project::open_project,
+            stage::load_stage,
+            stage::save_stage,
             state::connect,
             surfaces::operate_controls,
             surfaces::watch_surfaces,

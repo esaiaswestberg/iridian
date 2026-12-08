@@ -1407,3 +1407,70 @@ input::placeholder {
   color: #566078;
   background: transparent;
 }
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.stage-controls {
+  align-items: center;
+  gap: 2px;
+}
+
+.stage-controls label {
+  padding: 0 6px;
+}
+
+.stage-controls .spacer {
+  flex: 1;
+}
+
+.stage-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage-view canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.stage-view .stage-labels {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.stage-cameras-button {
+  anchor-name: --stage-cameras;
+}
+
+.stage-cameras {
+  /* Where it would be without anchors. */
+  inset: 80px auto auto 50%;
+}
+
+@supports (position-anchor: --stage-cameras) {
+  .stage-cameras {
+    position-anchor: --stage-cameras;
+    inset: anchor(bottom) auto auto anchor(left);
+  }
+}
+
+.stage-camera {
+  display: flex;
+  gap: 4px;
+}
+
+.stage-camera input {
+  width: 110px;
+}
+
+.stage-camera button:not(:first-of-type),
+form.stage-camera button {
+  width: auto;
+}

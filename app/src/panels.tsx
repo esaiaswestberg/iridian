@@ -27,12 +27,14 @@ export type PanelId = keyof typeof titles
 
 export const panels = Object.entries(titles) as [PanelId, string][]
 
-// It is large.
+// They are large.
 const EditorPanel = lazy(() => import('./editor/EditorPanel'))
+const StagePanel = lazy(() => import('./stage/StagePanel'))
 
 const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   surfaces: SurfacesPanel,
   editor: EditorPanel,
+  stage: StagePanel,
   'dmx-monitor': DmxMonitor,
   fixtures: FixturesPanel,
   playback: PlaybackPanel,

@@ -35,6 +35,10 @@ Lists the fixtures with their patch, mode, position, tags and the values they ha
 
 Lists the cue stacks, with the current cue, the next one, how far the fade is, GO and BACK. Clicking a cue goes to it. Below are the effects, which can be started and stopped. All of it goes straight to the engine, so it works even if the code hangs.
 
+## Stage
+
+The 3D view. See [Visualizer](visualizer.md). How it is looked at, such as the cameras that were saved, is kept in the project's `.iridian/stage.json`.
+
 ## Programmer
 
 Sets fixtures by hand, for focusing and testing. Select fixtures, cells or groups, and set what they can do. What is set is on top of everything else until it is cleared, also when the code changes or hangs, as the engine keeps it by the ids of fixtures. The status bar says so while there is anything, and in Show Lock the panel is marked as live.
