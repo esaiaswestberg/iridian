@@ -36,6 +36,8 @@ pub struct Faults {
     pub busy: u32,
     /// What it does not do.
     pub refuses: Vec<u16>,
+    /// Says that it changes something, but does not.
+    pub ignores: bool,
     /// How many bytes of data fit into its messages.
     pub short: Option<usize>,
 }
@@ -52,6 +54,10 @@ pub struct SimulatedDevice {
     /// Their names, and how many channels they have.
     pub personalities: Vec<(String, u16)>,
     pub identifying: bool,
+    /// What it measures, in tenths of a degree.
+    pub temperature: Option<i16>,
+    /// What it has to say: how bad it is, and the number of what.
+    pub messages: Vec<(u8, u16)>,
     pub faults: Faults,
     /// What it has been told to change.
     pub changes: Vec<(u16, Vec<u8>)>,
@@ -84,6 +90,10 @@ impl SimulatedDevice {
             (message::ACK, vec![0, 0])
         } else if self.faults.busy > 0 {
             self.faults.busy -= 1;
+            if message.class == Class::Set as u8 {
+                // It does it all the same.
+                let _ = self.result(message);
+            }
             (message::ACK_TIMER, vec![0, 1])
         } else if self.faults.refuses.contains(&message.pid) {
             (message::NACK, vec![0, 0])
@@ -120,6 +130,7 @@ impl SimulatedDevice {
 
     fn result(&mut self, message: &Message) -> Result<Vec<u8>, u16> {
         const UNKNOWN: u16 = 0;
+        const FORMAT: u16 = 1;
         const OUT_OF_RANGE: u16 = 6;
         let personality = |number: u8| {
             let index = usize::from(number).checked_sub(1);
@@ -134,6 +145,11 @@ impl SimulatedDevice {
                     pid::DEVICE_LABEL,
                     pid::DMX_PERSONALITY,
                     pid::DMX_PERSONALITY_DESCRIPTION,
+                    pid::SENSOR_DEFINITION,
+                    pid::SENSOR_VALUE,
+                    pid::STATUS_MESSAGES,
+                    pid::STATUS_ID_DESCRIPTION,
+                    pid::DEVICE_HOURS,
                 ]
                 .iter()
                 .flat_map(|pid| pid.to_be_bytes())
@@ -143,7 +159,7 @@ impl SimulatedDevice {
                     data.extend(footprint.to_be_bytes());
                     data.extend([self.personality, self.personalities.len() as u8]);
                     data.extend(self.address.to_be_bytes());
-                    data.extend([0, 0, 0]);
+                    data.extend([0, 0, u8::from(self.temperature.is_some())]);
                     data
                 }
                 pid::MANUFACTURER_LABEL => self.manufacturer.clone().into(),
@@ -161,11 +177,56 @@ impl SimulatedDevice {
                     data.extend(name.as_bytes());
                     data
                 }
+                pid::SENSOR_DEFINITION if message.data == [0] => {
+                    let mut data = vec![0, 0, 1, 1];
+                    for value in [-200i16, 1200, 0, 800] {
+                        data.extend(value.to_be_bytes());
+                    }
+                    data.push(0);
+                    data.extend(b"Head temperature");
+                    data
+                }
+                pid::SENSOR_VALUE if message.data == [0] => {
+                    let [high, low] = self.temperature.unwrap_or_default().to_be_bytes();
+                    vec![0, high, low, high, low, high, low, 0, 0]
+                }
+                pid::STATUS_MESSAGES => {
+                    let messages = self.messages.drain(..);
+                    let bytes = messages.flat_map(|(severity, id)| {
+                        let [high, low] = id.to_be_bytes();
+                        [0, 0, severity, high, low, 0, 0, 0, 0]
+                    });
+                    bytes.collect()
+                }
+                pid::STATUS_ID_DESCRIPTION => b"The bubbles are out".into(),
+                pid::DEVICE_HOURS => 1234u32.to_be_bytes().into(),
                 _ => return Err(UNKNOWN),
             });
         }
         self.changes.push((message.pid, message.data.clone()));
-        Err(UNKNOWN)
+        if self.faults.ignores {
+            return Ok(vec![]);
+        }
+        match (message.pid, &message.data[..]) {
+            (pid::DEVICE_LABEL, label) => self.label = message::text(label),
+            (pid::IDENTIFY_DEVICE, [on @ 0..=1]) => self.identifying = *on == 1,
+            (pid::DMX_START_ADDRESS, [high, low]) => {
+                let address = u16::from_be_bytes([*high, *low]);
+                if !(1..=512).contains(&address) {
+                    return Err(OUT_OF_RANGE);
+                }
+                self.address = address;
+            }
+            (pid::DMX_PERSONALITY, [number]) => {
+                personality(*number).ok_or(OUT_OF_RANGE)?;
+                self.personality = *number;
+            }
+            (pid::IDENTIFY_DEVICE | pid::DMX_START_ADDRESS | pid::DMX_PERSONALITY, _) => {
+                return Err(FORMAT);
+            }
+            _ => return Err(UNKNOWN),
+        }
+        Ok(vec![])
     }
 }
 
@@ -197,6 +258,8 @@ impl SimulatedLine {
                 .map(|(name, footprint)| ((*name).into(), *footprint))
                 .collect(),
             identifying: false,
+            temperature: None,
+            messages: vec![],
             faults: Faults::default(),
             changes: vec![],
             asked: 0,

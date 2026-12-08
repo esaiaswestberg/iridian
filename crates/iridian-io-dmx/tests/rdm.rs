@@ -16,7 +16,7 @@ use iridian_io_dmx::{
     Output, OutputState, Outputs,
     artnet::{ArtNet, ArtNetConfig, ArtNetOutput, ArtNetRdm, PortAddress},
     rdm::{
-        Controller, Device, RdmError, RdmState, Uid,
+        Controller, Device, RdmError, RdmState, Setting, Severity, Uid,
         simulator::{SimulatedLine, SimulatedNode, SimulatedPro},
     },
     usb::{UsbKind, UsbOutput},
@@ -396,4 +396,148 @@ fn only_some_interfaces_can_do_it() {
     };
     assert!(can(UsbKind::EnttecPro) && can(UsbKind::Dmxking));
     assert!(!can(UsbKind::Eurolite) && !can(UsbKind::OpenDmx) && !can(UsbKind::Udmx));
+}
+
+/// Waits until a device has done what it was told.
+#[track_caller]
+fn done(rdm: &Controller, uid: Uid) -> Device {
+    wait("it is still busy", || device(&rdm.state(), uid).busy == 0);
+    device(&rdm.state(), uid).clone()
+}
+
+#[track_caller]
+fn set(rdm: &Controller, uid: Uid, setting: Setting) -> Device {
+    rdm.set(universe(1), uid, setting).unwrap();
+    done(rdm, uid)
+}
+
+/// Changes everything on a device, and checks that nothing else changes.
+#[track_caller]
+fn check_settings(rdm: &Controller, line: &SimulatedLine) {
+    search(rdm);
+    let spot = set(rdm, SPOT, Setting::Address(77));
+    assert_eq!(spot.info.unwrap().address, Some(77));
+    let spot = set(rdm, SPOT, Setting::Personality(2));
+    let info = spot.info.unwrap();
+    assert_eq!((info.personality, info.footprint), (2, 24));
+    let spot = set(rdm, SPOT, Setting::Label("Stage left".into()));
+    assert_eq!(spot.label, "Stage left");
+    let spot = set(rdm, SPOT, Setting::Identify(true));
+    assert!(spot.identifying);
+    line.change(SPOT, |device| {
+        assert_eq!((device.address, device.personality), (77, 2));
+        assert_eq!((&*device.label, device.identifying), ("Stage left", true));
+    });
+    let spot = set(rdm, SPOT, Setting::Identify(false));
+    assert!(!spot.identifying);
+    assert_eq!(spot.problem, None);
+    line.change(SPOT, |device| assert_eq!(device.changes.len(), 5));
+    line.change(WASH, |device| assert_eq!(device.changes, []));
+}
+
+#[test]
+fn devices_are_configured_through_an_art_net_node() {
+    let net = artnet();
+    check_settings(&net.rdm, &net.line);
+}
+
+#[test]
+fn devices_are_configured_through_a_usb_interface() {
+    for kind in [UsbKind::EnttecPro, UsbKind::Dmxking] {
+        let usb = usb(kind, line());
+        check_settings(&usb.rdm, &usb.line);
+    }
+}
+
+#[test]
+fn what_makes_no_sense_is_not_sent() {
+    let net = artnet();
+    let rdm = &net.rdm;
+    let long = "x".repeat(33);
+    rdm.set(universe(1), SPOT, Setting::Address(1)).unwrap_err();
+    search(rdm);
+    for setting in [
+        Setting::Address(0),
+        // It has 12 channels.
+        Setting::Address(502),
+        Setting::Personality(0),
+        Setting::Personality(3),
+        Setting::Label(long),
+        Setting::Label("Båge".into()),
+    ] {
+        rdm.set(universe(1), SPOT, setting).unwrap_err();
+    }
+    rdm.set(universe(2), SPOT, Setting::Address(1)).unwrap_err();
+    rdm.set(universe(1), Uid::ALL, Setting::Address(1))
+        .unwrap_err();
+    net.line
+        .change(SPOT, |device| assert_eq!(device.changes, []));
+    set(rdm, SPOT, Setting::Address(501));
+}
+
+#[test]
+fn a_setting_that_fails_is_reported() {
+    let net = artnet();
+    search(&net.rdm);
+    let fault = |change: fn(&mut iridian_io_dmx::rdm::simulator::Faults)| {
+        net.line.change(SPOT, |device| {
+            device.faults = Default::default();
+            change(&mut device.faults);
+        });
+    };
+    let address = |address| set(&net.rdm, SPOT, Setting::Address(address));
+    fault(|faults| faults.ignores = true);
+    assert_eq!(address(10).problem, Some(RdmError::Ignored));
+    fault(|faults| faults.refuses = vec![0xf0]);
+    let spot = address(11);
+    assert_eq!(spot.problem, Some(RdmError::Refused(0)));
+    assert_eq!(spot.info.unwrap().address, Some(1));
+    fault(|faults| faults.gone = true);
+    assert_eq!(address(12).problem, Some(RdmError::NoAnswer));
+    // It needs some time, and one of its answers is damaged.
+    fault(|faults| (faults.busy, faults.damaged) = (2, 1));
+    let spot = address(13);
+    assert_eq!(spot.problem, None);
+    assert_eq!(spot.info.unwrap().address, Some(13));
+    net.output.set_enabled(false);
+    let off = RdmError::Unavailable("the output is off".into());
+    assert_eq!(address(14).problem, Some(off));
+}
+
+#[test]
+fn devices_say_how_they_are() {
+    let net = artnet();
+    net.line.change(SPOT, |device| {
+        device.temperature = Some(455);
+        device.messages = vec![(3, 0x21), (4, 0x8000)];
+    });
+    let state = search(&net.rdm);
+    let spot = device(&state, SPOT);
+    let [sensor] = &spot.sensors[..] else {
+        panic!("{:?}", spot.sensors)
+    };
+    assert_eq!((&*sensor.name, sensor.unit), ("Head temperature", "°C"));
+    assert_eq!(
+        (sensor.value, sensor.normal),
+        (Some(45.5), Some([0.0, 80.0]))
+    );
+    let messages = spot.messages.iter().map(|m| (m.severity, &*m.text));
+    let expected = [
+        (Severity::Warning, "Too hot"),
+        (Severity::Error, "The bubbles are out"),
+    ];
+    assert!(messages.eq(expected));
+    assert_eq!((spot.hours, spot.lamp_hours), (Some(1234), None));
+
+    net.line.change(SPOT, |device| {
+        device.temperature = Some(300);
+        // It is not too hot any more.
+        device.messages = vec![(0x13, 0x21)];
+    });
+    net.rdm.read(universe(1), SPOT).unwrap();
+    let spot = done(&net.rdm, SPOT);
+    assert_eq!(spot.sensors[0].value, Some(30.0));
+    assert_eq!(spot.messages.len(), 1);
+    net.line
+        .change(SPOT, |device| assert_eq!(device.changes, []));
 }

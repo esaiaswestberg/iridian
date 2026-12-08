@@ -15,14 +15,18 @@ use std::{
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
-    ControlKey, Frame, Place, Problem, ShowGraph,
+    ControlKey, Frame, Place, Problem, ShowGraph, UniverseId,
     control::{ControlInput, ControlValue},
     playback::{Applied, Moment, PlaybackCommand},
     show::Command,
 };
 use iridian_engine::{Engine, FrameRate, LoopStats, Sent};
 use iridian_import::model::Model;
-use iridian_io_dmx::{Outputs, artnet::Node};
+use iridian_io_dmx::{
+    Outputs,
+    artnet::Node,
+    rdm::{Setting, Uid},
+};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
     Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, MidiState, OscState, Script,
@@ -541,6 +545,18 @@ impl Session {
     /// Looks for RDM devices on all outputs that are enabled. This changes nothing on them.
     pub fn search_rdm(&self) {
         self.shared.outputs.lock().unwrap().search_rdm();
+    }
+
+    /// Changes something on an RDM device.
+    pub fn set_rdm(&self, universe: UniverseId, uid: Uid, setting: Setting) -> Result<(), String> {
+        let outputs = self.shared.outputs.lock().unwrap();
+        outputs.tell_rdm(universe, uid, Some(setting))
+    }
+
+    /// Asks an RDM device about itself again.
+    pub fn read_rdm(&self, universe: UniverseId, uid: Uid) -> Result<(), String> {
+        let outputs = self.shared.outputs.lock().unwrap();
+        outputs.tell_rdm(universe, uid, None)
     }
 
     pub fn engine_stats(&self) -> LoopStats {

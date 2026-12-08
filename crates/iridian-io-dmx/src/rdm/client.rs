@@ -57,6 +57,21 @@ impl Client<'_> {
         }
     }
 
+    pub fn set(&mut self, pid: u16, data: &[u8]) -> Result<(), RdmError> {
+        // All devices at once would do the same thing.
+        if self.uid.is_broadcast() {
+            return Err(RdmError::Nonsense);
+        }
+        // Being told twice does no harm, if it was only the answer that got lost.
+        let (answer, _) = self.ask(Class::Set, pid, data)?;
+        match answer.kind {
+            message::ACK => Ok(()),
+            // Whether it has worked shows when it is read.
+            message::ACK_TIMER => self.wait(&answer),
+            _ => Err(failure(&answer)),
+        }
+    }
+
     /// Waits for as long as a device says.
     fn wait(&self, answer: &Message) -> Result<(), RdmError> {
         let tenths = match answer.data[..] {

@@ -16,6 +16,8 @@ pub mod pid {
     pub const DISC_MUTE: u16 = 0x0002;
     pub const DISC_UN_MUTE: u16 = 0x0003;
     pub const QUEUED_MESSAGE: u16 = 0x0020;
+    pub const STATUS_MESSAGES: u16 = 0x0030;
+    pub const STATUS_ID_DESCRIPTION: u16 = 0x0031;
     pub const SUPPORTED_PARAMETERS: u16 = 0x0050;
     pub const DEVICE_INFO: u16 = 0x0060;
     pub const DEVICE_MODEL_DESCRIPTION: u16 = 0x0080;
@@ -25,6 +27,10 @@ pub mod pid {
     pub const DMX_PERSONALITY: u16 = 0x00e0;
     pub const DMX_PERSONALITY_DESCRIPTION: u16 = 0x00e1;
     pub const DMX_START_ADDRESS: u16 = 0x00f0;
+    pub const SENSOR_DEFINITION: u16 = 0x0200;
+    pub const SENSOR_VALUE: u16 = 0x0201;
+    pub const DEVICE_HOURS: u16 = 0x0400;
+    pub const LAMP_HOURS: u16 = 0x0401;
     pub const IDENTIFY_DEVICE: u16 = 0x1000;
 }
 
