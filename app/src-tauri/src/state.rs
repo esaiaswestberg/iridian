@@ -9,8 +9,9 @@ use std::{
     time::Duration,
 };
 
+use arc_swap::ArcSwapOption;
 use iridian_core::ShowGraph;
-use iridian_show::{Log, LogRecord, Session, TypeChecker};
+use iridian_show::{Log, LogRecord, PanicControls, Session, TypeChecker};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
@@ -23,11 +24,14 @@ use crate::{
     menu,
     models::ModelView,
     outputs::OutputsView,
+    panic,
     playback::PlaybackView,
     project::Open,
     recent::Recent,
     recovery::{Keeper, Notice},
     scene::SceneView,
+    settings::{Settings, Store},
+    shortcuts::{Action, Problems},
     status::{EngineView, Meter, ScriptView},
     surfaces,
     timeline::{TimelineView, Waveforms},
@@ -42,6 +46,12 @@ pub struct State {
     pub open: Mutex<Option<Open>>,
     pub recent: Mutex<Recent>,
     pub recovery: Keeper,
+    /// Those of the project that is open.
+    pub panic: ArcSwapOption<PanicControls>,
+    /// Held while opening or closing one.
+    pub opening: Mutex<()>,
+    pub settings: Store,
+    pub shortcut_problems: Problems,
     /// Whether any output may send. Outlives projects, so that opening one does not turn it back on.
     pub outputs_enabled: AtomicBool,
     /// The blackout, output enable and Show Lock that the menu shows.
@@ -89,6 +99,9 @@ pub struct Snapshot {
     outputs_enabled: bool,
     /// About Iridian having ended unexpectedly.
     recovery: Option<Notice>,
+    settings: Settings,
+    /// Why shortcuts do not work.
+    shortcut_problems: Vec<(Action, String)>,
     /// Those in use.
     universes: Vec<u32>,
 }
@@ -113,12 +126,21 @@ pub enum Event {
 }
 
 impl State {
-    pub fn new(recent: Recent, type_checker: Option<TypeChecker>, recovery: Keeper) -> Self {
+    pub fn new(
+        recent: Recent,
+        type_checker: Option<TypeChecker>,
+        recovery: Keeper,
+        settings: Store,
+    ) -> Self {
         Self {
             log: Arc::new(Log::new()),
             open: Mutex::new(None),
             recent: Mutex::new(recent),
             recovery,
+            panic: ArcSwapOption::empty(),
+            opening: Mutex::default(),
+            settings,
+            shortcut_problems: Problems::default(),
             outputs_enabled: AtomicBool::new(true),
             menu: Mutex::new((false, true, false)),
             meter: Mutex::default(),
@@ -159,6 +181,8 @@ impl State {
             script: session.map(|session| session.script().into()),
             recent: self.recent.lock().unwrap().projects().to_vec(),
             recovery: self.recovery.notice(),
+            settings: self.settings.get(),
+            shortcut_problems: self.shortcut_problems.get(),
         }
     }
 
@@ -168,8 +192,7 @@ impl State {
     }
 
     pub fn blackout(&self) -> bool {
-        let open = self.open.lock().unwrap();
-        open.as_ref().is_some_and(|open| open.session.blackout())
+        panic::blackout(self)
     }
 
     pub fn locked(&self) -> bool {

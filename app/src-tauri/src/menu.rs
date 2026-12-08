@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering::Relaxed;
 
 use tauri::{
-    AppHandle, Manager, Wry,
+    AppHandle, Emitter, Manager, Wry,
     menu::{
         AboutMetadata, CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder,
         SubmenuBuilder,
@@ -38,6 +38,12 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let app_menu = SubmenuBuilder::new(app, "Iridian")
         .about(Some(AboutMetadata::default()))
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("settings", "Settings…")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?,
+        )
         .separator()
         .services()
         .separator()
@@ -114,17 +120,14 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "open" => project::choose(app),
+        "settings" => drop(app.emit("settings", ())),
         "close" => project::close(app),
         "blackout" => {
-            let state = app.state::<State>();
-            let on = !state.blackout();
-            panic::set_blackout(state, on);
+            panic::toggle_blackout(&app.state::<State>());
         }
         "release-all" => panic::release_all(app.state::<State>()),
         "outputs-enabled" => {
-            let state = app.state::<State>();
-            let enabled = !state.outputs_enabled.load(Relaxed);
-            panic::set_outputs_enabled(state, enabled);
+            panic::toggle_outputs(&app.state::<State>());
         }
         "lock" => {
             let locked = app.state::<State>().locked();

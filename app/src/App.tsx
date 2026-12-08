@@ -12,6 +12,7 @@ import { applyDefaultLayout, panelComponents, showPanel } from './panels'
 import { PanelMenu } from './PanelMenu'
 import { PanicControls } from './PanicControls'
 import { RecoveryBanner } from './Recovery'
+import { Settings } from './Settings'
 import { LockBanner, LockButton } from './ShowLock'
 import { StatusBar } from './StatusBar'
 import { Welcome } from './Welcome'
@@ -50,6 +51,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
         {!project && <Welcome />}
       </main>
       <StatusBar api={api} />
+      <Settings />
     </div>
   )
 }

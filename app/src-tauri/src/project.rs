@@ -4,7 +4,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{
+            AtomicU64,
+            Ordering::{Relaxed, SeqCst},
+        },
     },
 };
 
@@ -14,7 +17,7 @@ use iridian_show::{OpenError, Session, SessionOptions};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use crate::{activity::Activity, menu, recovery::Saved, state::State};
+use crate::{activity::Activity, menu, recovery::Saved, shortcuts, state::State};
 
 /// A project while it is open.
 pub struct Open {
@@ -71,13 +74,14 @@ fn open_from(app: &AppHandle, project: PathBuf, saved: Option<Arc<Saved>>) {
 }
 
 fn replace(state: &State, project: &Path, saved: Option<&Saved>) -> Result<(), OpenError> {
-    let mut open = state.open.lock().unwrap();
+    // Not `open`, as opening one can take long, and others may be in a hurry.
+    let _opening = state.opening.lock().unwrap();
     // Most of what can go wrong does so here, while the old one is still open.
     if saved.is_none_or(|saved| saved.show.code.is_none()) {
         Manifest::load(project)?;
     }
     // Closed first, so that the two never send at the same time.
-    *open = None;
+    take(state);
     static LAST_ID: AtomicU64 = AtomicU64::new(0);
     let id = LAST_ID.fetch_add(1, Relaxed) + 1;
     if let Some(saved) = saved {
@@ -105,7 +109,11 @@ fn replace(state: &State, project: &Path, saved: Option<&Saved>) -> Result<(), O
         let message = format!("Could not save the recent projects: {error}");
         state.log.write(LogLevel::Warn, message);
     }
-    *open = Some(Open {
+    let panic = session.panic_controls();
+    state.panic.store(Some(Arc::new(panic.clone())));
+    // It may have been changed meanwhile.
+    panic.set_outputs_enabled(state.outputs_enabled.load(SeqCst));
+    *state.open.lock().unwrap() = Some(Open {
         id,
         session,
         _activity: Activity::begin(),
@@ -113,14 +121,22 @@ fn replace(state: &State, project: &Path, saved: Option<&Saved>) -> Result<(), O
     Ok(())
 }
 
+/// Closes the project, if one is open.
+fn take(state: &State) {
+    let open = state.open.lock().unwrap().take();
+    // Until now, it may still be sending.
+    drop(open);
+    state.panic.store(None);
+}
+
 pub fn close(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<State>();
-        let mut open = state.open.lock().unwrap();
-        open.take();
+        let opening = state.opening.lock().unwrap();
+        take(&state);
         state.recovery.closed();
-        drop(open);
+        drop(opening);
         changed(&app);
     });
 }
@@ -137,6 +153,7 @@ pub fn clear_recent(app: &AppHandle) {
 /// Shows in the menu and the window's title what is open.
 fn changed(app: &AppHandle) {
     menu::update(app);
+    shortcuts::update(app);
     let state = app.state::<State>();
     let open = state.open.lock().unwrap();
     let title = match &*open {
