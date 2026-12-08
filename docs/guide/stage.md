@@ -66,7 +66,7 @@ The fixture's `position` is then below the truss, at a distance that leaves room
 
 The view shows what the lights are told to do after everything has been merged: cues, effects, the programmer, the grand master and blackout. What you write to a fixture's raw channels shows, too, as far as its definition says what they do. A blackout sends 0 to pan and tilt as well, so heads turn. It also shows this if outputs are off.
 
-- fixture bodies: generic shapes per fixture type,
+- fixture bodies: the [model](fixture-libraries.md#3d-models) of the fixture if its definition has one, or else a generic shape for its type,
 - beams with colour, intensity, zoom, pan/tilt, and basic gobo and prism approximation,
 - shadows of the stage, models and fixtures, in the haze and on things. What is less than half a metre from a light, such as the truss that it hangs from, does not block it,
 - hazer output as increased beam visibility, on top of what **View → Haze** says,

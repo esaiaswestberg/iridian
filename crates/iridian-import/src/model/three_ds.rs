@@ -78,6 +78,7 @@ fn mesh(model: &mut Model, data: &[u8], colors: &HashMap<&[u8], [f32; 4]>) -> Re
             }));
         }
         model.add(
+            super::Joint::Base,
             own.into_iter(),
             &[],
             indices.into_iter(),

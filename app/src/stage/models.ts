@@ -10,7 +10,14 @@ import {
   MeshLambertMaterial,
   RepeatWrapping,
   SRGBColorSpace,
+  Vector3,
 } from 'three'
+import type { StageModel } from '../core'
+
+/** What a part of a fixture turns along with. */
+export const joints = ['base', 'yoke', 'head'] as const
+
+export type Joint = (typeof joints)[number]
 
 /** Something to see. */
 export interface Model {
@@ -20,20 +27,73 @@ export interface Model {
   textures: DataTexture[]
   /** The corners of triangles that cast shadows, and how far from the others they can be. */
   outline: { corners: Float32Array; slack: number }
+  /** What each group turns along with, if it is that of a fixture. */
+  joints: Joint[]
+  /** Where light comes out, if it is. */
+  lens: { joint: Joint; position: Vector3; width: number } | undefined
+  /** Frees what was made of it. */
+  onDispose?: () => void
 }
 
 /** How many numbers there are before all else. */
-const HEADER = 6
-/** Of each part of a model: how many indices it has, its colour, its image, and where that has holes. */
-const PART = 7
+const HEADER = 11
+/** Of each part of a model: how many indices it has, its colour, its image, where that has holes, and its joint. */
+const PART = 8
 /** Of each image. */
 const IMAGE = 2
 /** How much of one there is to see if it is translucent. */
 const TRANSLUCENT = 0.3
 
 /** Asks for a model by its number. */
-export async function fetchModel(number: number): Promise<Model> {
+async function fetchModel(number: number): Promise<Model> {
   return unpack(await invoke<ArrayBuffer>('model', { number }))
+}
+
+/** Gets models, and keeps them for as long as they are needed. */
+export class Models {
+  /** By their number. Those without a model have been asked for. */
+  readonly #models = new Map<number, { model?: Model }>()
+  #wanted: readonly StageModel[] = []
+  readonly #onChange: () => void
+
+  /** Calls back if a model appears later on. */
+  constructor(onChange: () => void) {
+    this.#onChange = onChange
+  }
+
+  /** Says which models there are. They are asked for if they are not known. */
+  set(models: readonly StageModel[]) {
+    this.#wanted = models
+    const numbers = new Set(models.map(({ number }) => number))
+    for (const [number, { model }] of this.#models) {
+      if (numbers.has(number)) continue
+      this.#models.delete(number)
+      if (model) disposeModel(model)
+    }
+    for (const number of numbers) {
+      if (number !== null && !this.#models.has(number)) this.#fetch(number)
+    }
+  }
+
+  /** The one of a file, if it is there. */
+  get(file: string, fixture: boolean): Model | undefined {
+    const wanted = this.#wanted.find((model) => model.file === file && model.fixture === fixture)
+    return this.#models.get(wanted?.number ?? -1)?.model
+  }
+
+  #fetch(number: number) {
+    const entry: { model?: Model } = {}
+    this.#models.set(number, entry)
+    fetchModel(number).then(
+      (model) => {
+        // It may not be needed any more.
+        if (this.#models.get(number) !== entry) return disposeModel(model)
+        entry.model = model
+        this.#onChange()
+      },
+      (error: unknown) => console.error('Could not get a model:', error),
+    )
+  }
 }
 
 /** Makes sense of what the core sends. See src-tauri/src/models.rs. */
@@ -41,6 +101,8 @@ function unpack(buffer: ArrayBuffer): Model {
   const header = new Uint32Array(buffer, 0, HEADER)
   const [corners = 0, count = 0, parts = 0, images = 0, outlined = 0] = header
   const [slack = 0] = new Float32Array(buffer, 20, 1)
+  const lensJoint = joints[new Int32Array(buffer, 24, 1)[0] ?? -1]
+  const [x, y, z, width = 0] = new Float32Array(buffer, 28, 4)
   // Where the next numbers are.
   let at = HEADER + parts * PART + images * IMAGE
   const next = (length: number) => {
@@ -68,6 +130,7 @@ function unpack(buffer: ArrayBuffer): Model {
     textures.push(texture(pixels, width, height))
   }
   const materials: MeshLambertMaterial[] = []
+  const turns: Joint[] = []
   let first = 0
   for (let i = 0; i < parts; i++) {
     const part = (HEADER + i * PART) * 4
@@ -75,6 +138,7 @@ function unpack(buffer: ArrayBuffer): Model {
     const [red = 0, green = 0, blue = 0, opacity = 1] = new Float32Array(buffer, part + 4, 4)
     const [image = -1] = new Int32Array(buffer, part + 20, 1)
     const [cutoff = 0] = new Float32Array(buffer, part + 24, 1)
+    turns.push(joints[new Uint32Array(buffer, part + 28, 1)[0] ?? 0] ?? 'base')
     geometry.addGroup(first, length, i)
     first += length
     const material = new MeshLambertMaterial({
@@ -93,7 +157,14 @@ function unpack(buffer: ArrayBuffer): Model {
     materials.push(material)
   }
   geometry.computeBoundingSphere()
-  const model = { geometry, materials, textures, outline: { corners: outline, slack } }
+  const model: Model = {
+    geometry,
+    materials,
+    textures,
+    outline: { corners: outline, slack },
+    joints: turns,
+    lens: lensJoint && { joint: lensJoint, position: new Vector3(x, y, z), width },
+  }
   showThrough(model, false)
   return model
 }
@@ -133,7 +204,9 @@ export function showThrough({ materials }: Model, translucent: boolean) {
   }
 }
 
-export function disposeModel({ geometry, materials, textures }: Model) {
+function disposeModel(model: Model) {
+  const { geometry, materials, textures, onDispose } = model
+  onDispose?.()
   geometry.dispose()
   for (const texture of textures) texture.dispose()
   for (const material of materials) material.dispose()

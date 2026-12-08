@@ -186,3 +186,36 @@ fn a_large_model_does_not_delay_the_output() {
     loaded(&rig, &session, 300_000);
     assert_eq!(session.engine_stats().skipped, 0);
 }
+
+#[test]
+fn fixtures_can_have_models() {
+    let rig = Rig::new(
+        "import { defineFixture, fixture } from '@iridian/sdk'
+const Own = defineFixture({
+  name: 'Own', manufacturer: 'Test', shape: 'par', physical: { model: './own.obj' },
+  modes: { '1ch': [{ name: 'Dimmer', attribute: 'dimmer' }] },
+})
+fixture(Own, { id: 'own1', patch: '1.101' })
+fixture(Own, { id: 'own2', patch: '1.102' })
+a.dimmer.set(1)",
+    );
+    rig.save_file("src/own.obj", TWO);
+    let session = rig.open();
+    let first = loaded(&rig, &session, 2);
+    let models = session.models();
+    assert_eq!(models.len(), 1);
+    assert_eq!((&*models[0].file, models[0].fixture), ("src/own.obj", true));
+
+    // As with other models, it stays as it is in Show Lock.
+    session.set_locked(true);
+    let start = Instant::now();
+    while !session.lock().locked {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    rig.save_file("src/own.obj", TRIANGLE);
+    std::thread::sleep(LONG_ENOUGH);
+    assert_eq!(loaded(&rig, &session, 2), first);
+    session.apply_changes();
+    loaded(&rig, &session, 1);
+}

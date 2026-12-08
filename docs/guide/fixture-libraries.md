@@ -74,6 +74,15 @@ A package may include glTF models. A definition's `physical.model` that starts w
 physical: { model: '../models/mac-aura.glb' }
 ```
 
+## 3D models
+
+The view shows a fixture as its model, if its definition has one: `physical.model` is the path of a glTF file (`.glb` or `.gltf`). GDTF files bring theirs along. You can also make one, in Blender for example:
+
+- It is in metres, with Y up, hangs, and points down. Its origin is where the pan and tilt axes cross, which is the fixture's position.
+- What is in a node called `yoke` turns with the pan, what is in `head` turns with the tilt as well, and everything else stays where it is.
+- An empty node called `lens` is where light comes out. Its scale is how wide the lens is, in metres.
+- Up to 3000 triangles are shown as they are. Larger models are simplified. Images on them are not shown.
+
 ## Why convert to code?
 
 Converted definitions are committed with the project, so a show never depends on a library website being online, and any manual fix you make to a definition is versioned. Re-importing shows a diff before overwriting.

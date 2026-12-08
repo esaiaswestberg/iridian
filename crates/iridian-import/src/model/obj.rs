@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use super::{GREY, MOST_TRIANGLES, Model, Surface, images::Images, read};
+use super::{GREY, Joint, MOST_TRIANGLES, Model, Surface, images::Images, read};
 
 pub fn load(path: &Path) -> Result<Model, String> {
     let bytes = read(path)?;
@@ -54,7 +54,13 @@ pub fn load(path: &Path) -> Result<Model, String> {
         let (positions, _) = mesh.positions.as_chunks::<3>();
         if image.is_none() {
             let positions = positions.iter().copied();
-            model.add(positions, &[], mesh.indices.into_iter(), surface)?;
+            model.add(
+                Joint::Base,
+                positions,
+                &[],
+                mesh.indices.into_iter(),
+                surface,
+            )?;
             continue;
         }
         surface.image = image;
@@ -70,7 +76,7 @@ pub fn load(path: &Path) -> Result<Model, String> {
             uvs.push([u, 1.0 - v]);
         }
         let count = corners.len() as u32;
-        model.add(corners.into_iter(), &uvs, 0..count, surface)?;
+        model.add(Joint::Base, corners.into_iter(), &uvs, 0..count, surface)?;
     }
     Ok(model)
 }

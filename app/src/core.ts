@@ -178,6 +178,8 @@ export type StageElement = { name: string | null } & (
 /** A 3D model that is on the stage. Matches `ModelView` in src-tauri/src/models.rs. */
 export interface StageModel {
   file: string
+  /** Whether it is that of fixtures. Such a model is simpler. */
+  fixture: boolean
   /** What to ask for it with. It is another one once the file has changed. `null` if it has not been loaded. */
   number: number | null
   /** Why it cannot be shown. */
@@ -209,6 +211,8 @@ export interface SceneFixture {
   shape: Shape
   /** Width, height and depth, in metres, if they are known. */
   dimensions: Vector | null
+  /** The file with its 3D model, if it has one. */
+  model: string | null
   position: Vector
   /** In degrees, around its own Y axis, then X, then Z. */
   rotation: Vector
