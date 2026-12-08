@@ -18,7 +18,7 @@ iridian/
 │   ├── iridian-audio/
 │   ├── iridian-project/
 │   ├── iridian-show/
-│   └── iridian-cli/           # headless runner for tests/benchmarks: `iridian run <project> --offline`
+│   └── iridian-cli/           # headless runner for tests/benchmarks: `iridian run <project> --offline`, `iridian import <file>`
 ├── app/
 │   ├── src-tauri/             # iridian-app crate (Tauri)
 │   └── src/                   # web UI
