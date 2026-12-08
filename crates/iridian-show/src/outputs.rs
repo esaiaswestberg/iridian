@@ -11,7 +11,7 @@ use iridian_core::UniverseId;
 use iridian_io_dmx::{
     Output, OutputStatus, Outputs,
     artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, ArtNetRdm, PortAddress},
-    rdm::{Controller, RdmState},
+    rdm::{Controller, RdmState, Setting, Uid},
     sacn::{self, SacnConfig, SacnOutput, SacnTarget},
     usb::{UsbKind, UsbOutput},
 };
@@ -340,6 +340,29 @@ impl OutputManager {
             {
                 rdm.search();
             }
+        }
+    }
+
+    /// Changes something on an RDM device, or just asks it about itself again.
+    pub fn tell_rdm(
+        &self,
+        universe: UniverseId,
+        uid: Uid,
+        setting: Option<Setting>,
+    ) -> Result<(), String> {
+        let mut controllers = self.running.iter().filter_map(|running| {
+            let rdm = running.rdm.as_ref().filter(|_| running.config.enabled())?;
+            let devices = rdm.state().devices;
+            let has = devices
+                .iter()
+                .any(|d| d.uid == uid && d.universe == universe);
+            has.then_some(rdm)
+        });
+        let rdm = controllers.next();
+        let rdm = rdm.ok_or("This device is not there any more, or its output is off")?;
+        match setting {
+            Some(setting) => rdm.set(universe, uid, setting),
+            None => rdm.read(universe, uid),
         }
     }
 

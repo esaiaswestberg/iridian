@@ -27,7 +27,7 @@ Each driver runs on its own thread with a bounded queue of size 1, so a stale fr
 
 ### RDM
 
-Outputs that can do RDM (Art-Net, Enttec Pro and DMXking) also have an `RdmTransport`, which finds devices and sends them requests. A `Controller` uses it on a thread of its own, and keeps what is known about the devices. Over USB, RDM shares the line with the channels, so the output's thread sends one message every few frames ([ADR-0023](../adr/0023-rdm.md)). Art-Net nodes look for devices themselves (ArtTodControl, ArtTodRequest, ArtTodData), and pass on messages (ArtRdm).
+Outputs that can do RDM (Art-Net, Enttec Pro and DMXking) also have an `RdmTransport`, which finds devices and sends them requests. A `Controller` uses it on a thread of its own, and keeps what is known about the devices. What is changed on a device is read back, so it shows what the device did rather than what it was told. Over USB, RDM shares the line with the channels, so the output's thread sends one message every few frames ([ADR-0023](../adr/0023-rdm.md)). Art-Net nodes look for devices themselves (ArtTodControl, ArtTodRequest, ArtTodData), and pass on messages (ArtRdm).
 
 There are simulated devices for tests ([`simulator.rs`](../../crates/iridian-io-dmx/src/rdm/simulator.rs)), and for trying it out:
 

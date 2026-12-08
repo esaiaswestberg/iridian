@@ -44,8 +44,20 @@ fn main() -> io::Result<()> {
     ];
     for (uid, model, address, personalities) in pro_devices {
         pro_line.add(uid, model, address, personalities);
-        pro_line.change(uid, |device| device.manufacturer = "Generic".into());
+        pro_line.change(uid, |device| {
+            device.manufacturer = "Generic".into();
+            device.temperature = Some(418);
+        });
     }
+
+    // Something to look at.
+    node_line.change(Uid::new(0x7ff1, 2), |device| device.temperature = Some(870));
+    node_line.change(Uid::new(0x7ff1, 2), |device| {
+        device.messages = vec![(3, 0x21)]
+    });
+    node_line.change(Uid::new(0x7ff2, 0x10), |device| {
+        device.messages = vec![(4, 0x52)]
+    });
 
     let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, PORT);
     let lines = BTreeMap::from([(0, node_line.clone())]);

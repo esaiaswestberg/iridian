@@ -7,10 +7,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use iridian_core::UniverseId;
 use iridian_show::{
     Log, RdmInfo, Session,
     rdm::{
-        Uid,
+        Setting, Uid,
         simulator::{SimulatedLine, SimulatedPro},
     },
 };
@@ -68,4 +69,21 @@ fn devices_are_found_while_the_show_runs() {
         .map(|d| (d.uid, &*d.model))
         .collect();
     assert_eq!(devices, [(SPOT, "Spot"), (WASH, "Wash")]);
+
+    let universe = UniverseId::new(1).unwrap();
+    session
+        .set_rdm(universe, WASH, Setting::Address(0))
+        .unwrap_err();
+    session
+        .set_rdm(universe, WASH, Setting::Address(200))
+        .unwrap();
+    wait(&session, "the address changes", |info| {
+        info.state.devices[1].info.unwrap().address == Some(200)
+    });
+    line.change(WASH, |device| assert_eq!(device.address, 200));
+    line.change(SPOT, |device| device.label = "Left".into());
+    session.read_rdm(universe, SPOT).unwrap();
+    wait(&session, "the label is read", |info| {
+        info.state.devices[0].label == "Left"
+    });
 }

@@ -87,6 +87,8 @@ On outputs that support it (Enttec Pro, Art-Net, and the first port of DMXking i
 
 The **RDM panel** lists discovered devices next to the patch and flags mismatches (wrong address or mode, unpatched devices). It can generate the `fixture()` code for unpatched devices.
 
+A device that will not do what it is told, or says so but does not, has that next to it.
+
 Devices are only looked for when you say so. That changes nothing on them, and the lights go on meanwhile. Over USB, it takes some seconds, and fewer frames may be sent during that time, as RDM needs the same cable.
 
 > RDM has been tested with simulated devices only, and not on any real interface or fixture ([#284](https://github.com/esaiaswestberg/iridian/issues/284)).

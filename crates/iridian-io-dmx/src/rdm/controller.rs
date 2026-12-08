@@ -9,7 +9,9 @@ use std::{
     },
 };
 
-use super::{Device, Gate, Permit, RdmError, RdmTransport, client::Client};
+use iridian_core::UniverseId;
+
+use super::{Device, Gate, Permit, RdmError, RdmTransport, Setting, Uid, client::Client};
 
 /// What is known about the devices of an output.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -28,6 +30,8 @@ pub struct RdmState {
 
 enum Command {
     Search,
+    Read(UniverseId, Uid),
+    Set(UniverseId, Uid, Setting),
 }
 
 struct Shared {
@@ -82,6 +86,42 @@ impl Controller {
     }
 }
 
+impl Controller {
+    /// Asks a device about itself again.
+    pub fn read(&self, universe: UniverseId, uid: Uid) -> Result<(), String> {
+        self.tell(universe, uid, |_| Ok(Command::Read(universe, uid)))
+    }
+
+    /// Changes something on a device. If that fails later, it has a problem.
+    pub fn set(&self, universe: UniverseId, uid: Uid, setting: Setting) -> Result<(), String> {
+        self.tell(universe, uid, |device| {
+            device.check(&setting)?;
+            Ok(Command::Set(universe, uid, setting))
+        })
+    }
+
+    fn tell(
+        &self,
+        universe: UniverseId,
+        uid: Uid,
+        command: impl FnOnce(&Device) -> Result<Command, String>,
+    ) -> Result<(), String> {
+        let command = self.shared.change(|state| {
+            let device = find(state, universe, uid).ok_or("This device is not there any more")?;
+            let command = command(device)?;
+            device.busy += 1;
+            Ok::<_, String>(command)
+        })?;
+        let _ = self.commands.send(command);
+        Ok(())
+    }
+}
+
+fn find(state: &mut RdmState, universe: UniverseId, uid: Uid) -> Option<&mut Device> {
+    let mut devices = state.devices.iter_mut();
+    devices.find(|device| device.uid == uid && device.universe == universe)
+}
+
 impl Drop for Controller {
     fn drop(&mut self) {
         // The thread ends by itself soon. Nobody has to wait for a device that does not answer.
@@ -112,8 +152,24 @@ impl Worker {
                         state.error = result.err().map(|error| error.to_string());
                     });
                 }
+                Command::Read(universe, uid) => {
+                    self.with_device(universe, uid, |device, client| device.read(client));
+                    self.done(universe, uid);
+                }
+                Command::Set(universe, uid, setting) => {
+                    self.with_device(universe, uid, |device, client| device.set(client, &setting));
+                    self.done(universe, uid);
+                }
             }
         }
+    }
+
+    fn done(&self, universe: UniverseId, uid: Uid) {
+        self.shared.change(|state| {
+            if let Some(device) = find(state, universe, uid) {
+                device.busy = device.busy.saturating_sub(1);
+            }
+        });
     }
 
     fn search(&mut self) -> Result<(), RdmError> {
@@ -138,24 +194,40 @@ impl Worker {
             state.devices.clone()
         });
         for device in devices {
-            self.read(device);
+            self.with_device(device.universe, device.uid, |device, client| {
+                device.read(client)
+            });
             shared.permit.check()?;
         }
         Ok(())
     }
 
-    fn read(&mut self, mut device: Device) {
+    /// Does something with a device, and remembers what is known about it then.
+    fn with_device(
+        &mut self,
+        universe: UniverseId,
+        uid: Uid,
+        action: impl FnOnce(&mut Device, &mut Client),
+    ) {
+        let known = self
+            .shared
+            .change(|state| find(state, universe, uid).cloned());
+        let Some(mut device) = known else { return };
         let mut client = Client {
             transport: &mut *self.transport,
             permit: &self.shared.permit,
             transaction: &mut self.transaction,
-            universe: device.universe,
-            uid: device.uid,
+            universe,
+            uid,
         };
-        device.read(&mut client);
+        let done = catch_unwind(AssertUnwindSafe(|| action(&mut device, &mut client)));
+        if done.is_err() {
+            device.problem = Some(RdmError::Unavailable("it crashed".into()));
+        }
         self.shared.change(|state| {
-            let same = |d: &&mut Device| d.uid == device.uid && d.universe == device.universe;
-            if let Some(old) = state.devices.iter_mut().find(same) {
+            if let Some(old) = find(state, universe, uid) {
+                // More may have been asked of it meanwhile.
+                device.busy = old.busy;
                 *old = device;
             }
         });

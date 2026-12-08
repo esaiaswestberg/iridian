@@ -7,6 +7,7 @@ pub mod message;
 mod search;
 #[cfg(any(test, feature = "simulator"))]
 pub mod simulator;
+mod status;
 mod uid;
 
 use std::{
@@ -20,8 +21,9 @@ use std::{
 use iridian_core::UniverseId;
 
 pub use controller::{Controller, RdmState};
-pub use device::{Device, DeviceInfo, Personality};
+pub use device::{Device, DeviceInfo, Personality, Setting};
 pub(crate) use search::{Heard, Line, search};
+pub use status::{Sensor, Severity, StatusMessage};
 pub use uid::Uid;
 
 use message::{Message, Request};
@@ -36,6 +38,9 @@ pub enum RdmError {
     Refused(u16),
     #[error("its answer makes no sense")]
     Nonsense,
+    /// It said that it would.
+    #[error("the device did not change it")]
+    Ignored,
     /// There is no way to ask anything at the moment.
     #[error("{0}")]
     Unavailable(String),
