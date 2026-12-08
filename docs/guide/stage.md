@@ -52,7 +52,7 @@ All of these are in `stage` as well, such as `stage.truss()`. They are only ther
 - `scale` is how many metres the model's unit is, such as `0.001` for millimetres.
 - `up: 'z'` is for models from programs in which Z points up, like many for CAD. In Iridian and in glTF, Y does.
 
-Models have the colours and images of their materials. Images have to be PNG or JPEG files, and are shown with up to 1024 pixels along each side. Without one of them, the rest of the model still shows, and the Log says why. Models can have up to 2 million triangles, and must not be compressed. If one cannot be shown, the Log and the view say why, and everything else is still there. When the file, or one that it needs, changes the model is loaded again, or with [Show Lock](show-lock.md) once changes are applied.
+Models have the colours and images of their materials. Images have to be PNG or JPEG files, and are shown with up to 1024 pixels along each side. Without one of them, the rest of the model still shows, and the Log says why. Models can have up to 2 million triangles. glTF can be compressed with Draco or Meshopt, but not its images with Basis Universal. If one cannot be shown, the Log and the view say why, and everything else is still there. When the file, or one that it needs, changes the model is loaded again, or with [Show Lock](show-lock.md) once changes are applied.
 
 Fixtures can be positioned relative to geometry:
 
