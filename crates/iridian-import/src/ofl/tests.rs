@@ -134,6 +134,23 @@ fn colours_come_from_presets_only_if_there_is_nothing_better() {
 }
 
 #[test]
+fn only_wheels_with_gobos_are_gobos() {
+    let json = r#"{ "name": "Spot", "wheels": {
+            "Colors": { "slots": [{ "type": "Open" }, { "type": "Color", "name": "Congo" }] },
+            "Animation": { "slots": [{ "type": "Open" }, { "type": "AnimationGoboStart" }, { "type": "AnimationGoboEnd" }] },
+            "Gobos": { "slots": [{ "type": "Open" }, { "type": "Gobo", "name": "Dots" }] } },
+        "availableChannels": { "Colors": CHANNEL, "Animation": CHANNEL, "Gobos": CHANNEL },
+        "modes": [{ "name": "m", "channels": ["Colors", "Animation", "Gobos"] }] }"#;
+    let channel = r#"{ "capabilities": [
+        { "dmxRange": [0, 99], "type": "WheelSlot", "slotNumber": 1 },
+        { "dmxRange": [100, 255], "type": "WheelSlot", "slotNumber": 2 } ] }"#;
+    let spot = import(&json.replace("CHANNEL", channel));
+    let attributes: Vec<_> = channels(&spot).iter().map(|c| c.attribute).collect();
+    // The file doesn't say what Congo looks like.
+    assert_eq!(attributes, [None, None, Some(AttributePath::Gobo)]);
+}
+
+#[test]
 fn groups_of_pixels_are_cells_too() {
     let json = r#"{ "name": "Bar",
         "physical": { "dimensions": [400, 50, 50] },

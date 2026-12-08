@@ -528,10 +528,16 @@ impl Converter<'_> {
         let name = clean(channel.name.as_deref().unwrap_or(key));
         let resolution = channel.resolution();
         let mut categories = self.fixture.categories.iter();
+        let fixture = self.fixture;
+        let is_gobo = |wheel: &str| {
+            let mut slots = fixture.wheels.get(wheel).into_iter().flat_map(|w| &w.slots);
+            slots.any(|slot| slot.kind == "Gobo")
+        };
         let mut context = Context {
             blows: categories.any(|name| matches!(&**name, "Hazer" | "Smoke" | "Fan")),
             physical: &self.physical,
             wheels: &mut self.wheels,
+            is_gobo: &is_gobo,
             notes: &mut self.notes,
         };
         let Converted {
