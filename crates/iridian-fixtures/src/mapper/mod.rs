@@ -121,10 +121,6 @@ const ZOOM: [f32; 2] = [5.0, 50.0];
 /// How fast a strobe is, in hertz, if the definition does not say.
 const STROBE: Span = ([1, 255], [1.0, 20.0]);
 
-/// How far fixtures usually turn, in degrees.
-const PAN_RANGE: f64 = 540.0;
-const TILT_RANGE: f64 = 270.0;
-
 /// The colour temperature of white light without a filter, in kelvin.
 const NEUTRAL: f32 = 6500.0;
 
@@ -195,13 +191,8 @@ impl Mapper {
                 Some(path @ (AttributePath::Pan | AttributePath::Tilt)) => {
                     let physical = &definition.physical;
                     let (range, invert) = match path {
-                        AttributePath::Pan => {
-                            (physical.pan_range.unwrap_or(PAN_RANGE), options.invert_pan)
-                        }
-                        _ => (
-                            physical.tilt_range.unwrap_or(TILT_RANGE),
-                            options.invert_tilt,
-                        ),
+                        AttributePath::Pan => (physical.pan_range(), options.invert_pan),
+                        _ => (physical.tilt_range(), options.invert_tilt),
                     };
                     mapper.angles.push(Angle {
                         attribute: path.attribute(),

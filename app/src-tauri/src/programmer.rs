@@ -27,11 +27,7 @@ pub struct AttributeView {
 impl AttributeView {
     pub fn new(fixture: &Fixture, attribute: Attribute) -> Self {
         let physical = &fixture.definition.physical;
-        // As in crates/iridian-fixtures/src/mapper/mod.rs.
-        let angle = |range: Option<f64>, usual| {
-            let range = range.unwrap_or(usual);
-            [-range / 2.0, range / 2.0]
-        };
+        let angle = |range: f64| [-range / 2.0, range / 2.0];
         Self {
             name: attribute,
             kind: match attribute.kind() {
@@ -41,8 +37,8 @@ impl AttributeView {
                 AttributeKind::Slot | AttributeKind::Action => "options",
             },
             range: match attribute {
-                Attribute::Pan => angle(physical.pan_range, 540.0),
-                Attribute::Tilt => angle(physical.tilt_range, 270.0),
+                Attribute::Pan => angle(physical.pan_range()),
+                Attribute::Tilt => angle(physical.tilt_range()),
                 Attribute::Zoom => match physical.beam_angle {
                     Some(BeamAngle::Zoom(range)) => range,
                     _ => [0.0, 90.0],

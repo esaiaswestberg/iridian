@@ -92,6 +92,17 @@ pub struct Physical {
     pub model: Option<String>,
 }
 
+impl Physical {
+    /// How far it can pan from one end to the other, in degrees, or how far fixtures usually can.
+    pub fn pan_range(&self) -> f64 {
+        self.pan_range.unwrap_or(540.0)
+    }
+
+    pub fn tilt_range(&self) -> f64 {
+        self.tilt_range.unwrap_or(270.0)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum BeamAngle {
@@ -176,6 +187,27 @@ impl CellLayout {
             Self::Positions { positions } => positions.len(),
         }
     }
+
+    /// Where they are, in metres from the fixture's centre. This matches `cellPositions` in the SDK.
+    pub fn positions(&self) -> Vec<[f64; 3]> {
+        let (columns, rows, spacing) = match self {
+            Self::Grid {
+                columns,
+                rows,
+                spacing,
+            } => (*columns, *rows, *spacing),
+            Self::Positions { positions } => return positions.clone(),
+        };
+        let middle = |count: u32| (f64::from(count) - 1.0) / 2.0;
+        let cells = (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row)));
+        let place = |(column, row)| {
+            let x = (f64::from(column) - middle(columns)) * spacing;
+            // The top is what is up once the fixture is tilted to face the audience.
+            let z = (middle(rows) - f64::from(row)) * spacing;
+            [x, 0.0, z]
+        };
+        cells.map(place).collect()
+    }
 }
 
 /// One channel of a fixture.
@@ -231,4 +263,29 @@ pub enum RangeValue {
     Number(f64),
     /// From the first to the last value.
     Span([f64; 2]),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cells_of_a_grid_are_around_its_centre() {
+        let grid = CellLayout::Grid {
+            columns: 2,
+            rows: 3,
+            spacing: 0.5,
+        };
+        assert_eq!(
+            grid.positions(),
+            [
+                [-0.25, 0.0, 0.5],
+                [0.25, 0.0, 0.5],
+                [-0.25, 0.0, 0.0],
+                [0.25, 0.0, 0.0],
+                [-0.25, 0.0, -0.5],
+                [0.25, 0.0, -0.5],
+            ]
+        );
+    }
 }
