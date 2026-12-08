@@ -5,13 +5,18 @@ use std::{fmt, fs, io, path::Path};
 use iridian_fixtures::{DefinitionError, FixtureDefinition};
 use iridian_project::files::{self, Saved};
 
-use crate::code::{self, GenerateError};
+use crate::{
+    code::{self, GenerateError},
+    ofl,
+};
 
 /// Where a fixture comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Library {
     /// A definition in Iridian's own format, as JSON.
     Json,
+    /// The Open Fixture Library.
+    Ofl,
 }
 
 impl Library {
@@ -19,6 +24,7 @@ impl Library {
     fn folder(self) -> &'static str {
         match self {
             Self::Json => "json",
+            Self::Ofl => "ofl",
         }
     }
 }
@@ -32,6 +38,37 @@ pub struct Import {
     pub origin: Vec<String>,
     /// What could not be converted.
     pub notes: Vec<String>,
+}
+
+/// What is known from where a file of the Open Fixture Library is.
+struct OflKeys {
+    manufacturer: String,
+    name: String,
+    fixture: String,
+}
+
+impl OflKeys {
+    /// In a copy of the library, there is a file with the names of manufacturers.
+    fn find(path: &Path) -> Option<Self> {
+        let path = path.canonicalize().ok()?;
+        let folder = path.parent()?;
+        let names = fs::read_to_string(folder.with_file_name("manufacturers.json")).ok()?;
+        let names: serde_json::Value = serde_json::from_str(&names).ok()?;
+        let manufacturer = folder.file_name()?.to_str()?.to_owned();
+        let name = names.get(&manufacturer)?.get("name")?.as_str()?.to_owned();
+        Some(Self {
+            manufacturer,
+            name,
+            fixture: path.file_stem()?.to_str()?.to_owned(),
+        })
+    }
+
+    fn origin(&self) -> ofl::Origin<'_> {
+        ofl::Origin {
+            manufacturer: &self.name,
+            keys: Some((&self.manufacturer, &self.fixture)),
+        }
+    }
 }
 
 /// So many notes are in the code. They are all shown when importing.
@@ -49,8 +86,14 @@ pub enum ImportError {
     TooLarge,
     #[error("This kind of file cannot be imported")]
     Unsupported,
+    #[error("The file is damaged, or something else than it seems to be: {0}")]
+    Damaged(String),
+    #[error("This is just another name for {0}. Import that instead")]
+    Redirect(String),
     #[error(transparent)]
     Invalid(#[from] DefinitionError),
+    #[error(transparent)]
+    Generate(#[from] GenerateError),
 }
 
 impl Import {
@@ -62,14 +105,23 @@ impl Import {
         }
         let extension = path.extension().unwrap_or_default().to_string_lossy();
         match &*extension.to_lowercase() {
-            "json" => Ok(Self {
-                library: Library::Json,
-                definition: FixtureDefinition::from_json(&fs::read_to_string(path)?)?,
-                origin: vec![],
-                notes: vec![],
-            }),
+            "json" => Self::from_json(&fs::read_to_string(path)?, path),
             _ => Err(ImportError::Unsupported),
         }
+    }
+
+    fn from_json(json: &str, path: &Path) -> Result<Self, ImportError> {
+        let value = serde_json::from_str(json).map_err(|e| ImportError::Damaged(e.to_string()))?;
+        if ofl::is_ofl(&value) {
+            let keys = OflKeys::find(path);
+            return ofl::convert(json, keys.as_ref().map(OflKeys::origin));
+        }
+        Ok(Self {
+            library: Library::Json,
+            definition: FixtureDefinition::from_json(json)?,
+            origin: vec![],
+            notes: vec![],
+        })
     }
 
     /// Where its code goes, from the project's folder.
