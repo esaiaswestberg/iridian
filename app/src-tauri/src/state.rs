@@ -26,6 +26,7 @@ use crate::{
     recent::Recent,
     status::{EngineView, Meter, ScriptView},
     surfaces,
+    timeline::{TimelineView, Waveforms},
 };
 
 /// How often the UI is told what has changed.
@@ -48,6 +49,7 @@ pub struct State {
     pub type_checker: Option<TypeChecker>,
     /// For the editor.
     pub language_server: Mutex<Option<LanguageServer>>,
+    pub waveforms: Waveforms,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -56,7 +58,7 @@ struct Ui {
     channel: Channel<Event>,
     last: Option<Snapshot>,
     playback: Option<PlaybackView>,
-    /// What the rig was made from.
+    /// What the rig and the timeline were made from.
     show: Option<Arc<ShowGraph>>,
     /// The number of the last log record.
     logged: u64,
@@ -91,6 +93,7 @@ pub enum Event {
     /// Boxed, as it is much larger than the others.
     State(Box<Snapshot>),
     Rig(RigView),
+    Timeline(TimelineView),
     Playback(PlaybackView),
     Log(Vec<LogRecord>),
 }
@@ -108,6 +111,7 @@ impl State {
             surfaces: Mutex::new(None),
             type_checker,
             language_server: Mutex::new(None),
+            waveforms: Waveforms::default(),
             ui: Mutex::new(None),
         }
     }
@@ -176,6 +180,8 @@ impl State {
         if show.as_ref().map(Arc::as_ptr) != ui.show.as_ref().map(Arc::as_ptr) {
             let rig = show.as_deref().map(RigView::from).unwrap_or_default();
             let _ = ui.channel.send(Event::Rig(rig));
+            let timeline = show.as_deref().map(TimelineView::from).unwrap_or_default();
+            let _ = ui.channel.send(Event::Timeline(timeline));
             ui.show = show;
         }
         // Apart from the rest, as it changes all the time.

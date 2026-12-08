@@ -190,21 +190,75 @@ export interface CueStack {
   progress: number
 }
 
+/** What is on the timeline. Matches `TimelineView` in src-tauri/src/timeline.rs. All times are in seconds. */
+export interface Timeline {
+  events: TimelineEvent[]
+  markers: Marker[]
+  tempo: TempoMap
+  tracks: Track[]
+}
+
+export interface TimelineEvent {
+  time: number
+  /** If it has one. */
+  end: number | null
+  timecode: string
+  location: Location | null
+}
+
+export interface Marker {
+  name: string
+  time: number
+  timecode: string
+  location: Location | null
+}
+
+export interface TempoMap {
+  changes: {
+    time: number
+    /** How many beats there have been by then. */
+    beat: number
+    bpm: number
+  }[]
+  beatsPerBar: number
+}
+
+export interface Track {
+  file: string
+  start: number
+  location: Location | null
+}
+
+export interface Waveform {
+  duration: number
+  /** The highest of each part of the file, from 0 to 255. */
+  peaks: number[]
+}
+
 /** Matches `PlaybackCommand` in crates/iridian-core/src/playback.rs. */
 export type PlaybackCommand =
   | { type: 'startEffect' | 'stopEffect'; name: string }
   | { type: 'go' | 'back'; stack: string }
   | { type: 'goTo'; stack: string; cue: string }
   | { type: 'releaseStack'; stack: string; fade: number }
+  | { type: 'transportPlay' | 'transportPause' }
+  | { type: 'transportSeek'; to: number }
 
 type CoreEvent =
   | { type: 'state'; data: CoreState }
   | { type: 'rig'; data: Rig }
+  | { type: 'timeline'; data: Timeline }
   | { type: 'playback'; data: Playback }
   | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
+let timeline: Timeline = {
+  events: [],
+  markers: [],
+  tempo: { changes: [], beatsPerBar: 4 },
+  tracks: [],
+}
 let playback: Playback = {
   bpm: 120,
   effects: [],
@@ -236,6 +290,7 @@ export async function connect() {
     const channel = new Channel<CoreEvent>((event) => {
       if (event.type === 'state') state = event.data
       else if (event.type === 'rig') rig = event.data
+      else if (event.type === 'timeline') timeline = event.data
       else if (event.type === 'playback') playback = event.data
       else log = [...log, ...event.data].slice(-LOG_CAPACITY)
       notify()
@@ -256,6 +311,16 @@ export function useCore<T>(select: (state: CoreState) => T): T {
 /** The fixtures and groups of the show. */
 export function useRig() {
   return useSyncExternalStore(subscribe, () => rig)
+}
+
+/** What is on the timeline. */
+export function useTimeline() {
+  return useSyncExternalStore(subscribe, () => timeline)
+}
+
+/** The waveform of a track. */
+export function waveform(file: string) {
+  return invoke<Waveform>('waveform', { file })
 }
 
 /** Part of what is being played. Parts stay the same object only until the next change of any part. */

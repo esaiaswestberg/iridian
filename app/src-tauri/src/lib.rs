@@ -19,6 +19,7 @@ mod recent;
 mod state;
 mod status;
 mod surfaces;
+mod timeline;
 
 use std::path::PathBuf;
 
@@ -63,6 +64,7 @@ pub fn run() {
             state::connect,
             surfaces::operate_controls,
             surfaces::watch_surfaces,
+            timeline::waveform,
         ])
         .on_menu_event(menu::on_event)
         .setup(|app| {
