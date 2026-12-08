@@ -14,7 +14,7 @@ The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../ad
 
 ## Rendering
 
-- **Fixture bodies:** generic parametric meshes per `shape` (yoke + head for moving heads, can for pars, bar with cells, box for hazers), or GDTF or package glTF models. Moving heads use the definition's pan/tilt axis geometry.
+- **Fixture bodies:** generic parametric meshes per `shape` (yoke + head for moving heads, can for pars, bar with cells, box for hazers), as large as the definition says. Lenses glow in the colour of their light. All of it is made of boxes and cans ([`bodies.ts`](../../app/src/stage/bodies.ts)), and each of these is drawn at once with instancing. GDTF or package glTF models are for later.
 - **Beams:** cone geometry with additive blending and a soft-edged volumetric shader. Haze density (from hazers' `fog` attribute plus a global setting) scales beam visibility. Gobos are approximated by a projected texture on the beam's cross-section and on surfaces it hits.
 - **Surfaces:** stage floor, decks and walls receive light-cone projections (cheap spot-light approximations, capped at N shadowless lights).
 - **Performance:** instanced meshes per fixture type, a level-of-detail switch for beams, and lower resolution when the GPU cannot keep up. Target 60 fps with 500 fixtures on an M1.
