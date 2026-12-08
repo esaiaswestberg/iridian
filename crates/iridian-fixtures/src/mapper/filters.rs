@@ -53,17 +53,27 @@ impl Wheel {
 
     /// Selects the slot that looks the most like a colour.
     pub fn set(&self, slots: &mut [u8], color: &Color) {
+        match self.find(color) {
+            Some((name, _)) => self.channel.set_name(slots, name),
+            None => self.set_open(slots),
+        }
+    }
+
+    /// The colour of the slot that looks the most like a colour.
+    pub fn nearest(&self, color: &Color) -> Option<Color> {
+        self.find(color).map(|(_, color)| *color)
+    }
+
+    fn find(&self, color: &Color) -> Option<&(String, Color)> {
         // How bright it is does not matter, as a filter cannot change that.
         let max = color.max();
         if max <= 0.0 {
-            return self.set_open(slots);
+            return None;
         }
         let wanted = Color::new(color.rgb.map(|part| part / max));
         let distance = |(_, slot): &&(String, Color)| wanted.difference(slot);
         let by_distance = |a: &&_, b: &&_| distance(a).total_cmp(&distance(b));
-        if let Some((name, _)) = self.slots.iter().min_by(by_distance) {
-            self.channel.set_name(slots, name);
-        }
+        self.slots.iter().min_by(by_distance)
     }
 }
 

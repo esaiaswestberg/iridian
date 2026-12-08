@@ -28,6 +28,7 @@ use crate::{
     status::{EngineView, Meter, ScriptView},
     surfaces,
     timeline::{TimelineView, Waveforms},
+    visual,
 };
 
 /// How often the UI is told what has changed.
@@ -46,6 +47,8 @@ pub struct State {
     pub watching: Mutex<Option<Watching>>,
     /// To the UI's surfaces.
     pub surfaces: Mutex<Option<surfaces::Watcher>>,
+    /// To the UI's visualizer.
+    pub visual: Mutex<Option<visual::Watcher>>,
     /// Nothing if the app was built without.
     pub type_checker: Option<TypeChecker>,
     /// For the editor.
@@ -111,6 +114,7 @@ impl State {
             meter: Mutex::default(),
             watching: Mutex::new(None),
             surfaces: Mutex::new(None),
+            visual: Mutex::new(None),
             type_checker,
             language_server: Mutex::new(None),
             waveforms: Waveforms::default(),

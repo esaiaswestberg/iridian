@@ -674,3 +674,100 @@ fn cells_have_channels_of_their_own() {
     let levels = [Some(1.0), Some(0.0), None];
     assert_eq!(slots(dimmer, levels), [0, 255, 255]);
 }
+
+#[test]
+fn the_look_matches_the_channels() {
+    let close = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} is not {b}");
+    let look = |fixture: &Fixture| fixture.mapper.look(&fixture.values);
+
+    // Nothing is set.
+    let wash = json!([
+        { "name": "Pan", "attribute": "pan" },
+        { "name": "Tilt", "attribute": "tilt", "default": 255 },
+        { "name": "Dimmer", "attribute": "dimmer" },
+        { "name": "Red", "attribute": "color.red" },
+        { "name": "Green", "attribute": "color.green" },
+        { "name": "Blue", "attribute": "color.blue" },
+        { "name": "White", "attribute": "color.white" },
+        { "name": "Zoom", "attribute": "zoom" },
+        { "name": "Strobe", "attribute": "strobe", "ranges": [
+            { "range": [0, 9], "value": "closed" },
+            { "range": [10, 19], "value": "open" },
+            { "range": [20, 255], "value": [1, 10] },
+        ] },
+    ]);
+    let physical =
+        json!({ "physical": { "beamAngle": [10, 40], "panRange": 400, "tiltRange": 200 } });
+    let mut fixture = Fixture::with(physical, wash);
+    let shown = look(&fixture);
+    assert!(fixture.mapper.is_light());
+    assert_eq!((shown.intensity, shown.rgb), (0.0, [1.0; 3]));
+    assert_eq!(
+        (shown.pan, shown.tilt, shown.zoom),
+        (0.0, 100.0, Some(10.0))
+    );
+
+    fixture.dimmer(0.5).color([1.0, 0.25, 0.5]);
+    fixture.set(Attribute::Pan, AttributeValue::Angle(500.0));
+    fixture.set(Attribute::Zoom, AttributeValue::Scalar(90.0));
+    fixture.strobe(Strobe::Hertz(50.0));
+    let shown = look(&fixture);
+    assert_eq!((shown.intensity, shown.rgb), (0.5, [1.0, 0.25, 0.5]));
+    assert_eq!((shown.pan, shown.zoom), (200.0, Some(40.0)));
+    close(shown.strobe, 10.0);
+    fixture.strobe(Strobe::Closed);
+    assert_eq!(look(&fixture).intensity, 0.0);
+    assert_eq!(fixture.slots()[8], 4);
+}
+
+#[test]
+fn filters_look_like_what_they_let_through() {
+    let wheel = json!([
+        { "name": "Shutter", "attribute": "strobe", "ranges": [
+            { "range": [0, 9], "value": "closed" },
+            { "range": [10, 255], "value": "open" },
+        ] },
+        { "name": "Colour", "attribute": "color.wheel", "wheel": "colors", "ranges": [
+            { "range": [0, 9], "value": "Open" },
+            { "range": [10, 19], "value": "Red" },
+        ] },
+        { "name": "Gobo", "attribute": "gobo", "ranges": [
+            { "range": [0, 9], "value": "Open" },
+            { "range": [10, 19], "value": "Dots" },
+        ] },
+    ]);
+    let wheels = json!({ "wheels": {
+        "colors": [{ "name": "Open" }, { "name": "Red", "color": "#ff0000" }],
+    } });
+    let mut spot = Fixture::with(wheels, wheel);
+    let look = |fixture: &Fixture| fixture.mapper.look(&fixture.values);
+    assert_eq!(look(&spot).intensity, 0.0);
+    spot.dimmer(0.2).color([0.4, 0.1, 0.0]);
+    let slot = |index| AttributeValue::Slot(Slot { index, shake: None });
+    spot.set(Attribute::Gobo, slot(0));
+    let shown = look(&spot);
+    // It is either open or closed.
+    assert_eq!((shown.intensity, shown.rgb), (1.0, [1.0, 0.0, 0.0]));
+    assert_eq!(shown.gobo, None);
+    spot.set(Attribute::Gobo, slot(1));
+    assert_eq!(look(&spot).gobo, Some(1));
+
+    // All a white light can do is dim, and anything else is dark.
+    let white = json!([{ "name": "White", "attribute": "color.white" }]);
+    let mut white = Fixture::new(white);
+    white.dimmer(1.0).color([0.5, 0.5, 0.5]);
+    assert_eq!(look(&white).rgb, [0.5; 3]);
+    let mut uv = Fixture::new(json!([
+        { "name": "Red", "attribute": "color.red" },
+        { "name": "UV", "attribute": "color.uv" },
+    ]));
+    let mut color = Color::new([1.0, 1.0, 1.0]);
+    color.emitters.set(EmitterKind::Uv, 1.0);
+    uv.set(Attribute::Color, AttributeValue::Color(color));
+    assert_eq!(look(&uv).rgb, [1.0, 0.0, 0.4]);
+
+    let mut hazer = Fixture::new(json!([{ "name": "Fog", "attribute": "fog" }]));
+    assert!(!hazer.mapper.is_light());
+    hazer.set(Attribute::Fog, AttributeValue::Scalar(0.7));
+    assert_eq!(look(&hazer).fog, 0.7);
+}

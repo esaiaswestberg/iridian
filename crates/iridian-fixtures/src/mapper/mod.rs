@@ -2,6 +2,7 @@
 
 mod additive;
 mod filters;
+mod look;
 mod output;
 mod solve;
 #[cfg(test)]
@@ -14,6 +15,7 @@ use crate::{
 use additive::Additive;
 pub use additive::WhiteStrategy;
 use filters::{CTB, CTO, Temperature, Wheel};
+pub use look::Look;
 use output::{Output, Ranged, Span};
 use serde::{Deserialize, Serialize};
 
