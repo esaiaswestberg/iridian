@@ -44,7 +44,10 @@ export interface Physical {
   readonly tiltRange?: number
   /** The exact colours of its light sources, for mixing colours accurately. */
   readonly emitters?: { readonly [E in EmitterName]?: Emitter }
-  /** The path of a glTF model. */
+  /**
+   * The path of a glTF model. If it starts with `./` or `../`, it is from the file that calls
+   * {@link defineFixture}, or else from the project.
+   */
   readonly model?: string
 }
 

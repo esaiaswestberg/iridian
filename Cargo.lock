@@ -2720,6 +2720,7 @@ dependencies = [
  "iridian-core",
  "iridian-fixtures",
  "libc",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use deno_core::{OpState, op2, v8};
+use deno_core::{ModuleSpecifier, OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
     ControlDeclaration, ControlKey, Location, StageElement, SurfaceDeclaration, Surfaces,
@@ -35,6 +35,7 @@ use crate::{
     FrameUpdate, Inbox, Input, LogEntry, LogLevel, MidiState, OscState,
     error::locate,
     generators::GeneratorSpec,
+    package::find_model,
     watch::{FunctionInfo, FunctionKind, Watch},
 };
 
@@ -291,12 +292,22 @@ fn op_log(
 /// Returns a number for a fixture definition, to declare fixtures with.
 #[op2(fast)]
 #[smi]
-fn op_define_fixture(state: &mut OpState, #[string] json: &str) -> Result<u32, JsErrorBox> {
+fn op_define_fixture(
+    state: &mut OpState,
+    #[string] json: &str,
+    #[string] url: &str,
+) -> Result<u32, JsErrorBox> {
     let definition = FixtureDefinition::from_json(json);
-    let definition = definition.map_err(|e| JsErrorBox::generic(e.to_string()))?;
-    let definitions = &mut state.borrow_mut::<Context>().definitions;
-    definitions.push(Arc::new(definition));
-    Ok(definitions.len() as u32 - 1)
+    let mut definition = definition.map_err(|e| JsErrorBox::generic(e.to_string()))?;
+    let context = state.borrow_mut::<Context>();
+    if let Some(model) = &mut definition.physical.model {
+        let module = ModuleSpecifier::parse(url).ok();
+        let module = module.and_then(|url| url.to_file_path().ok());
+        *model = find_model(&context.project, module.as_deref(), model)
+            .map_err(|message| JsErrorBox::generic(format!("{}: {message}", definition.name)))?;
+    }
+    context.definitions.push(Arc::new(definition));
+    Ok(context.definitions.len() as u32 - 1)
 }
 
 #[op2]
