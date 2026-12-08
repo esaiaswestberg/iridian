@@ -44,6 +44,17 @@ export interface CoreState {
   outputsEnabled: boolean
   /** The universes in use. */
   universes: number[]
+  /** Set if Iridian has ended unexpectedly. */
+  recovery: {
+    /** In milliseconds since 1970, if that is known. */
+    time: number | null
+    project: string | null
+    /** Whether the show has been restored. */
+    restored: boolean
+    /** Whether the transport was paused instead of carrying on. */
+    paused: boolean
+    report: string | null
+  } | null
 }
 
 export interface Output {
@@ -574,6 +585,24 @@ export function setOutputEnabled(index: number, old: OutputConfig, enabled: bool
 }
 
 /** Turns Show Lock on or off. Asks the user first if that loads changes. */
+export function dismissRecovery() {
+  void invoke('dismiss_recovery')
+}
+
+/** Restores the show that was open when Iridian ended, or only opens its project. */
+export function restoreShow(show: boolean) {
+  void invoke('restore', { show })
+}
+
+export function showCrashReport() {
+  void invoke('show_crash_report')
+}
+
+/** Opens the page where it can be reported. */
+export function reportCrash() {
+  void invoke('report_crash')
+}
+
 export function setLocked(locked: boolean) {
   void invoke('set_locked', { locked })
 }

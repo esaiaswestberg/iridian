@@ -2610,6 +2610,7 @@ dependencies = [
  "iridian-project",
  "iridian-script",
  "iridian-show",
+ "libc",
  "objc2",
  "objc2-foundation",
  "serde",
