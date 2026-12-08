@@ -71,7 +71,7 @@ pub fn write_file(
     text: &str,
 ) -> Result<Saved, String> {
     check(&state, &project)?;
-    files::write(&project, file, before, text)
+    files::write(&project, file, before.map(str::as_bytes), text.as_bytes())
         .map_err(|error| format!("Could not save {file}: {error}"))
 }
 

@@ -29,23 +29,57 @@ pub fn outline(model: &Model, most: usize) -> Outline {
         }
         triangles.extend_from_slice(part_triangles);
     }
-    let corners = || all.iter().flatten().map(|i| model.positions[*i as usize]);
-    let least = corners().fold([f32::MAX; 3], |a, b| [0, 1, 2].map(|i| a[i].min(b[i])));
-    let greatest = corners().fold([f32::MIN; 3], |a, b| [0, 1, 2].map(|i| a[i].max(b[i])));
-    let size = (0..3).fold(0.0f32, |size, i| size.max(greatest[i] - least[i]));
-    // Which of cells of some size a place is in. Those that are too far away are in the last.
-    let cell_of =
-        |place: [f32; 3], cell: f32| [0, 1, 2].map(|i| ((place[i] - least[i]) / cell) as u32);
+    let area = Area::of(&model.positions, all);
+    let slack = simplify(&model.positions, &mut triangles, &area, most);
+    triangles.sort_by_cached_key(|triangle| {
+        let corners = triangle.map(|i| model.positions[i as usize]);
+        let middle = [0, 1, 2].map(|i| corners.iter().map(|corner| corner[i] / 3.0).sum());
+        curve(area.cell_of(middle, area.size / 1024.0))
+    });
+    Outline {
+        indices: triangles.into_flattened(),
+        slack,
+    }
+}
 
+/// The part of space that a model is in.
+pub struct Area {
+    least: [f32; 3],
+    /// Along the longest side.
+    size: f32,
+}
+
+impl Area {
+    pub fn of(positions: &[[f32; 3]], triangles: &[[u32; 3]]) -> Self {
+        let corners = || triangles.iter().flatten().map(|i| positions[*i as usize]);
+        let least = corners().fold([f32::MAX; 3], |a, b| [0, 1, 2].map(|i| a[i].min(b[i])));
+        let greatest = corners().fold([f32::MIN; 3], |a, b| [0, 1, 2].map(|i| a[i].max(b[i])));
+        let size = (0..3).fold(0.0f32, |size, i| size.max(greatest[i] - least[i]));
+        Self { least, size }
+    }
+
+    /// Which of cells of some size a place is in. Those that are too far away are in the last.
+    fn cell_of(&self, place: [f32; 3], cell: f32) -> [u32; 3] {
+        [0, 1, 2].map(|i| ((place[i] - self.least[i]) / cell) as u32)
+    }
+}
+
+/// Leaves out triangles until there are not too many. Says how far from where they were the rest can be.
+pub fn simplify(
+    positions: &[[f32; 3]],
+    triangles: &mut Vec<[u32; 3]>,
+    area: &Area,
+    most: usize,
+) -> f32 {
     let mut slack = 0.0;
-    let mut cell = size / 1024.0;
+    let mut cell = area.size / 1024.0;
     while triangles.len() > most {
         // One corner in each cell stands for all others.
         let mut cells = HashMap::new();
         let mut known = HashSet::new();
         triangles.retain_mut(|triangle| {
             *triangle = triangle.map(|i| {
-                let key = cell_of(model.positions[i as usize], cell);
+                let key = area.cell_of(positions[i as usize], cell);
                 *cells.entry(key).or_insert(i)
             });
             let [a, b, c] = *triangle;
@@ -56,15 +90,7 @@ pub fn outline(model: &Model, most: usize) -> Outline {
         slack += cell;
         cell *= 1.5;
     }
-    triangles.sort_by_cached_key(|triangle| {
-        let corners = triangle.map(|i| model.positions[i as usize]);
-        let middle = [0, 1, 2].map(|i| corners.iter().map(|corner| corner[i] / 3.0).sum());
-        curve(cell_of(middle, size / 1024.0))
-    });
-    Outline {
-        indices: triangles.into_flattened(),
-        slack,
-    }
+    slack
 }
 
 /// Where a cell is on a curve that goes through all of them, and mostly from one to the next (Morton's).

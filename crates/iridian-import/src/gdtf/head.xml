@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="Moving Spot 300" ShortName="MS300" LongName="Moving Spot 300 LED" Manufacturer="Acme" FixtureTypeID="00000000-0000-0000-0000-000000000000">
+    <Wheels>
+      <Wheel Name="Colours">
+        <Slot Name="Open" Color="0.312700,0.329000,100.000000"/>
+        <Slot Name="Red" Color="0.640000,0.330000,20.000000"/>
+        <Slot Name="Blue" Color="0.150000,0.060000,5.000000"/>
+      </Wheel>
+      <Wheel Name="Gobos">
+        <Slot Name="Open"/>
+        <Slot Name="Dots" MediaFileName="dots"/>
+        <Slot Name="Stars" MediaFileName="stars"/>
+      </Wheel>
+    </Wheels>
+    <PhysicalDescriptions>
+      <Emitters>
+        <Emitter Name="Red" Color="0.700000,0.290000,20.0"/>
+        <Emitter Name="Green" Color="0.312700,0.329000,100.0"/>
+      </Emitters>
+      <Properties><Weight Value="12.500000"/></Properties>
+    </PhysicalDescriptions>
+    <Models>
+      <Model Name="Base" Length="0.300000" Width="0.200000" Height="0.100000" PrimitiveType="Base" File=""/>
+      <Model Name="Yoke" Length="0.400000" Width="0.100000" Height="0.200000" PrimitiveType="Yoke" File=""/>
+      <Model Name="Head" Length="0.200000" Width="0.200000" Height="0.400000" PrimitiveType="Undefined" File="Head"/>
+      <Model Name="Lost" Length="0.100000" Width="0.100000" Height="0.100000" PrimitiveType="Cube" File="Lost"/>
+    </Models>
+    <Geometries>
+      <Geometry Name="Body" Model="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}">
+        <Axis Name="Yoke" Model="Yoke" Position="{1.000000,0.000000,0.000000,0.000000}{0.000000,1.000000,0.000000,0.000000}{0.000000,0.000000,1.000000,-0.100000}{0,0,0,1}">
+          <Axis Name="Head" Model="Head" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.2}{0,0,0,1}">
+            <Beam Name="Beam" BeamAngle="20.0" BeamRadius="0.07" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.2}{0,0,0,1}"/>
+            <GeometryReference Name="Ring 1" Geometry="Pixel" Position="{1,0,0,-0.1}{0,1,0,0.05}{0,0,1,-0.18}{0,0,0,1}">
+              <Break DMXBreak="1" DMXOffset="21"/>
+            </GeometryReference>
+            <GeometryReference Name="Ring 2" Geometry="Pixel" Position="{1,0,0,0.1}{0,1,0,0.05}{0,0,1,-0.18}{0,0,0,1}">
+              <Break DMXBreak="1" DMXOffset="24"/>
+            </GeometryReference>
+          </Axis>
+        </Axis>
+      </Geometry>
+      <Beam Name="Pixel" BeamAngle="10" BeamRadius="0.02" Model="Lost" Position="{1,0,0,5}{0,1,0,5}{0,0,1,5}{0,0,0,1}"/>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="Standard" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1,2" Geometry="Yoke" InitialFunction="Yoke_Pan.Pan.Pan 1">
+            <LogicalChannel Attribute="Pan"><ChannelFunction Name="Pan 1" Attribute="Pan" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-270" PhysicalTo="270"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3,4" Geometry="Head">
+            <LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt 1" Attribute="Tilt" DMXFrom="0/2" Default="32768/2" PhysicalFrom="130" PhysicalTo="-130"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="6" Geometry="Head">
+            <LogicalChannel Attribute="Color1">
+              <ChannelFunction Name="Colours" Attribute="Color1" Wheel="Colours" DMXFrom="0/1">
+                <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+                <ChannelSet Name="Red" DMXFrom="10/1" WheelSlotIndex="2"/>
+                <ChannelSet Name="Blue" DMXFrom="20/1" WheelSlotIndex="3"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Spin" Attribute="Color1WheelSpin" Wheel="Colours" DMXFrom="128/1"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="7,8" Geometry="Head">
+            <LogicalChannel Attribute="Gobo1">
+              <ChannelFunction Name="Gobos" Attribute="Gobo1" Wheel="Gobos" DMXFrom="0/2">
+                <ChannelSet Name="Open" DMXFrom="0/2" WheelSlotIndex="1"/>
+                <ChannelSet Name="Dots" DMXFrom="2560/2" WheelSlotIndex="2"/>
+                <ChannelSet Name="Stars" DMXFrom="5121/2" WheelSlotIndex="3"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Shake" Attribute="Gobo1SelectShake" Wheel="Gobos" DMXFrom="32768/2">
+                <ChannelSet Name="Dots shake" DMXFrom="32768/2" WheelSlotIndex="2"/>
+                <ChannelSet Name="Stars shake" DMXFrom="40960/2" WheelSlotIndex="3"/>
+              </ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="9" Geometry="Head" InitialFunction="Head_Gobo1Pos.Gobo1Pos.Pos">
+            <LogicalChannel Attribute="Gobo1Pos">
+              <ChannelFunction Name="Pos" Attribute="Gobo1Pos" DMXFrom="0/1" Default="128/1" ModeMaster="Head_Gobo1" ModeFrom="0/1" ModeTo="127/1"/>
+              <ChannelFunction Name="Rotate" Attribute="Gobo1PosRotate" DMXFrom="0/1" ModeMaster="Head_Gobo1" ModeFrom="128/1" ModeTo="255/1"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="10" Geometry="Beam">
+            <LogicalChannel Attribute="Shutter1">
+              <ChannelFunction Name="Closed" Attribute="Shutter1" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="0"/>
+              <ChannelFunction Name="Open" Attribute="Shutter1" DMXFrom="16/1" PhysicalFrom="1" PhysicalTo="1"/>
+              <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="32/1" PhysicalFrom="0.5" PhysicalTo="25"/>
+              <ChannelFunction Name="Random" Attribute="Shutter1StrobeRandom" DMXFrom="128/1" PhysicalFrom="0.5" PhysicalTo="25"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="11,12,13" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/3"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="14" Geometry="Head">
+            <LogicalChannel Attribute="Zoom"><ChannelFunction Name="Zoom" Attribute="Zoom" DMXFrom="0/1" Default="100/1" PhysicalFrom="40" PhysicalTo="8"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="15" Geometry="Head">
+            <LogicalChannel Attribute="Iris">
+              <ChannelFunction Name="Iris" Attribute="Iris" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="1">
+                <ChannelSet Name="Open" DMXFrom="0/1" PhysicalFrom="1" PhysicalTo="1"/>
+                <ChannelSet Name="Closed" DMXFrom="190/1" PhysicalFrom="0.1" PhysicalTo="0.1"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Pulse" Attribute="IrisPulse" DMXFrom="200/1"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="16" Geometry="Head">
+            <LogicalChannel Attribute="Prism1">
+              <ChannelFunction Name="None" Attribute="NoFeature" DMXFrom="0/1"/>
+              <ChannelFunction Name="Prism" Attribute="Prism1" DMXFrom="128/1"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="17" Geometry="Body">
+            <LogicalChannel Attribute="Control1">
+              <ChannelFunction Name="None" Attribute="NoFeature" DMXFrom="0/1"><ChannelSet Name="No function" DMXFrom="0/1"/></ChannelFunction>
+              <ChannelFunction Name="Reset" Attribute="FixtureGlobalReset" DMXFrom="200/1"><ChannelSet Name="Reset all" DMXFrom="200/1"/></ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="18" Geometry="Nowhere">
+            <LogicalChannel Attribute="Focus1"><ChannelFunction Name="Focus" Attribute="Focus1" DMXFrom="0/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Virtual" Attribute="Dimmer" DMXFrom="0/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Pixel">
+            <LogicalChannel Attribute="ColorAdd_R"><ChannelFunction Name="R" Attribute="ColorAdd_R" Emitter="Red" DMXFrom="0/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="2" Geometry="Pixel">
+            <LogicalChannel Attribute="ColorAdd_G"><ChannelFunction Name="G" Attribute="ColorAdd_G" Emitter="Green" DMXFrom="0/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="3" Geometry="Pixel">
+            <LogicalChannel Attribute="ColorAdd_B"><ChannelFunction Name="B" Attribute="ColorAdd_B" DMXFrom="0/1"/></LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+      <DMXMode Name="Dimmer only" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1" Geometry="Beam">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" PhysicalFrom="1" PhysicalTo="0"/></LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>

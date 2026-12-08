@@ -7,7 +7,7 @@ use iridian_project::files::{self, Saved};
 
 use crate::{
     code::{self, GenerateError},
-    ofl, qlc,
+    gdtf, ofl, qlc,
 };
 
 /// Where a fixture comes from.
@@ -17,6 +17,7 @@ pub enum Library {
     Json,
     /// The Open Fixture Library.
     Ofl,
+    Gdtf,
     /// QLC+.
     Qlc,
 }
@@ -27,6 +28,7 @@ impl Library {
         match self {
             Self::Json => "json",
             Self::Ofl => "ofl",
+            Self::Gdtf => "gdtf",
             Self::Qlc => "qlc",
         }
     }
@@ -37,6 +39,8 @@ impl Library {
 pub struct Import {
     pub library: Library,
     pub definition: FixtureDefinition,
+    /// Its 3D model, as binary glTF.
+    pub model: Option<Vec<u8>>,
     /// Where exactly it comes from, and its licence, if that is known.
     pub origin: Vec<String>,
     /// What could not be converted.
@@ -109,6 +113,7 @@ impl Import {
         let extension = path.extension().unwrap_or_default().to_string_lossy();
         match &*extension.to_lowercase() {
             "json" => Self::from_json(&fs::read_to_string(path)?, path),
+            "gdtf" => gdtf::convert(&fs::read(path)?),
             "qxf" => qlc::convert(&fs::read(path)?),
             _ => Err(ImportError::Unsupported),
         }
@@ -123,6 +128,7 @@ impl Import {
         Ok(Self {
             library: Library::Json,
             definition: FixtureDefinition::from_json(json)?,
+            model: None,
             origin: vec![],
             notes: vec![],
         })
@@ -134,6 +140,15 @@ impl Import {
         let manufacturer = code::file_name(&self.definition.manufacturer);
         let name = code::file_name(&self.definition.name);
         format!("fixtures/{folder}/{manufacturer}/{name}.ts")
+    }
+
+    /// Gives it a 3D model, which will be next to its code.
+    pub(crate) fn set_model(&mut self, model: Vec<u8>) -> Result<(), ImportError> {
+        let name = code::file_name(&self.definition.name);
+        self.definition.physical.model = Some(format!("./{name}.glb"));
+        self.model = Some(model);
+        self.code()?;
+        Ok(())
     }
 
     /// Its code.
@@ -152,7 +167,7 @@ impl Import {
     }
 }
 
-/// The code that importing something would write.
+/// The files that importing something would write.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     /// From the project's folder.
@@ -160,6 +175,15 @@ pub struct Plan {
     /// What is there so far.
     pub before: Option<String>,
     pub after: String,
+    /// A 3D model.
+    model: Option<PlannedModel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PlannedModel {
+    path: String,
+    before: Option<Vec<u8>>,
+    after: Vec<u8>,
 }
 
 impl Plan {
@@ -172,24 +196,72 @@ impl Plan {
             Err(e) => return Err(PlanError::Read(path, e)),
         };
         let after = import.code()?;
+        let model = import.model.clone().map(|after| {
+            let path = format!("{}.glb", path.trim_end_matches(".ts"));
+            let before = files::find(project, &path).and_then(|path| fs::read(path).ok());
+            PlannedModel {
+                path,
+                before,
+                after,
+            }
+        });
         Ok(Self {
             path,
             before,
             after,
+            model,
         })
     }
 
     /// Whether there is a file that would be replaced by something else.
     pub fn overwrites(&self) -> bool {
-        self.before.as_ref().is_some_and(|text| *text != self.after)
+        self.before.as_ref().is_some_and(|text| *text != self.after) || self.overwrites_model()
     }
 
-    /// Writes the code, unless the file has changed since. So what is lost has been seen in the diff.
+    /// Whether that would be its 3D model, which a diff cannot show.
+    pub fn overwrites_model(&self) -> bool {
+        let model = self.model.as_ref();
+        model.is_some_and(|m| m.before.as_ref().is_some_and(|before| *before != m.after))
+    }
+
+    /// Where its 3D model goes, if it has one.
+    pub fn model_path(&self) -> Option<&str> {
+        self.model.as_ref().map(|model| &*model.path)
+    }
+
+    /// Writes the files, unless they have changed since. So what is lost has been seen in the diff.
     pub fn write(&self, project: &Path) -> io::Result<Saved> {
+        // First, as the code is loaded as soon as it is there.
+        if let Some(model) = &self.model
+            && model.before.as_ref() != Some(&model.after)
+        {
+            let before = model.before.as_deref();
+            // If the code can't be written, the model must not be, either.
+            if self.has_changed(project)
+                || files::write(project, &model.path, before, &model.after)? == Saved::Conflict
+            {
+                return Ok(Saved::Conflict);
+            }
+        }
         if self.before.as_ref() == Some(&self.after) {
             return Ok(Saved::Saved);
         }
-        files::write(project, &self.path, self.before.as_deref(), &self.after)
+        files::write(
+            project,
+            &self.path,
+            self.before.as_deref().map(str::as_bytes),
+            self.after.as_bytes(),
+        )
+    }
+
+    /// Whether somebody has changed the code.
+    fn has_changed(&self, project: &Path) -> bool {
+        match files::find(project, &self.path) {
+            Some(path) => {
+                fs::read(path).ok().as_deref() != self.before.as_deref().map(str::as_bytes)
+            }
+            None => false,
+        }
     }
 
     /// How the file would change.
@@ -219,6 +291,7 @@ mod tests {
         Import {
             library: Library::Json,
             definition: FixtureDefinition::from_json(json).unwrap(),
+            model: None,
             origin: vec!["From a test".into()],
             notes: (0..32).map(|n| format!("Note {n}")).collect(),
         }

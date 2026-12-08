@@ -8,6 +8,8 @@ mod images;
 mod meshopt;
 mod obj;
 mod outline;
+mod three_ds;
+mod write;
 
 use std::{
     fs,
@@ -18,6 +20,7 @@ use std::{
 
 pub use images::Image;
 pub use outline::Outline;
+pub use write::{Body, Joint};
 
 /// Larger files are not read, in bytes.
 const LARGEST_FILE: u64 = 256 << 20;
@@ -98,6 +101,26 @@ impl Model {
         };
         // The libraries that are used are not prepared for everything.
         catch_unwind(AssertUnwindSafe(load)).unwrap_or_else(|_| Err("it is damaged".into()))
+    }
+
+    /// Reads what would be in a file, if it does not need others.
+    pub fn decode(bytes: &[u8], extension: &str) -> Result<Self, String> {
+        let decode = || match extension {
+            "gltf" | "glb" => gltf::decode_file(bytes, None),
+            "3ds" => three_ds::decode(bytes),
+            _ => Err("this kind of file is not supported".into()),
+        };
+        catch_unwind(AssertUnwindSafe(decode)).unwrap_or_else(|_| Err("it is damaged".into()))
+    }
+
+    /// Adds triangles that are grey.
+    pub(crate) fn add_plain(
+        &mut self,
+        positions: impl Iterator<Item = [f32; 3]>,
+        indices: impl Iterator<Item = u32>,
+    ) {
+        let added = self.add(positions, &[], indices, Surface::plain(GREY));
+        added.expect("it is simple");
     }
 
     /// Adds triangles. `uvs` can be empty.
