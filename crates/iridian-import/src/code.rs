@@ -220,7 +220,16 @@ fn expanded(value: &Value, indent: usize) -> String {
         Value::Object(entries) => {
             let lines = entries.iter().map(|(name, value)| {
                 let key = key(name) + ": ";
-                let value = print(value, inner, key.chars().count());
+                let value = match value {
+                    // Text that is too long for one line gets another.
+                    Value::String(text)
+                        if inner + key.chars().count() + string(text).chars().count() >= WIDTH =>
+                    {
+                        let key = key.trim_end();
+                        return format!("{key}\n{:1$}{2}", "", inner + 2, string(text));
+                    }
+                    value => print(value, inner, key.chars().count()),
+                };
                 key + &value
             });
             ('{', '}', lines.collect())

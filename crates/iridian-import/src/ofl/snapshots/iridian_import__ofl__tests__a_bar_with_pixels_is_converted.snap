@@ -1,0 +1,50 @@
+---
+source: crates/iridian-import/src/ofl/tests.rs
+expression: bar.code().unwrap()
+---
+// From the Open Fixture Library (MIT licence): https://open-fixture-library.org/acme/spot
+
+import { defineFixture } from '@iridian/sdk'
+
+export const PixelBar4 = defineFixture({
+  name: 'Pixel Bar 4',
+  manufacturer: 'Acme',
+  shape: 'bar',
+  physical: { dimensions: [1, 0.08, 0.08] },
+  cells: { columns: 4, rows: 1, spacing: 0.25 },
+  modes: {
+    Reversed: [
+      { name: 'Red 4', attribute: 'color.red', cell: 3 },
+      { name: 'Red 3', attribute: 'color.red', cell: 2 },
+      { name: 'Red 2', attribute: 'color.red', cell: 1 },
+      { name: 'Red 1', attribute: 'color.red', cell: 0 },
+      { name: 'Green 4', attribute: 'color.green', cell: 3 },
+      { name: 'Green 3', attribute: 'color.green', cell: 2 },
+      { name: 'Green 2', attribute: 'color.green', cell: 1 },
+      { name: 'Green 1', attribute: 'color.green', cell: 0 },
+      { name: 'Blue 4', attribute: 'color.blue', cell: 3 },
+      { name: 'Blue 3', attribute: 'color.blue', cell: 2 },
+      { name: 'Blue 2', attribute: 'color.blue', cell: 1 },
+      { name: 'Blue 1', attribute: 'color.blue', cell: 0 },
+    ],
+    '17ch': [
+      { name: 'Dimmer', attribute: 'dimmer' },
+      { name: 'Red 1', attribute: 'color.red', cell: 0, fine: 'Red 1 fine' },
+      { name: 'Red 1 fine', cell: 0 },
+      { name: 'Green 1', attribute: 'color.green', cell: 0 },
+      { name: 'Blue 1', attribute: 'color.blue', cell: 0 },
+      { name: 'Red 2', attribute: 'color.red', cell: 1, fine: 'Red 2 fine' },
+      { name: 'Red 2 fine', cell: 1 },
+      { name: 'Green 2', attribute: 'color.green', cell: 1 },
+      { name: 'Blue 2', attribute: 'color.blue', cell: 1 },
+      { name: 'Red 3', attribute: 'color.red', cell: 2, fine: 'Red 3 fine' },
+      { name: 'Red 3 fine', cell: 2 },
+      { name: 'Green 3', attribute: 'color.green', cell: 2 },
+      { name: 'Blue 3', attribute: 'color.blue', cell: 2 },
+      { name: 'Red 4', attribute: 'color.red', cell: 3, fine: 'Red 4 fine' },
+      { name: 'Red 4 fine', cell: 3 },
+      { name: 'Green 4', attribute: 'color.green', cell: 3 },
+      { name: 'Blue 4', attribute: 'color.blue', cell: 3 },
+    ],
+  },
+})

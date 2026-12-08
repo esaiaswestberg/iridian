@@ -1,0 +1,49 @@
+{
+  "name": "Pixel Bar 4",
+  "categories": ["Pixel Bar"],
+  "physical": {
+    "dimensions": [1000, 80, 80],
+    "matrixPixels": { "dimensions": [40, 40, 10], "spacing": [210, 0, 0] }
+  },
+  "matrix": { "pixelCount": [4, 1, 1] },
+  "availableChannels": { "Dimmer": { "capability": { "type": "Intensity" } } },
+  "templateChannels": {
+    "Red $pixelKey": {
+      "fineChannelAliases": ["Red $pixelKey fine"],
+      "capability": { "type": "ColorIntensity", "color": "Red" }
+    },
+    "Green $pixelKey": { "capability": { "type": "ColorIntensity", "color": "Green" } },
+    "Blue $pixelKey": { "capability": { "type": "ColorIntensity", "color": "Blue" } }
+  },
+  "modes": [
+    {
+      "name": "17-channel",
+      "shortName": "17ch",
+      "channels": [
+        "Dimmer",
+        {
+          "insert": "matrixChannels",
+          "repeatFor": "eachPixelXYZ",
+          "channelOrder": "perPixel",
+          "templateChannels": [
+            "Red $pixelKey",
+            "Red $pixelKey fine",
+            "Green $pixelKey",
+            "Blue $pixelKey"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reversed",
+      "channels": [
+        {
+          "insert": "matrixChannels",
+          "repeatFor": ["4", "3", "2", "1"],
+          "channelOrder": "perChannel",
+          "templateChannels": ["Red $pixelKey", "Green $pixelKey", "Blue $pixelKey"]
+        }
+      ]
+    }
+  ]
+}

@@ -22,6 +22,8 @@ A fixture definition can come from five sources. All of them become the same int
 [open-fixture-library.org](https://open-fixture-library.org) has thousands of community-maintained definitions.
 
 - **Library browser:** search by manufacturer or model and click **Add to project**. The definition is converted and written to `fixtures/ofl/<manufacturer>/<model>.ts`, with typings, and is then importable as `@fixtures/ofl/<manufacturer>/<model>`.
+- Modes, 16-bit channels, wheels and cells are converted. Groups of pixels that can be controlled together are cells, too, after those for single pixels. Channels that no attribute fits have their names and what their values mean, for `raw()`.
+- All 653 definitions that the library had in December 2026 can be converted, and 85% of their channels have an attribute. The rest mostly are programs, macros and speeds. At the top of the code is what was lost, such as rainbows on colour wheels. If a strobe's speed is not given in hertz, 1 to 20 Hz are assumed.
 - The OFL index is downloaded and cached locally, so the browser works offline after the first sync.
 
 ## GDTF
@@ -58,5 +60,7 @@ It exports definitions built with `defineFixture()`. A package may include glTF 
 ## Why convert to code?
 
 Converted definitions are committed with the project, so a show never depends on a library website being online, and any manual fix you make to a definition is versioned. Re-importing shows a diff before overwriting.
+
+Iridian's own starting values are used where it has them, so imported fixtures are dark until their dimmer is set, whatever the library says.
 
 The code says where a definition comes from and what could not be converted. From a terminal, `iridian import <file> --project <folder>` does the same as the app. It shows what would change in a file that is there already, and replaces it only with `--overwrite`.
