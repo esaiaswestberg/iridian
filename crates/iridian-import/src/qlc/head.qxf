@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>4.13.0</Version>
+  <Author>Alex &amp; Robin</Author>
+ </Creator>
+ <Manufacturer>Acme</Manufacturer>
+ <Model>Moving Spot 200</Model>
+ <Type>Moving Head</Type>
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Pan fine" Preset="PositionPanFine"/>
+ <Channel Name="Tilt"><Group Byte="0">Tilt</Group><Capability Min="0" Max="255">Tilt</Capability></Channel>
+ <Channel Name="Tilt fine"><Group Byte="1">Tilt</Group><Capability Min="0" Max="255">Tilt fine</Capability></Channel>
+ <Channel Name="Speed" Preset="SpeedPanTiltFastSlow"/>
+ <Channel Name="Colours" Default="20">
+  <Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="15" Preset="ColorMacro" Res1="#ffffff">White</Capability>
+  <Capability Min="16" Max="31" Preset="ColorMacro" Res1="#ff0000">Red</Capability>
+  <Capability Min="32" Max="47" Preset="ColorDoubleMacro" Res1="#ff0000" Res2="#0000ff">Red and blue</Capability>
+  <Capability Min="48" Max="63" Preset="ColorMacro" Res1="#0000ff">Blue</Capability>
+  <Capability Min="64" Max="255" Preset="RotationClockwiseSlowToFast">Rainbow</Capability>
+ </Channel>
+ <Channel Name="Gobos">
+  <Group Byte="0">Gobo</Group>
+  <Capability Min="0" Max="15" Preset="GoboMacro" Res1="Others/open.svg">Open</Capability>
+  <Capability Min="16" Max="31" Preset="GoboMacro" Res1="Acme/a.png">Dots</Capability>
+  <Capability Min="32" Max="47" Preset="GoboMacro" Res1="Acme/b.png">Stars</Capability>
+  <Capability Min="48" Max="63" Preset="GoboShakeMacro" Res1="Acme/b.png">Shake 2</Capability>
+  <Capability Min="64" Max="79">Dots shake, slow to fast</Capability>
+  <Capability Min="80" Max="255" Preset="RotationClockwiseSlowToFast">Scroll</Capability>
+ </Channel>
+ <Channel Name="Shutter">
+  <Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="7" Preset="ShutterClose">Closed</Capability>
+  <Capability Min="8" Max="15" Preset="ShutterOpen">Open</Capability>
+  <Capability Min="16" Max="131" Preset="StrobeFreqRange" Res1="0.5" Res2="25Hz">Strobe</Capability>
+  <Capability Min="132" Max="247" Preset="StrobeRandomSlowToFast">Random</Capability>
+  <Capability Min="248" Max="255" Preset="ShutterOpen">Open</Capability>
+ </Channel>
+ <Channel Name="Dimmer" Default="255" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Dimmer fine" Preset="IntensityMasterDimmerFine"/>
+ <Channel Name="Zoom" Preset="BeamZoomBigSmall"/>
+ <Channel Name="Focus"><Group Byte="0">Beam</Group><Capability Min="0" Max="255" Preset="FarToNear">Far to near</Capability></Channel>
+ <Channel Name="Prism">
+  <Group Byte="0">Prism</Group>
+  <Capability Min="0" Max="127" Preset="PrismEffectOff">No prism</Capability>
+  <Capability Min="128" Max="255" Preset="PrismEffectOn">3 facets</Capability>
+ </Channel>
+ <Channel Name="Control">
+  <Group Byte="0">Maintenance</Group>
+  <Capability Min="0" Max="99">No function</Capability>
+  <Capability Min="100" Max="255" Preset="ResetAll">Reset</Capability>
+ </Channel>
+ <Mode Name="Short">
+  <Channel Number="0">Pan</Channel>
+  <Channel Number="1">Tilt</Channel>
+  <Channel Number="2">Shutter</Channel>
+  <Channel Number="3">Dimmer</Channel>
+ </Mode>
+ <Mode Name="Full">
+  <Channel Number="1">Pan fine</Channel>
+  <Channel Number="0">Pan</Channel>
+  <Channel Number="2">Tilt</Channel>
+  <Channel Number="3">Tilt fine</Channel>
+  <Channel Number="4">Speed</Channel>
+  <Channel Number="5">Colours</Channel>
+  <Channel Number="6">Gobos</Channel>
+  <Channel Number="7">Shutter</Channel>
+  <Channel Number="8">Dimmer</Channel>
+  <Channel Number="9">Dimmer fine</Channel>
+  <Channel Number="10">Zoom</Channel>
+  <Channel Number="11">Focus</Channel>
+  <Channel Number="12">Prism</Channel>
+  <Channel Number="13">Control</Channel>
+ </Mode>
+ <Physical>
+  <Bulb Type="LED" Lumens="0" ColourTemperature="0"/>
+  <Dimensions Weight="12.5" Width="300" Height="450" Depth="200"/>
+  <Lens Name="Other" DegreesMin="8" DegreesMax="40"/>
+  <Focus Type="Head" PanMax="540" TiltMax="0"/>
+ </Physical>
+</FixtureDefinition>

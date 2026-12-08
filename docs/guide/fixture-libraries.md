@@ -35,7 +35,11 @@ A fixture definition can come from five sources. All of them become the same int
 
 ## QLC+
 
-Import `.qxf` files, from QLC+'s bundled library or your own. They are converted to `fixtures/qlc/...`.
+Import `.qxf` files, from QLC+'s bundled library or your own. They are converted to `fixtures/qlc/<manufacturer>/<model>.ts`.
+
+- Modes, 16-bit channels, capabilities and heads are converted. Heads become cells. Colours to choose from become a colour wheel, unless the fixture can mix its own.
+- All 1782 definitions that QLC+ had in December 2026 can be converted, and 80% of their channels have an attribute. QLC+ often only has a text for what a value does, and only clear ones are used.
+- If a strobe's speed is not given in hertz, 1 to 20 Hz are assumed. Channels that change what others do (aliases) are listed at the top of the code: the attributes are for when they are not in use.
 
 ## Iridian fixture packages
 

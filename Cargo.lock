@@ -2656,6 +2656,7 @@ dependencies = [
  "insta",
  "iridian-fixtures",
  "iridian-project",
+ "quick-xml",
  "regex",
  "serde",
  "serde_json",
