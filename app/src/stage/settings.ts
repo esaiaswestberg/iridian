@@ -12,6 +12,8 @@ export interface StageSettings {
   addresses: boolean
   /** Whether light can be seen in the air. */
   beams: boolean
+  /** Whether things are in the way of light. */
+  shadows: boolean
   /** How much haze there is without hazers, from 0 to 1. */
   haze: number
   /** Whether to say how fast it is drawn. */
@@ -34,6 +36,7 @@ export const defaults: StageSettings = {
   labels: true,
   addresses: true,
   beams: true,
+  shadows: true,
   haze: 0.35,
   statistics: false,
 }
@@ -43,7 +46,7 @@ const SAVE_DELAY_MS = 250
 /** Takes what it can use from a file that could have been edited. */
 function parse(json: string): StageSettings {
   const read = JSON.parse(json) as Partial<Record<keyof StageSettings, unknown>> | null
-  const flag = (name: 'plan' | 'labels' | 'addresses' | 'beams' | 'statistics') => {
+  const flag = (name: 'plan' | 'labels' | 'addresses' | 'beams' | 'shadows' | 'statistics') => {
     const value = read?.[name]
     return typeof value === 'boolean' ? value : defaults[name]
   }
@@ -54,6 +57,7 @@ function parse(json: string): StageSettings {
     labels: flag('labels'),
     addresses: flag('addresses'),
     beams: flag('beams'),
+    shadows: flag('shadows'),
     haze: typeof haze === 'number' ? Math.min(Math.max(haze, 0), 1) : defaults.haze,
     statistics: flag('statistics'),
   }

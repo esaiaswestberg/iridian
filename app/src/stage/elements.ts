@@ -18,6 +18,7 @@ import {
 import type { StageElement, StageModel, TrussProfile, Vector } from '../core'
 import { type Model, disposeModel, fetchModel, showThrough } from './models'
 import { rotation } from './pose'
+import type { Blockers } from './shadows'
 
 /** Where the tubes along a truss are, as seen from its end, and how thick they are. */
 const profiles: Record<TrussProfile, { tubes: [number, number][]; thickness: number }> = {
@@ -57,12 +58,18 @@ const BRACE_THICKNESS = 0.02
 const MAX_BRACES = 100
 const FLOOR_THICKNESS = 0.01
 const SCREEN_THICKNESS = 0.08
+/** How long the pieces of trusses are that are in the way of light. */
+const PIECE = 1.5
+/** What is lower than this has nothing below it to see. */
+const LOW = 0.02
 
 const up = new Vector3(0, 1, 0)
 
 /** What is on the stage besides fixtures. */
 export class Elements {
   readonly group = new Group()
+  /** What is in the way of light, besides models. */
+  #boxes: Matrix4[] = []
   #disposables: { dispose: () => void }[] = []
   /** Where models are, by their file. */
   #places: [file: string, place: Group][] = []
@@ -81,8 +88,11 @@ export class Elements {
     this.#clear()
     const tubes: Matrix4[] = []
     for (const element of elements) {
-      if (element.type === 'truss') tubes.push(...trussTubes(element))
-      else if (element.type === 'model') this.#addModel(element)
+      if (element.type === 'truss') {
+        const { along, braces, pieces } = trussTubes(element)
+        tubes.push(...along, ...braces)
+        this.#boxes.push(...pieces)
+      } else if (element.type === 'model') this.#addModel(element)
       else this.#add(element)
     }
     this.#fill()
@@ -99,6 +109,18 @@ export class Elements {
   expand(bounds: Box3) {
     this.group.updateMatrixWorld(true)
     for (const child of this.group.children) bounds.expandByObject(child)
+  }
+
+  /** Adds what is in the way of light. */
+  block(blockers: Blockers) {
+    this.group.updateMatrixWorld(true)
+    blockers.boxes.push(...this.#boxes)
+    for (const [file, place] of this.#places) {
+      const model = this.#modelOf(file)
+      if (!model) continue
+      const { corners, slack } = model.outline
+      blockers.models.push({ corners, slack, matrix: place.matrixWorld })
+    }
   }
 
   /** Whether they are seen from above. Models are translucent then, as they can have a roof. */
@@ -161,16 +183,22 @@ export class Elements {
   #fill() {
     for (const [file, place] of this.#places) {
       place.clear()
-      const number = this.#wanted.find((model) => model.file === file)?.number
-      const model = this.#models.get(number ?? -1)?.model
+      const model = this.#modelOf(file)
       if (!model) continue
       showThrough(model, this.#plan)
       place.add(new Mesh(model.geometry, model.materials))
     }
   }
 
+  /** If it is there. */
+  #modelOf(file: string): Model | undefined {
+    const number = this.#wanted.find((model) => model.file === file)?.number
+    return this.#models.get(number ?? -1)?.model
+  }
+
   #clear() {
     this.#places = []
+    this.#boxes = []
     this.group.clear()
     for (const disposable of this.#disposables.splice(0)) disposable.dispose()
   }
@@ -193,6 +221,11 @@ export class Elements {
       mesh.position.set(...at)
       edges.position.set(...at)
       place.add(mesh, edges)
+      const top = position[1] + at[1] + h / 2
+      if (type === 'floor' && top < LOW) return
+      const box = new Matrix4().makeTranslation(...at).scale(new Vector3(w, h, d))
+      place.updateMatrix()
+      this.#boxes.push(box.premultiply(place.matrix))
     }
     if (type === 'floor') {
       const at: Vector = [0, -FLOOR_THICKNESS / 2, -second / 2]
@@ -212,8 +245,8 @@ export class Elements {
   }
 }
 
-/** Where the tubes of a truss are. */
-function trussTubes(truss: Extract<StageElement, { type: 'truss' }>): Matrix4[] {
+/** Where the tubes of a truss are: those along it, also in pieces, and between these. */
+function trussTubes(truss: Extract<StageElement, { type: 'truss' }>) {
   const from = new Vector3(...truss.from)
   const to = new Vector3(...truss.to)
   const { tubes, thickness } = profiles[truss.profile]
@@ -229,7 +262,14 @@ function trussTubes(truss: Extract<StageElement, { type: 'truss' }>): Matrix4[] 
   const point = ([x, y]: [number, number], distance: number) =>
     from.clone().addScaledVector(side, x).addScaledVector(above, y).addScaledVector(along, distance)
 
-  const result = tubes.map((tube) => between(point(tube, 0), point(tube, length), thickness))
+  const lengthwise = (tube: [number, number], start: number, end: number) =>
+    between(point(tube, start * length), point(tube, end * length), thickness)
+  const count = Math.min(Math.max(Math.round(length / PIECE), 1), MAX_BRACES)
+  const pieces = tubes.flatMap((tube) =>
+    Array.from({ length: count }, (_, i) => lengthwise(tube, i / count, (i + 1) / count)),
+  )
+
+  const result: Matrix4[] = []
   const braces = Math.min(Math.max(Math.round(length / BRACE), 1), MAX_BRACES)
   const sides = tubes.length === 2 ? 1 : tubes.length === 1 ? 0 : tubes.length
   for (let i = 0; i < sides; i++) {
@@ -241,7 +281,7 @@ function trussTubes(truss: Extract<StageElement, { type: 'truss' }>): Matrix4[] 
       result.push(between(start, end, BRACE_THICKNESS))
     }
   }
-  return result
+  return { along: tubes.map((tube) => lengthwise(tube, 0, 1)), braces: result, pieces }
 }
 
 /** Has a can reach from a point to another. */

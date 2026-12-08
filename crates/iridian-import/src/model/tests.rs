@@ -60,7 +60,10 @@ fn load(file: &str, files: &[(&str, &[u8])]) -> Result<Model, String> {
     for (name, bytes) in files {
         fs::write(dir.path().join(name), bytes).unwrap();
     }
-    Model::load(&dir.path().join(file))
+    let mut model = Model::load(&dir.path().join(file))?;
+    // It is tested on its own.
+    model.outline = Outline::default();
+    Ok(model)
 }
 
 fn expected() -> Model {
@@ -492,5 +495,88 @@ fn compressed_models_cannot_claim_to_be_huge() {
         let error = load(file, &[(file, bad.as_bytes())]).unwrap_err();
         let expected = ["it is too large", "it is damaged: its data cannot be"];
         assert!(expected.iter().any(|e| error.starts_with(e)), "{error}");
+    }
+}
+
+/// Many squares next to each other, in two triangles each.
+fn field(across: u32) -> Model {
+    let place = |i: u32| i as f32 / across as f32;
+    let side = across + 1;
+    let corners = (0..side).flat_map(|z| (0..side).map(move |x| [place(x), 0.0, place(z)]));
+    let indices = (0..across).flat_map(|z| {
+        (0..across).flat_map(move |x| {
+            let i = z * side + x;
+            [i, i + side, i + 1, i + 1, i + side, i + side + 1]
+        })
+    });
+    let mut model = Model::default();
+    model
+        .add(corners, &[], indices, Surface::plain(GREY))
+        .unwrap();
+    model
+}
+
+fn area(model: &Model) -> f32 {
+    let (triangles, _) = model.outline.indices.as_chunks::<3>();
+    let area = |triangle: &[u32; 3]| {
+        let [a, b, c] = triangle.map(|i| model.positions[i as usize]);
+        ((c[0] - a[0]) * (b[2] - a[2]) - (b[0] - a[0]) * (c[2] - a[2])) / 2.0
+    };
+    triangles.iter().map(area).sum()
+}
+
+#[test]
+fn shadows_are_those_of_simple_models() {
+    let mut model = field(8);
+    model.outline = outline::outline(&model, 128);
+    assert_eq!(model.outline.slack, 0.0);
+    let mut sorted = model.outline.indices.clone();
+    let mut all = model.indices.clone();
+    sorted.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(sorted, all);
+
+    let mut model = field(100);
+    model.outline = outline::outline(&model, 1000);
+    assert!(model.outline.indices.len() <= 3000);
+    assert!(model.outline.slack > 0.0 && model.outline.slack < 0.2);
+    // There are no holes.
+    assert!((area(&model) - 1.0).abs() < 0.1, "{}", area(&model));
+    // Those that follow each other are mostly near each other.
+    let (groups, _) = model.outline.indices.as_chunks::<96>();
+    let width = |group: &[u32; 96]| {
+        let x = group.map(|i| model.positions[i as usize][0]);
+        x.iter().fold(0.0, |a: f32, b| a.max(*b)) - x.iter().fold(1.0, |a: f32, b| a.min(*b))
+    };
+    let average = groups.iter().map(width).sum::<f32>() / groups.len() as f32;
+    assert!(average < 0.6, "{average}");
+}
+
+#[test]
+fn what_can_be_seen_through_casts_no_shadows() {
+    let mut model = field(2);
+    for surface in [
+        Surface {
+            color: [1.0, 1.0, 1.0, 0.5],
+            ..Surface::plain(GREY)
+        },
+        Surface {
+            cutoff: 0.5,
+            ..Surface::plain(GREY)
+        },
+    ] {
+        model.parts[0].surface = surface;
+        assert_eq!(outline::outline(&model, 128), Outline::default());
+    }
+}
+
+#[test]
+fn strange_models_can_have_shadows() {
+    for size in [0.0, 1e-38, f32::MAX] {
+        let mut model = field(10);
+        for place in model.positions.iter_mut().flatten() {
+            *place = (*place - 0.5) * 2.0 * size;
+        }
+        assert!(outline::outline(&model, 20).indices.len() <= 60);
     }
 }

@@ -54,15 +54,24 @@ fn pack(model: &Model) -> Vec<u8> {
         indices,
         parts,
         images,
+        outline,
         ..
     } = model;
-    let numbers = 4 + parts.len() * 7 + images.len() * 2;
-    let geometry = positions.len() * 3 + uvs.len() * 2 + indices.len();
+    let numbers = 6 + parts.len() * 7 + images.len() * 2;
+    let geometry = positions.len() * 3 + uvs.len() * 2 + indices.len() + outline.indices.len();
     let pixels: usize = images.iter().map(|image| image.pixels.len()).sum();
     let mut bytes = Vec::with_capacity((numbers + geometry) * 4 + pixels);
-    for count in [positions.len(), indices.len(), parts.len(), images.len()] {
+    let counts = [
+        positions.len(),
+        indices.len(),
+        parts.len(),
+        images.len(),
+        outline.indices.len(),
+    ];
+    for count in counts {
         bytes.extend((count as u32).to_le_bytes());
     }
+    bytes.extend(outline.slack.to_le_bytes());
     for part in parts {
         bytes.extend(part.indices.to_le_bytes());
         let Surface {
@@ -82,7 +91,9 @@ fn pack(model: &Model) -> Vec<u8> {
     if !images.is_empty() {
         bytes.extend(uvs.iter().flatten().flat_map(|n| n.to_le_bytes()));
     }
-    bytes.extend(indices.iter().flat_map(|n| n.to_le_bytes()));
+    for indices in [indices, &outline.indices] {
+        bytes.extend(indices.iter().flat_map(|n| n.to_le_bytes()));
+    }
     for image in images {
         bytes.extend_from_slice(&image.pixels);
     }
@@ -91,7 +102,7 @@ fn pack(model: &Model) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use iridian_import::model::{Image, ModelPart};
+    use iridian_import::model::{Image, ModelPart, Outline};
 
     use super::*;
 
@@ -114,18 +125,24 @@ mod tests {
                 height: 1,
                 pixels: vec![1, 2, 3, 4],
             }],
+            outline: Outline {
+                indices: vec![7],
+                slack: 0.6,
+            },
             ..Model::default()
         };
         let bytes = pack(&model);
         let (words, rest) = bytes.as_chunks::<4>();
         assert!(rest.is_empty());
-        let counts = [0, 1, 2, 3, 4, 9, 11, 12, 18, 19, 20].map(|i| u32::from_le_bytes(words[i]));
-        assert_eq!(counts, [1, 3, 1, 1, 3, 0, 1, 1, 0, 0, 0]);
-        let numbers = [5, 6, 7, 8, 10, 13, 14, 15, 16, 17].map(|i| f32::from_le_bytes(words[i]));
+        let counts =
+            [0, 1, 2, 3, 4, 6, 11, 13, 14, 20, 21, 22, 23].map(|i| u32::from_le_bytes(words[i]));
+        assert_eq!(counts, [1, 3, 1, 1, 1, 3, 0, 1, 1, 0, 0, 0, 7]);
+        let numbers =
+            [5, 7, 8, 9, 10, 12, 15, 16, 17, 18, 19].map(|i| f32::from_le_bytes(words[i]));
         assert_eq!(
             numbers,
-            [0.25, 0.5, 0.75, 1.0, 0.3, 1.0, 2.0, 3.0, 0.1, 0.2]
+            [0.6, 0.25, 0.5, 0.75, 1.0, 0.3, 1.0, 2.0, 3.0, 0.1, 0.2]
         );
-        assert_eq!(words[21..], [[1, 2, 3, 4]]);
+        assert_eq!(words[24..], [[1, 2, 3, 4]]);
     }
 }

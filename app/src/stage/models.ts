@@ -18,10 +18,12 @@ export interface Model {
   /** One for each group of the geometry. */
   materials: MeshLambertMaterial[]
   textures: DataTexture[]
+  /** The corners of triangles that cast shadows, and how far from the others they can be. */
+  outline: { corners: Float32Array; slack: number }
 }
 
 /** How many numbers there are before all else. */
-const HEADER = 4
+const HEADER = 6
 /** Of each part of a model: how many indices it has, its colour, its image, and where that has holes. */
 const PART = 7
 /** Of each image. */
@@ -36,7 +38,9 @@ export async function fetchModel(number: number): Promise<Model> {
 
 /** Makes sense of what the core sends. See src-tauri/src/models.rs. */
 function unpack(buffer: ArrayBuffer): Model {
-  const [corners = 0, count = 0, parts = 0, images = 0] = new Uint32Array(buffer, 0, HEADER)
+  const header = new Uint32Array(buffer, 0, HEADER)
+  const [corners = 0, count = 0, parts = 0, images = 0, outlined = 0] = header
+  const [slack = 0] = new Float32Array(buffer, 20, 1)
   // Where the next numbers are.
   let at = HEADER + parts * PART + images * IMAGE
   const next = (length: number) => {
@@ -52,6 +56,10 @@ function unpack(buffer: ArrayBuffer): Model {
   }
   const indices = new Uint32Array(buffer, next(count), count)
   geometry.setIndex(new BufferAttribute(indices, 1))
+  const outline = new Float32Array(outlined * 3)
+  new Uint32Array(buffer, next(outlined), outlined).forEach((corner, i) => {
+    outline.set(positions.subarray(corner * 3, corner * 3 + 3), i * 3)
+  })
   const textures: DataTexture[] = []
   for (let i = 0; i < images; i++) {
     const size = new Uint32Array(buffer, (HEADER + parts * PART + i * IMAGE) * 4, IMAGE)
@@ -85,7 +93,7 @@ function unpack(buffer: ArrayBuffer): Model {
     materials.push(material)
   }
   geometry.computeBoundingSphere()
-  const model = { geometry, materials, textures }
+  const model = { geometry, materials, textures, outline: { corners: outline, slack } }
   showThrough(model, false)
   return model
 }

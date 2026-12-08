@@ -16,6 +16,7 @@ import type { Axis, SceneFixture } from '../core'
 import { type Joint, type Lens, type Primitive, bodyOf, lensMatrix } from './bodies'
 import { FLOATS, HEADER, type LightFrame, light } from './frame'
 import { poseOf } from './pose'
+import type { Blockers } from './shadows'
 
 /** A light, and where it is now. */
 export interface RigLight {
@@ -115,6 +116,15 @@ export class Rig {
   update(frame: LightFrame) {
     this.#place(frame, false)
     this.#light(frame)
+  }
+
+  /** Adds what is in the way of light. Heads are where they are before they turn, which is about the same. */
+  block(blockers: Blockers) {
+    for (const { fixture, joints } of this.#placed) {
+      for (const part of bodyOf(fixture).parts) {
+        blockers.boxes.push(new Matrix4().multiplyMatrices(joints.base, part.matrix))
+      }
+    }
   }
 
   /** The fixture that a piece is of. */
