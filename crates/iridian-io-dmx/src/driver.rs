@@ -20,6 +20,10 @@ pub trait OutputDriver: Send {
     /// Sends the universes that this output carries.
     fn send(&mut self, frame: &Frame) -> Result<(), OutputError>;
 
+    /// Called after each frame, whether or not there was anything in it to send. A driver can use it for what else goes over
+    /// the same connection, but must not take much longer than a frame.
+    fn after_frame(&mut self) {}
+
     /// Called when sending stops, because the output was disabled or removed. A driver can use it
     /// to tell receivers that this is intentional.
     fn stop(&mut self) {}

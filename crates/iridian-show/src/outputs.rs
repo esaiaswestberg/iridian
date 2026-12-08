@@ -10,7 +10,8 @@ use std::{
 use iridian_core::UniverseId;
 use iridian_io_dmx::{
     Output, OutputStatus, Outputs,
-    artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, PortAddress},
+    artnet::{self, ArtNet, ArtNetConfig, ArtNetOutput, ArtNetRdm, PortAddress},
+    rdm::{Controller, RdmState},
     sacn::{self, SacnConfig, SacnOutput, SacnTarget},
     usb::{UsbKind, UsbOutput},
 };
@@ -36,12 +37,23 @@ pub struct OutputInfo {
     pub status: Result<OutputStatus, String>,
 }
 
+/// The RDM devices that an output reaches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RdmInfo {
+    /// The name of the output.
+    pub output: String,
+    pub enabled: bool,
+    pub state: RdmState,
+}
+
 struct Running {
     /// Whether it is enabled can differ from the manifest.
     config: OutputConfig,
     /// Whether the manifest says that it is enabled.
     enabled_in_manifest: bool,
     source_name: String,
+    /// Dropped first, as it is of no use without the output.
+    rdm: Option<Controller>,
     output: Result<Output, String>,
 }
 
@@ -143,15 +155,20 @@ impl OutputManager {
                     let config = config
                         .clone()
                         .with_enabled(enabled_in_manifest && !disabled);
-                    let output = self.start(&config, manifest, project, log);
-                    if let Err(error) = &output {
-                        let name = display_name(&config);
-                        log.write(LogLevel::Error, format!("Output {name}: {error}"));
-                    }
+                    let started = self.start(&config, manifest, project, log);
+                    let (output, rdm) = match started {
+                        Ok((output, rdm)) => (Ok(output), rdm),
+                        Err(error) => {
+                            let name = display_name(&config);
+                            log.write(LogLevel::Error, format!("Output {name}: {error}"));
+                            (Err(error), None)
+                        }
+                    };
                     Running {
                         config,
                         enabled_in_manifest,
                         source_name: manifest.name.clone(),
+                        rdm,
                         output,
                     }
                 }
@@ -166,8 +183,13 @@ impl OutputManager {
         manifest: &Manifest,
         project: &Path,
         log: &Log,
-    ) -> Result<Output, String> {
+    ) -> Result<(Output, Option<Controller>), String> {
         let name = display_name(config);
+        let outputs = self.outputs.clone();
+        let with_rdm = |output: Output, transport| {
+            let rdm = Controller::start(&name, transport, output.gate())?;
+            Ok((output, Some(rdm)))
+        };
         let universe = |id: u32| UniverseId::new(id).map_err(|e| e.to_string());
         let output = match config {
             OutputConfig::Artnet(c) => {
@@ -190,8 +212,10 @@ impl OutputManager {
                     universes,
                     sync: c.sync,
                 };
+                let transport = ArtNetRdm::new(&network, &config);
                 let driver = ArtNetOutput::new(&network, config);
-                self.outputs.start(&name, c.enabled, driver)
+                let output = outputs.start(&name, c.enabled, driver);
+                output.and_then(|output| with_rdm(output, Box::new(transport)))
             }
             OutputConfig::Sacn(c) => {
                 let cid = *self.cid.get_or_insert_with(|| {
@@ -221,7 +245,8 @@ impl OutputManager {
                     sync_universe: c.sync_universe,
                 };
                 let driver = SacnOutput::new(config).map_err(|e| e.to_string())?;
-                self.outputs.start(&name, c.enabled, driver)
+                let output = outputs.start(&name, c.enabled, driver);
+                output.map(|output| (output, None))
             }
             OutputConfig::EnttecPro(c)
             | OutputConfig::Dmxking(c)
@@ -246,7 +271,12 @@ impl OutputManager {
                 }
                 let device = c.device.clone().filter(|d| d != "auto");
                 let driver = UsbOutput::new(kind, device, universes);
-                self.outputs.start(&name, c.enabled, driver)
+                let transport = driver.rdm();
+                let output = outputs.start(&name, c.enabled, driver);
+                output.and_then(|output| match transport {
+                    Some(transport) => with_rdm(output, Box::new(transport)),
+                    None => Ok((output, None)),
+                })
             }
         };
         output.map_err(|e| e.to_string())
@@ -288,6 +318,29 @@ impl OutputManager {
                 config: running.config.clone(),
             });
         outputs.collect()
+    }
+
+    /// The RDM devices of each output that can have some.
+    pub fn rdm(&self) -> Vec<RdmInfo> {
+        let infos = self.running.iter().filter_map(|running| {
+            Some(RdmInfo {
+                output: display_name(&running.config),
+                enabled: running.config.enabled(),
+                state: running.rdm.as_ref()?.state(),
+            })
+        });
+        infos.collect()
+    }
+
+    /// Looks for RDM devices on all outputs that are enabled.
+    pub fn search_rdm(&self) {
+        for running in &self.running {
+            if let Some(rdm) = &running.rdm
+                && running.config.enabled()
+            {
+                rdm.search();
+            }
+        }
     }
 
     /// The app's connection to Art-Net.

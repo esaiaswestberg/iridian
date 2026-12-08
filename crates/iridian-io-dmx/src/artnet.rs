@@ -4,6 +4,7 @@
 
 mod discovery;
 mod packet;
+mod rdm;
 
 use std::{io, net::SocketAddrV4, sync::Arc};
 
@@ -11,6 +12,7 @@ use iridian_core::{Frame, UniverseId};
 
 pub use discovery::{ArtNet, Node, TimecodeListener};
 pub use packet::{ArtTimecode, PORT};
+pub use rdm::ArtNetRdm;
 
 use crate::{OutputDriver, OutputError};
 

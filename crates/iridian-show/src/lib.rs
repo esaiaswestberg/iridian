@@ -17,10 +17,10 @@ mod typecheck;
 
 pub use controls::ControlChanges;
 pub use iridian_engine::Sent;
-pub use iridian_io_dmx::OutputState;
+pub use iridian_io_dmx::{OutputState, rdm};
 pub use lock::{FileChange, LockStatus};
 pub use log::{Log, LogRecord, LogSource};
 pub use models::{ModelInfo, ModelState};
-pub use outputs::OutputInfo;
+pub use outputs::{OutputInfo, RdmInfo};
 pub use session::{OpenError, ScriptState, ScriptStatus, Session, SessionOptions};
 pub use typecheck::TypeChecker;
