@@ -1,5 +1,5 @@
 import type { IDockviewPanelProps } from 'dockview-react'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCore, useScene } from '../core'
 import { type SavedCamera, type StageSettings, useStageSettings } from './settings'
@@ -73,16 +73,93 @@ function Toolbar(props: {
         cameras={settings.cameras}
         onChange={(cameras) => onChange({ cameras })}
       />
+      <Options settings={settings} onChange={onChange} />
       <span className="spacer" />
-      <label>
-        <input
-          type="checkbox"
-          checked={settings.labels}
-          onChange={(e) => onChange({ labels: e.target.checked })}
-        />{' '}
-        Labels
-      </label>
+      {settings.statistics && <Statistics view={view} />}
     </div>
+  )
+}
+
+/** A button that shows a menu below it. */
+function Menu({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  const anchorName = `--${id.replaceAll(/[^\w]/g, '')}`
+  return (
+    <>
+      <button type="button" style={{ anchorName }} popoverTarget={id}>
+        {title}
+      </button>
+      {/* Focusing something in a panel can make dockview move it, which would close the menu. */}
+      {createPortal(
+        <div
+          id={id}
+          className="menu stage-menu"
+          style={{ positionAnchor: anchorName }}
+          popover="auto"
+        >
+          {children}
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+/** What is to be seen. */
+function Options(props: {
+  settings: StageSettings
+  onChange: (some: Partial<StageSettings>) => void
+}) {
+  const { settings, onChange } = props
+  const flag = (name: 'labels' | 'beams' | 'statistics', title: string) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={settings[name]}
+        onChange={(e) => onChange({ [name]: e.target.checked })}
+      />{' '}
+      {title}
+    </label>
+  )
+  return (
+    <Menu title="View">
+      <div className="stage-options">
+        {flag('labels', 'Labels')}
+        {flag('beams', 'Beams')}
+        <label title="How much there is in the air, besides that of hazers">
+          Haze{' '}
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={settings.haze}
+            disabled={!settings.beams}
+            onChange={(e) => onChange({ haze: e.target.valueAsNumber })}
+          />
+        </label>
+        {flag('statistics', 'Statistics')}
+      </div>
+    </Menu>
+  )
+}
+
+/** Says how fast the stage is drawn. */
+function Statistics({ view }: { view: StageView }) {
+  const [{ average, worst, width, height }, setStatistics] = useState(view.statistics)
+  useEffect(() => {
+    const timer = setInterval(() => setStatistics(view.statistics), 500)
+    return () => clearInterval(timer)
+  }, [view])
+  const speed =
+    average > 0
+      ? `${(1000 / average).toFixed(0)} fps, ${average.toFixed(1)} ms, worst ${worst.toFixed(0)} ms, `
+      : ''
+  return (
+    <span className="hint">
+      {speed}
+      {width} × {height}
+    </span>
   )
 }
 
@@ -93,7 +170,6 @@ function Cameras(props: {
   onChange: (cameras: SavedCamera[]) => void
 }) {
   const { view, cameras, onChange } = props
-  const id = useId()
   const [name, setName] = useState('')
   const save = () => {
     const chosen = name.trim() || `Camera ${cameras.length + 1}`
@@ -102,54 +178,44 @@ function Cameras(props: {
     setName('')
   }
   return (
-    <>
-      <button type="button" className="stage-cameras-button" popoverTarget={id}>
-        Cameras
-      </button>
-      {/* Focusing something in a panel can make dockview move it, which would close the menu. */}
-      {createPortal(
-        <div id={id} className="menu stage-cameras" popover="auto">
-          {cameras.map((camera) => (
-            <div key={camera.name} className="stage-camera">
-              <button
-                type="button"
-                popoverTarget={id}
-                popoverTargetAction="hide"
-                onClick={() => {
-                  view.pose = camera
-                }}
-              >
-                {camera.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${camera.name}`}
-                onClick={() => onChange(cameras.filter((other) => other !== camera))}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-          {cameras.length > 0 && <hr />}
-          <form
-            className="stage-camera"
-            onSubmit={(e) => {
-              e.preventDefault()
-              save()
+    <Menu title="Cameras">
+      {cameras.map((camera) => (
+        <div key={camera.name} className="stage-camera">
+          <button
+            type="button"
+            onClick={(e) => {
+              view.pose = camera
+              e.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()
             }}
           >
-            <input
-              type="text"
-              aria-label="Name of the camera"
-              placeholder="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button type="submit">Save this view</button>
-          </form>
-        </div>,
-        document.body,
-      )}
-    </>
+            {camera.name}
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${camera.name}`}
+            onClick={() => onChange(cameras.filter((other) => other !== camera))}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {cameras.length > 0 && <hr />}
+      <form
+        className="stage-camera"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <input
+          type="text"
+          aria-label="Name of the camera"
+          placeholder="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button type="submit">Save this view</button>
+      </form>
+    </Menu>
   )
 }

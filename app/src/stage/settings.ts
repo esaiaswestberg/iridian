@@ -6,6 +6,12 @@ import type { Vector } from '../core'
 export interface StageSettings {
   cameras: SavedCamera[]
   labels: boolean
+  /** Whether light can be seen in the air. */
+  beams: boolean
+  /** How much haze there is without hazers, from 0 to 1. */
+  haze: number
+  /** Whether to say how fast it is drawn. */
+  statistics: boolean
 }
 
 /** Where the camera is, and what it looks at. */
@@ -18,20 +24,30 @@ export interface SavedCamera extends CameraPose {
   name: string
 }
 
-const defaults: StageSettings = { cameras: [], labels: true }
+export const defaults: StageSettings = {
+  cameras: [],
+  labels: true,
+  beams: true,
+  haze: 0.35,
+  statistics: false,
+}
 
 const SAVE_DELAY_MS = 250
 
 /** Takes what it can use from a file that could have been edited. */
 function parse(json: string): StageSettings {
   const read = JSON.parse(json) as Partial<Record<keyof StageSettings, unknown>> | null
-  const flag = (name: 'labels') => {
+  const flag = (name: 'labels' | 'beams' | 'statistics') => {
     const value = read?.[name]
     return typeof value === 'boolean' ? value : defaults[name]
   }
+  const haze = read?.haze
   return {
     cameras: Array.isArray(read?.cameras) ? read.cameras.filter(isCamera) : [],
     labels: flag('labels'),
+    beams: flag('beams'),
+    haze: typeof haze === 'number' ? Math.min(Math.max(haze, 0), 1) : defaults.haze,
+    statistics: flag('statistics'),
   }
 }
 

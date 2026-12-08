@@ -15,9 +15,9 @@ The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../ad
 ## Rendering
 
 - **Fixture bodies:** generic parametric meshes per `shape` (yoke + head for moving heads, can for pars, bar with cells, box for hazers), as large as the definition says. Lenses glow in the colour of their light. All of it is made of boxes and cans ([`bodies.ts`](../../app/src/stage/bodies.ts)), and each of these is drawn at once with instancing. GDTF or package glTF models are for later.
-- **Beams:** cone geometry with additive blending and a soft-edged volumetric shader. Haze density (from hazers' `fog` attribute plus a global setting) scales beam visibility. Gobos are approximated by a projected texture on the beam's cross-section and on surfaces it hits.
+- **Beams:** a cone for each light that is on, drawn with instancing and additive blending. For each pixel, the shader finds out which part of the line of sight is in the cone and in front of what is behind it, and adds up the light in a few places of it. So beams have soft edges, stop at things, and can be looked at from within. Haze density (from hazers' `fog` attribute plus a global setting) scales them. Strobes flash in the UI, as frames only say how fast.
 - **Surfaces:** stage floor, decks and walls receive light-cone projections (cheap spot-light approximations, capped at N shadowless lights).
-- **Performance:** instanced meshes per fixture type, a level-of-detail switch for beams, and lower resolution when the GPU cannot keep up. Target 60 fps with 500 fixtures on an M1.
+- **Performance:** instanced meshes, and beams on a picture of half the resolution, as they are soft. Beams that are small on the screen get a simpler shape and shader. Nothing is drawn while nothing changes or the panel cannot be seen. If the GPU cannot keep up, the resolution is lowered. Target 60 fps with 500 fixtures on an M1.
 
 ## Views
 

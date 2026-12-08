@@ -1,0 +1,306 @@
+import {
+  AddEquation,
+  BackSide,
+  type Camera,
+  CustomBlending,
+  DynamicDrawUsage,
+  GLSL3,
+  Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Float32BufferAttribute,
+  type Matrix4,
+  Mesh,
+  OneFactor,
+  type Quaternion,
+  ShaderMaterial,
+  type Texture,
+  Uniform,
+  Vector2,
+  type Vector3,
+} from 'three'
+
+/** A cone of light. */
+export interface Beam {
+  /** The middle of where it starts. */
+  position: Vector3
+  /** It points down if it is not turned. */
+  quaternion: Quaternion
+  /** At the start, in metres. */
+  radius: number
+  /** How much the radius grows with each metre. */
+  slope: number
+  /** In metres. */
+  length: number
+  /** How much light there is. */
+  color: { r: number; g: number; b: number }
+}
+
+/** Numbers of each beam, by attribute. */
+const SIZE = 4
+/** Beams are drawn with less detail if they are smaller than this, in pixels. */
+const SMALL = 60
+
+const vertexShader = /* glsl */ `
+// On a circle, and how far along the beam.
+in vec4 origin; // and the radius
+in vec4 turn;
+in vec4 tint; // and the slope
+in vec4 extent; // only the length
+flat out vec4 vOrigin;
+flat out vec4 vTurn;
+flat out vec4 vTint;
+flat out float vLength;
+
+vec3 rotate(vec4 q, vec3 v) {
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+void main() {
+  vOrigin = origin;
+  vTurn = turn;
+  vTint = tint;
+  vLength = extent.x;
+  float along = position.z * extent.x;
+  vec2 across = position.xy * (origin.w + tint.w * along) * HULL;
+  vec3 world = origin.xyz + rotate(turn, vec3(across.x, -along, across.y));
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}
+`
+
+const fragmentShader = /* glsl */ `
+uniform sampler2D depths;
+uniform mat4 unproject;
+uniform vec2 resolution;
+uniform float haze;
+flat in vec4 vOrigin;
+flat in vec4 vTurn;
+flat in vec4 vTint;
+flat in float vLength;
+out vec4 color;
+
+vec3 unrotate(vec4 q, vec3 v) {
+  return v + 2.0 * cross(-q.xyz, cross(-q.xyz, v) + q.w * v);
+}
+
+vec3 at(vec2 uv, float depth) {
+  vec4 world = unproject * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+  return world.xyz / world.w;
+}
+
+/** Where a point is in the beam: sideways, along it, and sideways. */
+vec3 inBeam(vec3 world) {
+  return unrotate(vTurn, world - vOrigin.xyz) * vec3(1.0, -1.0, 1.0);
+}
+
+/** How much light arrives where the beam is as wide as that. Wide beams are not quite as dim as in reality. */
+float strength(float radius) {
+  return 0.4 * pow(radius, -1.4);
+}
+
+void main() {
+  // What is looked at through the beam, from the camera to the first thing behind it.
+  vec2 uv = gl_FragCoord.xy / resolution;
+  vec3 start = inBeam(at(uv, 0.0));
+  vec3 end = inBeam(at(uv, texture(depths, uv).r));
+  float far = distance(start, end);
+  vec3 ray = (end - start) / far;
+
+  // From where to where that is within the ends of the beam,
+  float near = 0.0;
+  if (abs(ray.y) > 1e-5) {
+    float a = -start.y / ray.y;
+    float b = (vLength - start.y) / ray.y;
+    near = max(near, min(a, b));
+    far = min(far, max(a, b));
+  } else if (start.y < 0.0 || start.y > vLength) discard;
+
+  // and within its sides.
+  float slope = vTint.w;
+  float radius = vOrigin.w + slope * start.y;
+  float a = dot(ray.xz, ray.xz) - slope * slope * ray.y * ray.y;
+  float b = dot(start.xz, ray.xz) - slope * ray.y * radius;
+  float c = dot(start.xz, start.xz) - radius * radius;
+  float inside = b * b - a * c;
+  if (inside > 0.0) {
+    float root = sqrt(inside);
+    float first = (-b - root) / a;
+    float second = (-b + root) / a;
+    if (a > 0.0) {
+      near = max(near, first);
+      far = min(far, second);
+    } else if (ray.y > 0.0) near = max(near, first);
+    // It is along the beam, and the other cone is the mirror image behind the light.
+    else far = min(far, second);
+  } else if (a > 0.0) discard;
+  if (far <= near) discard;
+
+  float light = 0.0;
+  for (int i = 0; i < SAMPLES; i++) {
+    vec3 point = start + ray * mix(near, far, places[i]);
+    float radius = vOrigin.w + slope * point.y;
+    float edge = max(0.0, 1.0 - dot(point.xz, point.xz) / (radius * radius));
+    light += weights[i] * edge * strength(radius);
+  }
+  color = vec4(vTint.rgb * light * (far - near) * haze, 1.0);
+}
+`
+
+// Those of Gauss and Legendre, which need very few.
+const samples = [
+  { places: [0.5], weights: [1] },
+  { places: [0.1127, 0.5, 0.8873], weights: [0.27778, 0.44444, 0.27778] },
+]
+
+/** Draws the beams of lights in the haze. It is to be drawn after everything else, on a picture of its own. */
+export class Beams {
+  readonly group = new Group()
+  readonly #uniforms = {
+    depths: new Uniform<Texture | null>(null),
+    unproject: new Uniform<Matrix4 | null>(null),
+    resolution: new Uniform(new Vector2()),
+    haze: new Uniform(0),
+  }
+  /** With little detail, and with more. */
+  readonly #levels: [Level, Level]
+
+  constructor() {
+    const level = (segments: number, { places, weights }: (typeof samples)[number]) => {
+      const list = (numbers: number[]) =>
+        `float[](${numbers.map((number) => number.toFixed(5)).join(', ')})`
+      const constants = `const float places[SAMPLES] = ${list(places)};
+const float weights[SAMPLES] = ${list(weights)};`
+      const material = new ShaderMaterial({
+        glslVersion: GLSL3,
+        uniforms: this.#uniforms,
+        defines: { SAMPLES: places.length, HULL: (1 / Math.cos(Math.PI / segments)).toFixed(5) },
+        vertexShader,
+        fragmentShader: `${constants}\n${fragmentShader}`,
+        // The far sides, so that they are seen from within, too. The shader looks at the depth.
+        side: BackSide,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        blending: CustomBlending,
+        blendEquation: AddEquation,
+        blendSrc: OneFactor,
+        blendDst: OneFactor,
+      })
+      return new Level(segments, material)
+    }
+    const [few, more] = samples as [(typeof samples)[number], (typeof samples)[number]]
+    this.#levels = [level(8, few), level(24, more)]
+    for (const { mesh } of this.#levels) this.group.add(mesh)
+  }
+
+  dispose() {
+    for (const level of this.#levels) level.dispose()
+  }
+
+  /** `height` is that of the picture, in pixels. */
+  set(beams: readonly Beam[], camera: Camera, height: number) {
+    const [small, large] = this.#levels
+    const places = [0, 0] as [number, number]
+    const scale = (camera.projectionMatrix.elements[5] * height) / 2
+    const isPerspective = camera.projectionMatrix.elements[15] === 0
+    for (const beam of beams) {
+      const away = isPerspective
+        ? Math.max(camera.position.distanceTo(beam.position) - beam.length, 0.1)
+        : 1
+      const size = ((beam.radius + beam.slope * beam.length) * scale) / away
+      if (size < SMALL) small.set(places[0]++, beam)
+      else large.set(places[1]++, beam)
+    }
+    small.finish(places[0])
+    large.finish(places[1])
+  }
+
+  /** Says what it is drawn over, as seen by a camera. */
+  look(depths: Texture, unproject: Matrix4, width: number, height: number, haze: number) {
+    this.#uniforms.depths.value = depths
+    this.#uniforms.unproject.value = unproject
+    this.#uniforms.resolution.value.set(width, height)
+    this.#uniforms.haze.value = haze
+  }
+}
+
+/** Beams that are drawn at once. */
+class Level {
+  readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>
+  #capacity = 0
+  #attributes: Record<'origin' | 'turn' | 'tint' | 'extent', InstancedBufferAttribute>
+
+  constructor(segments: number, material: ShaderMaterial) {
+    this.mesh = new Mesh(cone(segments), material)
+    this.mesh.frustumCulled = false
+    this.#attributes = this.#grow(64)
+  }
+
+  set(i: number, { position, quaternion, radius, slope, length, color }: Beam) {
+    if (i >= this.#capacity) {
+      const before = this.#attributes
+      this.#attributes = this.#grow(this.#capacity * 2)
+      for (const name of Object.keys(before) as (keyof typeof before)[]) {
+        this.#attributes[name].array.set(before[name].array)
+      }
+    }
+    const { origin, turn, tint, extent } = this.#attributes
+    origin.setXYZW(i, position.x, position.y, position.z, radius)
+    turn.setXYZW(i, quaternion.x, quaternion.y, quaternion.z, quaternion.w)
+    tint.setXYZW(i, color.r, color.g, color.b, slope)
+    extent.setX(i, length)
+  }
+
+  finish(count: number) {
+    this.mesh.visible = count > 0
+    this.mesh.geometry.instanceCount = count
+    for (const attribute of Object.values(this.#attributes)) {
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, count * SIZE)
+      attribute.needsUpdate = true
+    }
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose()
+    this.mesh.material.dispose()
+  }
+
+  #grow(capacity: number) {
+    this.#capacity = capacity
+    // So that what was on the GPU is freed.
+    this.mesh.geometry.dispose()
+    const add = (name: string) => {
+      const attribute = new InstancedBufferAttribute(new Float32Array(capacity * SIZE), SIZE)
+      attribute.setUsage(DynamicDrawUsage)
+      this.mesh.geometry.setAttribute(name, attribute)
+      return attribute
+    }
+    return {
+      origin: add('origin'),
+      turn: add('turn'),
+      tint: add('tint'),
+      extent: add('extent'),
+    }
+  }
+}
+
+/** A closed cylinder, which the shader makes a cone. */
+function cone(segments: number) {
+  const points: number[] = [0, 0, 0, 0, 0, 1]
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2
+    const [x, y] = [Math.cos(angle), Math.sin(angle)]
+    points.push(x, y, 0, x, y, 1)
+  }
+  const faces: number[] = []
+  for (let i = 0; i < segments; i++) {
+    const next = (i + 1) % segments
+    const [a, b, c, d] = [2 + i * 2, 3 + i * 2, 2 + next * 2, 3 + next * 2]
+    faces.push(a, d, b, a, c, d, 0, c, a, 1, b, d)
+  }
+  const geometry = new InstancedBufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
+  geometry.setIndex(faces)
+  return geometry
+}
