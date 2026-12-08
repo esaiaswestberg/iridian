@@ -1,5 +1,5 @@
 import type { IDockviewPanelProps } from 'dockview-react'
-import { type MouseEvent, useEffect, useState } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import {
   type Fixture,
   type FixtureValues,
@@ -16,6 +16,9 @@ import { openLocation } from './editor/location'
 
 /** How often values are updated, in milliseconds. */
 const INTERVAL = 100
+
+/** How many rows are drawn above and below those in view, at least. */
+const MARGIN = 10
 
 const columns = {
   id: 'Fixture',
@@ -41,6 +44,22 @@ const sortKeys: Partial<Record<Column, (fixture: Fixture) => (number | string)[]
   tags: (f) => [f.tags.join(', ')],
 }
 
+/** The text of columns that can be wider than their heading. */
+const texts: Partial<Record<Column, (fixture: Fixture) => string>> = {
+  id: ({ id, name }) => (name && name !== id ? `${name} ${id}` : id),
+  kind: (f) => f.kind,
+  mode: (f) => f.mode,
+  patch: patchText,
+  position: positionText,
+  tags: tagsText,
+}
+
+interface RowOf {
+  fixture: Fixture
+  /** Where it is in the code, which is the order of values. */
+  index: number
+}
+
 const collator = new Intl.Collator(undefined, { numeric: true })
 
 function compare(a: (number | string)[], b: (number | string)[]) {
@@ -55,7 +74,6 @@ function compare(a: (number | string)[], b: (number | string)[]) {
 
 export function FixturesPanel({ api }: IDockviewPanelProps) {
   const { fixtures, groups } = useRig()
-  const values = useValues(api)
   const [filter, setFilter] = useState('')
   const [groupName, setGroupName] = useState<string>()
   const selection = useSelection()
@@ -68,8 +86,7 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
   const group = groups.find((g) => g.name === groupName)
   const members = group && new Set(group.members.map((member) => member.fixture))
   const words = filter.toLowerCase().split(/\s+/)
-  // Values come in the order of the code.
-  const rows = fixtures
+  const rows: RowOf[] = fixtures
     .map((fixture, index) => ({ fixture, index }))
     .filter(({ fixture }) => !members || members.has(fixture.id))
     .filter(({ fixture }) => words.every((word) => searchText(fixture).includes(word)))
@@ -77,6 +94,8 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
   if (key) {
     rows.sort((a, b) => compare(key(a.fixture), key(b.fixture)) * (sort.reversed ? -1 : 1))
   }
+
+  const selected = new Set(selection)
 
   const sortBy = (by: Column) => {
     // The third click restores the order of the code.
@@ -128,45 +147,128 @@ export function FixturesPanel({ api }: IDockviewPanelProps) {
               : `${rows.length} of ${fixtures.length} fixtures`}
           </span>
         </div>
-        <div className="fixtures-table">
-          <table>
-            <thead>
-              <tr>
-                {(Object.keys(columns) as Column[]).map((column) => (
-                  <th
-                    key={column}
-                    aria-sort={
-                      sort?.by !== column ? 'none' : sort.reversed ? 'descending' : 'ascending'
-                    }
-                  >
-                    {sortKeys[column] ? (
-                      <button type="button" onClick={() => sortBy(column)}>
-                        {columns[column]}
-                        {sort?.by === column && (sort.reversed ? ' ↓' : ' ↑')}
-                      </button>
-                    ) : (
-                      columns[column]
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ fixture, index }) => (
-                <Row
-                  key={fixture.id}
-                  fixture={fixture}
-                  values={values[index]}
-                  selected={fixture.parts.some((part) => selection.includes(part.name))}
-                  onClick={(e) => click(e, fixture.id)}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          api={api}
+          rows={rows}
+          isSelected={({ parts }) => parts.some((part) => selected.has(part.name))}
+          onClick={click}
+          heading={(column) => (
+            <th
+              key={column}
+              aria-sort={sort?.by !== column ? 'none' : sort.reversed ? 'descending' : 'ascending'}
+            >
+              {sortKeys[column] ? (
+                <button type="button" onClick={() => sortBy(column)}>
+                  {columns[column]}
+                  {sort?.by === column && (sort.reversed ? ' ↓' : ' ↑')}
+                </button>
+              ) : (
+                columns[column]
+              )}
+            </th>
+          )}
+        />
       </div>
     </div>
   )
+}
+
+/** Has only the rows in view, as there can be thousands, and their values change all the time. */
+function Table(props: {
+  api: IDockviewPanelProps['api']
+  rows: RowOf[]
+  isSelected: (fixture: Fixture) => boolean
+  onClick: (e: MouseEvent, id: string) => void
+  heading: (column: Column) => ReactNode
+}) {
+  const { api, rows, isSelected, onClick, heading } = props
+  const values = useValues(api)
+  const [box, setBox] = useState<HTMLElement | null>(null)
+  const { first, count, height } = useRowsInView(box)
+
+  const start = Math.max(0, Math.min(first, rows.length - count))
+  const shown = rows.slice(start, start + count)
+  const after = rows.length - start - shown.length
+
+  // Columns are as wide as if all rows were there, so that they don't move while scrolling.
+  const widest = useMemo(() => {
+    const of = (text: (fixture: Fixture) => string) => longest(rows.map((row) => text(row.fixture)))
+    return Object.fromEntries(Object.entries(texts).map(([column, text]) => [column, of(text)]))
+  }, [rows])
+  const widestOthers = longest(rows.map(({ index }) => othersText(values[index])))
+
+  return (
+    <div ref={setBox} className="fixtures-table">
+      <table aria-rowcount={rows.length + 1}>
+        <thead>
+          <tr aria-rowindex={1}>{(Object.keys(columns) as Column[]).map(heading)}</tr>
+          <tr className="fixtures-widths" aria-hidden>
+            {(Object.keys(columns) as Column[]).map((column) => (
+              <td key={column}>
+                <div>{column === 'others' ? widestOthers : widest[column]}</div>
+              </td>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <Space height={start * height} />
+          {shown.map(({ fixture, index }, i) => (
+            <Row
+              key={fixture.id}
+              number={start + i + 2}
+              fixture={fixture}
+              values={values[index]}
+              selected={isSelected(fixture)}
+              onClick={(e) => onClick(e, fixture.id)}
+            />
+          ))}
+          <Space height={after * height} />
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** In place of rows that are not in view. */
+function Space({ height }: { height: number }) {
+  if (height === 0) return null
+  return (
+    <tr className="fixtures-space" aria-hidden>
+      <td colSpan={Object.keys(columns).length} style={{ height }} />
+    </tr>
+  )
+}
+
+/** Which rows of a table are in view, and how high each is. */
+function useRowsInView(box: HTMLElement | null) {
+  const [view, setView] = useState({ first: 0, count: 50, height: 26 })
+  useEffect(() => {
+    if (!box) return
+    const update = () => {
+      setView((last) => {
+        const row = box.querySelector('tbody tr[aria-selected]')
+        // It is 0 while the panel is hidden.
+        const height = row?.getBoundingClientRect().height || last.height
+        // In steps, so that scrolling a little changes nothing.
+        const first = Math.floor(box.scrollTop / height / MARGIN) * MARGIN - MARGIN
+        const count = Math.ceil(box.clientHeight / height / MARGIN) * MARGIN + 3 * MARGIN
+        const same = last.first === first && last.count === count && last.height === height
+        return same ? last : { first, count, height }
+      })
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(box)
+    box.addEventListener('scroll', update, { passive: true })
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', update)
+    }
+  }, [box])
+  return view
+}
+
+function longest(texts: string[]) {
+  return texts.reduce((longest, text) => (text.length > longest.length ? text : longest), '')
 }
 
 /** The values of all fixtures, while the panel can be seen. */
@@ -232,12 +334,14 @@ function searchText(fixture: Fixture) {
 }
 
 function Row(props: {
+  /** Among all rows, also those that are not in view. */
+  number: number
   fixture: Fixture
   values: FixtureValues | undefined
   selected: boolean
   onClick: (e: MouseEvent) => void
 }) {
-  const { fixture, values, selected, onClick } = props
+  const { number, fixture, values, selected, onClick } = props
   const { id, name, location } = fixture
   const label = (
     <>
@@ -245,7 +349,7 @@ function Row(props: {
     </>
   )
   return (
-    <tr aria-selected={selected} onClick={onClick}>
+    <tr aria-rowindex={number} aria-selected={selected} onClick={onClick}>
       <td>
         {location ? (
           <button
@@ -275,9 +379,9 @@ function Row(props: {
       <td>{fixture.kind}</td>
       <td>{fixture.mode}</td>
       <td>{patchText(fixture)}</td>
-      <td>{fixture.position.map((metres) => Number(metres.toFixed(2))).join(', ')}</td>
-      <td>{fixture.tags.join(', ')}</td>
-      <td>{values?.others.map(([attribute, text]) => `${attribute} ${text}`).join(', ')}</td>
+      <td>{positionText(fixture)}</td>
+      <td>{tagsText(fixture)}</td>
+      <td>{othersText(values)}</td>
     </tr>
   )
 }
@@ -286,4 +390,16 @@ function dimmerText([low, high]: [number, number]) {
   const percent = (level: number) => Math.round(level * 100)
   const [from, to] = [percent(low), percent(high)]
   return from === to ? `${to}%` : `${from}–${to}%`
+}
+
+function positionText({ position }: Fixture) {
+  return position.map((metres) => Number(metres.toFixed(2))).join(', ')
+}
+
+function tagsText({ tags }: Fixture) {
+  return tags.join(', ')
+}
+
+function othersText(values: FixtureValues | undefined) {
+  return values?.others.map(([attribute, text]) => `${attribute} ${text}`).join(', ') ?? ''
 }
