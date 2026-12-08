@@ -94,12 +94,16 @@ impl Additive {
 
     /// The light that those levels make, in red, green and blue.
     pub fn light(&self, color: &Color) -> [f32; 3] {
-        let clamp = |rgb: [f32; 3]| rgb.map(|part| part.clamp(0.0, 1.0));
         // Solving is meant to get it right.
         if self.exact.is_some() && color.emitters == EmitterLevels::default() {
-            return clamp(color.rgb);
+            return color.rgb.map(|part| part.clamp(0.0, 1.0));
         }
-        let levels = self.levels(color);
+        self.sum(&self.levels(color))
+            .map(|part| part.clamp(0.0, 1.0))
+    }
+
+    /// The light that some levels make. It can be brighter than 1.
+    pub fn sum(&self, levels: &Levels) -> [f32; 3] {
         let mut rgb = [0.0; 3];
         for emitter in &self.emitters {
             let part = match emitter {
@@ -116,7 +120,7 @@ impl Additive {
                 *sum += levels[*emitter as usize] * part;
             }
         }
-        clamp(rgb)
+        rgb
     }
 
     /// Takes the parts of a colour that other emitters can make away from red, green and blue.

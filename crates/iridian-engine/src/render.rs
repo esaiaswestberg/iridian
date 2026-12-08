@@ -7,7 +7,7 @@ use std::{
 };
 
 use iridian_core::{
-    Fixture, Frame, Place, ShowGraph, Slots,
+    Fixture, Frame, Place, ShowGraph, Slots, UniverseId,
     generator::{Clocks, Now, Scope},
     graph::PlaceOwner,
     layer::{self, Merge, PROGRAMMER},
@@ -35,6 +35,17 @@ pub struct OverlayValue {
     pub number: usize,
     pub place: Place,
     pub setting: Setting,
+}
+
+/// What a frame was made of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    /// The values of each part of each fixture.
+    pub attributes: Vec<AttributeValues>,
+    /// What has been written to raw channels, by their indices. The last one of a channel wins.
+    pub raw: Vec<(UniverseId, usize, u8)>,
+    /// Whether it was replaced by zeros.
+    pub blackout: bool,
 }
 
 /// Where a value of an attribute is.
@@ -73,6 +84,7 @@ pub struct Renderer {
     // The rest is for a single frame. It is kept to avoid allocating it for every one.
     /// Of each part of each fixture.
     attributes: Vec<AttributeValues>,
+    raw: Vec<(UniverseId, usize, u8)>,
     /// How far each attribute of each part has been merged.
     merges: Vec<[Merge; Attribute::ALL.len()]>,
     /// The position of a target's value in the overlay, by its number.
@@ -96,9 +108,13 @@ impl Renderer {
         self.blackout = on;
     }
 
-    /// The values of each part of each fixture in the last frame.
-    pub fn attributes(&self) -> &[AttributeValues] {
-        &self.attributes
+    /// What the last frame was made of.
+    pub fn sent(&self, sent: &mut Sent) {
+        sent.attributes.clear();
+        sent.attributes.extend_from_slice(&self.attributes);
+        sent.raw.clear();
+        sent.raw.extend_from_slice(&self.raw);
+        sent.blackout = self.blackout;
     }
 
     /// Follows a command, as of a time. `from` is which one it is, if it is from code.
@@ -271,20 +287,24 @@ impl Renderer {
                 part.mapper.map(values, slots);
             }
         }
+        self.raw.clear();
         for write in &show.writes {
             if !self.is_replaced(write.number)
                 && let (Place::Channel(universe, index), Value::Channel(value)) =
                     (write.place, &write.value)
             {
-                self.universes.slots_mut(universe, tick)[index] = *value;
+                self.raw.push((universe, index, *value));
             }
         }
         for OverlayValue { place, setting, .. } in overlay {
             if let (Place::Channel(universe, index), Value::Channel(value)) =
                 (place, &setting.value)
             {
-                self.universes.slots_mut(*universe, tick)[*index] = *value;
+                self.raw.push((*universe, *index, *value));
             }
+        }
+        for (universe, index, value) in &self.raw {
+            self.universes.slots_mut(*universe, tick)[*index] = *value;
         }
         if self.blackout {
             // After the rest, so that new universes are sent too.
@@ -879,7 +899,9 @@ mod tests {
             slots(&renderer.render(&show, &master, tick(0)))[510..],
             [102, 8]
         );
-        let value = renderer.attributes()[0].get(Attribute::Dimmer);
+        let mut sent = Sent::default();
+        renderer.sent(&mut sent);
+        let value = sent.attributes[0].get(Attribute::Dimmer);
         assert_eq!(value, Some(AttributeValue::Scalar(0.4)));
     }
 }

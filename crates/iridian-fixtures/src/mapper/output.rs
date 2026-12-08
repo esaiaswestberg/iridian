@@ -23,6 +23,22 @@ impl Output {
         self.coarse
     }
 
+    /// Whether something is true of any of its channels.
+    pub fn any(&self, is: impl Fn(usize) -> bool) -> bool {
+        is(self.coarse) || self.fine.is_some_and(is)
+    }
+
+    /// Its value, from 0 to 1.
+    pub fn get(&self, slots: &[u8]) -> f32 {
+        match self.fine {
+            None => f32::from(slots[self.coarse]) / 255.0,
+            Some(fine) => {
+                let value = u16::from_be_bytes([slots[self.coarse], slots[fine]]);
+                f32::from(value) / 65535.0
+            }
+        }
+    }
+
     /// Sets it to a value from 0 to 1.
     pub fn set(&self, slots: &mut [u8], value: f32) {
         self.set_within(slots, [0, 255], value);
@@ -153,6 +169,25 @@ impl Ranged {
         });
         let closest = numbers.min_by_key(|(distance, _)| *distance);
         closest.map_or(0.0, |(_, number)| number)
+    }
+
+    /// The number that it is set to.
+    pub fn get(&self, slots: &[u8], usual: Span) -> f32 {
+        if !self.has_numbers() && usual.0 == [0, 255] {
+            // With its fine channel.
+            let [from, to] = usual.1;
+            return from + (to - from) * self.output.get(slots);
+        }
+        self.number_at(slots[self.output.index()], usual)
+    }
+
+    /// Whether a value stands for a number.
+    pub fn is_number(&self, value: u8, usual: Span) -> bool {
+        let contains = |[first, last]: [u8; 2]| (first..=last).contains(&value);
+        match self.is_described() {
+            true => self.spans().any(|(range, _)| contains(range)),
+            false => contains(usual.0),
+        }
     }
 
     /// The name of what a value stands for, if it has one.

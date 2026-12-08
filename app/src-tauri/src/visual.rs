@@ -1,9 +1,10 @@
 //! Shows the visualizer what the lights are doing.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
-use iridian_core::{Fixture, ShowGraph};
+use iridian_core::{Fixture, ShowGraph, UniverseId};
 use iridian_fixtures::{AttributeValues, BeamAngle, Look, Shape};
+use iridian_show::Sent;
 use tauri::{
     AppHandle, Manager,
     ipc::{Channel, InvokeResponseBody},
@@ -77,14 +78,12 @@ fn update(state: &State) {
     if !watcher.is_ready() {
         return;
     }
-    let frame = {
+    let (show, sent) = {
         let open = state.open.lock().unwrap();
         let Some(open) = &*open else { return };
-        let (show, values) = open.session.values();
-        (show, values, open.session.blackout())
+        open.session.sent()
     };
-    let (show, values, blackout) = frame;
-    watcher.send(pack(&show, &values, blackout));
+    watcher.send(pack(&show, &sent));
 }
 
 /// The parts of a fixture that make light, by their positions. At least one, as everything has a place
@@ -102,19 +101,32 @@ pub fn lights(fixture: &Fixture) -> Vec<usize> {
     lights
 }
 
-/// Describes what all lights are doing. `values` are those of all parts of all fixtures.
-fn pack(show: &ShowGraph, values: &[AttributeValues], blackout: bool) -> Vec<f32> {
+/// Describes what all lights are doing.
+fn pack(show: &ShowGraph, sent: &Sent) -> Vec<f32> {
     // Exact for longer than anybody will keep saving files.
     let mut frame = vec![scene::id(show) as f32, 0.0, 0.0, 0.0];
     debug_assert_eq!(frame.len(), HEADER);
-    let on = if blackout { 0.0 } else { 1.0 };
+    let on = if sent.blackout { 0.0 } else { 1.0 };
+    let raw = sent
+        .raw
+        .iter()
+        .map(|(universe, index, value)| ((*universe, *index), *value));
+    let raw: BTreeMap<_, _> = raw.collect();
     let mut haze = 0.0;
     for fixture in &show.fixtures {
-        let values = &values[fixture.first_part..][..fixture.parts.len()];
-        let own = fixture.parts[0].mapper.look(&values[0]);
+        let values = &sent.attributes[fixture.first_part..][..fixture.parts.len()];
+        let channels = Channels::of(fixture, values, &raw, sent.blackout);
+        let look = |part: usize| {
+            let (mapper, values) = (&fixture.parts[part].mapper, &values[part]);
+            match &channels {
+                Some(c) => mapper.look_of_channels(values, &c.slots, |index| c.raw[index]),
+                None => mapper.look(values),
+            }
+        };
+        let own = look(0);
         haze += own.fog * on;
         for part in lights(fixture) {
-            let light = light(fixture, part, &own, &values[part]);
+            let light = light(fixture, part, &own, look(part));
             debug_assert_eq!(light.len(), FLOATS);
             let start = frame.len();
             frame.extend(light);
@@ -125,10 +137,50 @@ fn pack(show: &ShowGraph, values: &[AttributeValues], blackout: bool) -> Vec<f32
     frame
 }
 
+/// The channels of a fixture.
+struct Channels {
+    slots: Vec<u8>,
+    /// Whether each is not what its attributes say.
+    raw: Vec<bool>,
+}
+
+impl Channels {
+    /// Nothing if all of them are what its attributes say.
+    fn of(
+        fixture: &Fixture,
+        values: &[AttributeValues],
+        raw: &BTreeMap<(UniverseId, usize), u8>,
+        blackout: bool,
+    ) -> Option<Self> {
+        let count = fixture.channels.len();
+        if blackout {
+            return Some(Self {
+                slots: vec![0; count],
+                raw: vec![true; count],
+            });
+        }
+        let first = usize::from(fixture.address) - 1;
+        let place = |index: usize| (fixture.universe, index);
+        let mut raw = raw.range(place(first)..place(first + count)).peekable();
+        raw.peek()?;
+        let mut channels = Self {
+            slots: vec![0; count],
+            raw: vec![false; count],
+        };
+        for (part, values) in fixture.parts.iter().zip(values) {
+            part.mapper.map(values, &mut channels.slots);
+        }
+        for ((_, index), value) in raw {
+            channels.slots[index - first] = *value;
+            channels.raw[index - first] = true;
+        }
+        Some(channels)
+    }
+}
+
 /// What a light is doing. `own` is what the whole fixture does.
-fn light(fixture: &Fixture, part: usize, own: &Look, values: &AttributeValues) -> [f32; FLOATS] {
+fn light(fixture: &Fixture, part: usize, own: &Look, look: Look) -> [f32; FLOATS] {
     let mapper = &fixture.parts[part].mapper;
-    let look = mapper.look(values);
     let is_cell = part > 0;
     let intensity = match (mapper.is_light(), is_cell) {
         (false, _) => 0.0,
@@ -210,8 +262,8 @@ mod tests {
     fn wait(session: &Session, what: &str, is_right: impl Fn(&[f32], &[&[f32]]) -> bool) {
         let mut frame = Vec::new();
         for _ in 0..500 {
-            let (show, values) = session.values();
-            frame = pack(&show, &values, session.blackout());
+            let (show, sent) = session.sent();
+            frame = pack(&show, &sent);
             assert_eq!(frame[0], scene::id(&show) as f32);
             let lights = frame[HEADER..].as_chunks::<FLOATS>().0.iter();
             let lights: Vec<&[f32]> = lights.map(|light| &light[..]).collect();
@@ -265,7 +317,39 @@ output.grandMaster = 0.5",
         });
         session.set_blackout(true);
         wait(&session, "a blackout", |header, lights| {
-            header[1] == 0.0 && lights.iter().all(|light| light[0] == 0.0)
+            // It sends 0 to pan and tilt, too.
+            let wash = [lights[0][4], lights[0][5]];
+            header[1] == 0.0
+                && lights.iter().all(|light| light[0] == 0.0)
+                && wash == [-270.0, -135.0]
+        });
+        session.set_blackout(false);
+        wait(&session, "no blackout", |_, lights| {
+            lights[0][4..6] == [90.0, -45.0]
+        });
+    }
+
+    #[test]
+    fn raw_channels_show() {
+        let (_dir, session) = open(
+            "import { fixture, universe } from '@iridian/sdk'
+import { ledBar, RgbPar } from '@iridian/fixtures-generic'
+const par = fixture(RgbPar, { id: 'par', patch: '1.1', mode: '4ch' })
+const bar = fixture(ledBar(2), { id: 'bar', patch: '1.11', mode: 'rgb' })
+const other = fixture(RgbPar, { id: 'other', patch: '2.1', mode: '4ch' })
+for (const f of [par, other]) { f.dimmer.set(0.2); f.color.set('red') }
+par.raw(1).set(() => 255)
+universe(1).channel(15).set(255)
+universe(2).channel(5).set(255)",
+        );
+        wait(&session, "the values", |_, lights| {
+            let [par, dark, blue, other] = lights else {
+                panic!("{lights:?}");
+            };
+            par[..4] == [1.0, 1.0, 0.0, 0.0]
+                && dark[0] == 0.0
+                && blue[..4] == [1.0, 0.0, 1.0, 0.0]
+                && other[..4] == [0.2, 1.0, 0.0, 0.0]
         });
     }
 

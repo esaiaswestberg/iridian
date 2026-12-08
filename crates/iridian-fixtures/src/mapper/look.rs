@@ -1,6 +1,10 @@
 //! What a fixture looks like if its attributes have some values.
 
-use super::{DIMMER, Dimming, Mapper, NEUTRAL, STROBE, output::Ranged};
+use super::{
+    DIMMER, Dimming, Mapper, NEUTRAL, STROBE,
+    additive::Levels,
+    output::{Output, Ranged},
+};
 use crate::{Attribute, AttributeValue, AttributeValues, Color, Strobe};
 
 /// What a part of a fixture looks like. The channels that `map` sets would have it do the same.
@@ -59,6 +63,141 @@ impl Mapper {
             strobe,
             fog: self.scalar(values, Attribute::Fog).unwrap_or(0.0),
         }
+    }
+
+    /// What it looks like if some of the fixture's channels have been set to something else than
+    /// `map` does. `slots` are all of them.
+    pub fn look_of_channels(
+        &self,
+        values: &AttributeValues,
+        slots: &[u8],
+        is_raw: impl Fn(usize) -> bool,
+    ) -> Look {
+        let raw = |output: &Output| output.any(&is_raw);
+        let mut look = self.look(values);
+        // What is made up of several channels is read from all of them if any is raw.
+        let colored = self.color_outputs().any(raw);
+        let dimmed = self.dimmers.iter().any(|channel| raw(&channel.output));
+        let shuttered = self.shutters.iter().any(|channel| raw(&channel.output));
+        if colored || dimmed || shuttered {
+            let level = match self.dimming {
+                Dimming::Channels if dimmed => {
+                    let levels = self
+                        .dimmers
+                        .iter()
+                        .map(|channel| channel.get(slots, DIMMER));
+                    levels.fold(0.0, f32::max)
+                }
+                // The colour has it.
+                Dimming::Emitters if colored => 1.0,
+                Dimming::Shutter if shuttered => 1.0,
+                _ => self.level_of(values),
+            };
+            let (shutter, strobe) = match shuttered {
+                true => self.shutter_at(slots),
+                false => self.look_of_shutter(values),
+            };
+            look.intensity = level * shutter;
+            look.strobe = strobe;
+        }
+        if colored {
+            let rgb = self.color_at(slots);
+            let brightest = rgb.into_iter().fold(0.0, f32::max);
+            look.intensity *= brightest.min(1.0);
+            if brightest > 0.0 {
+                look.rgb = rgb.map(|part| part / brightest);
+            }
+        }
+        for angle in self.angles.iter().filter(|angle| raw(&angle.output)) {
+            let degrees = (angle.output.get(slots) - 0.5) * angle.range;
+            match angle.attribute {
+                Attribute::Pan => look.pan = degrees,
+                _ => look.tilt = degrees,
+            }
+        }
+        for scalar in &self.scalars {
+            if raw(&scalar.channel.output) {
+                let number = scalar.channel.get(slots, scalar.usual);
+                match scalar.attribute {
+                    Attribute::Zoom => look.zoom = Some(number),
+                    Attribute::Fog => look.fog = number,
+                    Attribute::PrismRotation => look.prism_rotation = number.clamp(-1.0, 1.0),
+                    _ => {}
+                }
+            }
+        }
+        for (choice, chosen) in [
+            (&self.gobos, &mut look.gobo),
+            (&self.prisms, &mut look.prism),
+        ] {
+            if let Some(channel) = choice.channels.first()
+                && raw(&channel.output)
+            {
+                let name = channel.name_at(slots[channel.output.index()]);
+                let index = name.and_then(|name| choice.names.iter().position(|n| n == name));
+                *chosen = index.filter(|index| !is_open(&choice.names[*index]));
+            }
+        }
+        look
+    }
+
+    /// What its colour comes from.
+    fn color_outputs(&self) -> impl Iterator<Item = &Output> {
+        let emitters = self.emitters.iter().map(|emitter| &emitter.output);
+        let subtractive = self.subtractive.iter().map(|(_, output)| output);
+        let wheels = self.wheels.iter().map(|wheel| wheel.output());
+        let temperatures = self.temperatures.iter().map(|filter| filter.output());
+        emitters
+            .chain(subtractive)
+            .chain(wheels)
+            .chain(temperatures)
+    }
+
+    /// The light that channels make, without a dimmer.
+    fn color_at(&self, slots: &[u8]) -> [f32; 3] {
+        let mut rgb = match &self.additive {
+            Some(additive) => {
+                let mut levels = Levels::default();
+                for emitter in &self.emitters {
+                    levels[emitter.kind as usize] = emitter.output.get(slots);
+                }
+                additive.sum(&levels)
+            }
+            None => [1.0; 3],
+        };
+        for (part, output) in &self.subtractive {
+            rgb[*part] *= 1.0 - output.get(slots);
+        }
+        let mut filter = |filter: [f32; 3]| {
+            for (part, filter) in rgb.iter_mut().zip(filter) {
+                *part *= filter;
+            }
+        };
+        for wheel in &self.wheels {
+            filter(wheel.get(slots).rgb);
+        }
+        for temperature in &self.temperatures {
+            let kelvin = temperature.get(slots);
+            // Light is white without one.
+            if (kelvin - NEUTRAL).abs() > 1.0 {
+                filter(Color::kelvin(kelvin).rgb);
+            }
+        }
+        rgb
+    }
+
+    /// How open channels have the shutter, and how fast it flashes.
+    fn shutter_at(&self, slots: &[u8]) -> (f32, f32) {
+        let mut result = (1.0, 0.0);
+        for shutter in &self.shutters {
+            let value = slots[shutter.output.index()];
+            if shutter.name_at(value) == Some("closed") {
+                result.0 = 0.0;
+            } else if shutter.is_number(value, STROBE) {
+                result.1 = shutter.get(slots, STROBE);
+            }
+        }
+        result
     }
 
     /// What a channel is if nothing sets it.
@@ -172,8 +311,14 @@ impl Mapper {
                 default.unwrap_or(0)
             }
         };
-        let name = choice.names.get(index)?.to_lowercase();
-        let open = ["open", "none", "off", "no ", "empty"];
-        (!open.iter().any(|start| name.starts_with(start))).then_some(index)
+        let name = choice.names.get(index)?;
+        (!is_open(name)).then_some(index)
     }
+}
+
+/// Whether something to choose is nothing in particular.
+fn is_open(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let open = ["open", "none", "off", "no ", "empty"];
+    open.iter().any(|start| name.starts_with(start))
 }

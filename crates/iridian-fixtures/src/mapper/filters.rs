@@ -1,6 +1,9 @@
 //! Makes colours by filtering white light: with CMY, colour wheels, and CTO and CTB.
 
-use super::output::{Output, Ranged};
+use super::{
+    NEUTRAL,
+    output::{Output, Ranged},
+};
 use crate::{ChannelSpec, Color, FixtureDefinition, RangeValue};
 
 /// A colour wheel.
@@ -59,6 +62,18 @@ impl Wheel {
         }
     }
 
+    /// Its channel.
+    pub fn output(&self) -> &Output {
+        &self.channel.output
+    }
+
+    /// The colour that is selected, as far as it is known.
+    pub fn get(&self, slots: &[u8]) -> Color {
+        let name = self.channel.name_at(slots[self.output().index()]);
+        let slot = self.slots.iter().find(|(n, _)| Some(&**n) == name);
+        slot.map_or(Color::WHITE, |(_, color)| *color)
+    }
+
     /// The colour of the slot that looks the most like a colour.
     pub fn nearest(&self, color: &Color) -> Option<Color> {
         self.find(color).map(|(_, color)| *color)
@@ -110,6 +125,27 @@ impl Temperature {
             spans,
             has_default: channel.default.is_some(),
         }
+    }
+
+    /// Its channel.
+    pub fn output(&self) -> &Output {
+        &self.output
+    }
+
+    /// How warm it makes white light, in kelvin.
+    pub fn get(&self, slots: &[u8]) -> f32 {
+        let value = slots[self.output.index()];
+        let distance = |[first, last]: &[u8; 2]| value.clamp(*first, *last).abs_diff(value);
+        let span = self.spans.iter().min_by_key(|(range, _)| distance(range));
+        let Some(([first, last], [from, to])) = span else {
+            return NEUTRAL;
+        };
+        let position = match last - first {
+            0 => 0.0,
+            length => f32::from(value.clamp(*first, *last) - first) / f32::from(length),
+        };
+        // As in `set`.
+        1e6 / (1e6 / from + (1e6 / to - 1e6 / from) * position)
     }
 
     /// Comes as close as it can.
