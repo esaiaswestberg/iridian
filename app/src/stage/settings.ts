@@ -5,7 +5,11 @@ import type { Vector } from '../core'
 /** How a project's stage is looked at. It is kept in the project, in `.iridian/stage.json`. */
 export interface StageSettings {
   cameras: SavedCamera[]
+  /** Whether it is seen from above, with symbols. */
+  plan: boolean
   labels: boolean
+  /** Whether the plan says where fixtures are patched. */
+  addresses: boolean
   /** Whether light can be seen in the air. */
   beams: boolean
   /** How much haze there is without hazers, from 0 to 1. */
@@ -26,7 +30,9 @@ export interface SavedCamera extends CameraPose {
 
 export const defaults: StageSettings = {
   cameras: [],
+  plan: false,
   labels: true,
+  addresses: true,
   beams: true,
   haze: 0.35,
   statistics: false,
@@ -37,14 +43,16 @@ const SAVE_DELAY_MS = 250
 /** Takes what it can use from a file that could have been edited. */
 function parse(json: string): StageSettings {
   const read = JSON.parse(json) as Partial<Record<keyof StageSettings, unknown>> | null
-  const flag = (name: 'labels' | 'beams' | 'statistics') => {
+  const flag = (name: 'plan' | 'labels' | 'addresses' | 'beams' | 'statistics') => {
     const value = read?.[name]
     return typeof value === 'boolean' ? value : defaults[name]
   }
   const haze = read?.haze
   return {
     cameras: Array.isArray(read?.cameras) ? read.cameras.filter(isCamera) : [],
+    plan: flag('plan'),
     labels: flag('labels'),
+    addresses: flag('addresses'),
     beams: flag('beams'),
     haze: typeof haze === 'number' ? Math.min(Math.max(haze, 0), 1) : defaults.haze,
     statistics: flag('statistics'),

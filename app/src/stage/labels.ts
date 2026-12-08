@@ -1,5 +1,6 @@
 import { type Camera, Vector3 } from 'three'
 import type { SceneFixture } from '../core'
+import { clean } from './plan'
 
 /** How far below a fixture its label is, in points. */
 const OFFSET = 14
@@ -12,15 +13,12 @@ export function drawLabels(
   camera: Camera,
   fixtures: readonly SceneFixture[],
 ) {
-  const context = canvas.getContext('2d')
-  if (!context) return
-  const scale = canvas.width / (canvas.clientWidth || 1)
-  const [width, height] = [canvas.width / scale, canvas.height / scale]
-  context.setTransform(scale, 0, 0, scale, 0, 0)
-  context.clearRect(0, 0, width, height)
-  if (fixtures.length === 0) return
+  const clear = clean(canvas)
+  if (!clear || fixtures.length === 0) return
+  const { context, width, height } = clear
   context.font = '11px system-ui, sans-serif'
   context.textAlign = 'center'
+  context.textBaseline = 'alphabetic'
   context.lineWidth = 3
   context.lineJoin = 'round'
   context.strokeStyle = '#0b0d12'

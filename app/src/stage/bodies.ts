@@ -123,7 +123,8 @@ export function lensMatrix({ position, size: [x, z] }: Lens) {
   return new Matrix4().makeTranslation(position).scale(new Vector3(x || 1e-6, LENS, z || 1e-6))
 }
 
-function sizeOf(fixture: SceneFixture): Vector {
+/** Width, height and depth, in metres. */
+export function sizeOf(fixture: SceneFixture): Vector {
   if (fixture.dimensions) return fixture.dimensions
   const [width, height, depth] = sizes[fixture.shape]
   if (fixture.cells.length === 0) return [width, height, depth]
@@ -137,7 +138,7 @@ function sizeOf(fixture: SceneFixture): Vector {
 }
 
 /** How large cells are, as they do not say: a bit less than they are apart. */
-function cellSize({ cells }: SceneFixture) {
+export function cellSize({ cells }: SceneFixture) {
   const [first, second] = cells
   if (!first || !second) return 0.1
   const distance = new Vector3(...first.position).distanceTo(new Vector3(...second.position))

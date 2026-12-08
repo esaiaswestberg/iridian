@@ -1428,6 +1428,16 @@ input::placeholder {
   flex: 1;
 }
 
+.stage-modes {
+  display: flex;
+  margin-right: 8px;
+}
+
+.stage-modes button[aria-pressed='true'] {
+  color: #fff;
+  background: #2b3550;
+}
+
 .stage-view {
   position: relative;
   flex: 1;

@@ -16,7 +16,7 @@ import {
   Vector3,
 } from 'three'
 import type { StageElement, StageModel, TrussProfile, Vector } from '../core'
-import { type Model, disposeModel, fetchModel } from './models'
+import { type Model, disposeModel, fetchModel, showThrough } from './models'
 import { rotation } from './pose'
 
 /** Where the tubes along a truss are, as seen from its end, and how thick they are. */
@@ -69,6 +69,7 @@ export class Elements {
   /** Models that have been asked for, by their number. */
   readonly #models = new Map<number, { model?: Model }>()
   #wanted: readonly StageModel[] = []
+  #plan = false
   readonly #onChange: () => void
 
   /** Calls back if a model appears later on. */
@@ -98,6 +99,13 @@ export class Elements {
   expand(bounds: Box3) {
     this.group.updateMatrixWorld(true)
     for (const child of this.group.children) bounds.expandByObject(child)
+  }
+
+  /** Whether they are seen from above. Models are translucent then, as they can have a roof. */
+  setPlan(plan: boolean) {
+    if (plan === this.#plan) return
+    this.#plan = plan
+    this.#fill()
   }
 
   /** Says which models there are. They are asked for if they are not known. */
@@ -155,7 +163,9 @@ export class Elements {
       place.clear()
       const number = this.#wanted.find((model) => model.file === file)?.number
       const model = this.#models.get(number ?? -1)?.model
-      if (model) place.add(new Mesh(model.geometry, model.materials))
+      if (!model) continue
+      showThrough(model, this.#plan)
+      place.add(new Mesh(model.geometry, model.materials))
     }
   }
 

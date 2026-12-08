@@ -74,4 +74,10 @@ Interaction:
 - Hover a fixture to see its id, patch, and current attribute values.
 - Toggle labels and beams in **View**. **Statistics** tells how fast it is drawn.
 
-There is also a **2D plan view** (top-down, orthographic), which is the same scene rendered from above with simplified symbols, useful for patching and focusing.
+### The plan
+
+**Plan** shows the same stage from above, with upstage at the top, which is useful for patching and focusing. Drag to move it, scroll to zoom, and **Show all** has all of the rig in it.
+
+- There is a symbol for each kind of fixture, in the colour of its light. It faces where the fixture does, and beams show where heads point.
+- Below it is what the fixture is called and where it is patched, such as `1.101`. Both can be turned off in **View**. Those that would be over something else show once you zoom in.
+- Models are translucent, so that a roof does not hide what is below.

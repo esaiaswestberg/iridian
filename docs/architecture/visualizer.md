@@ -32,5 +32,5 @@ glTF, GLB and OBJ files are read by the core ([`iridian-import`](../../crates/ir
 ## Views
 
 - 3D perspective with orbit controls, saved cameras, and front/side/top presets.
-- 2D plan (orthographic top-down, symbols, labels, addresses).
+- 2D plan: the same scene and beams, with an orthographic camera above it. Symbols, labels and addresses are drawn over it with a 2D canvas ([`plan.ts`](../../app/src/stage/plan.ts)).
 - Selection by click and box, synced with the programmer.
