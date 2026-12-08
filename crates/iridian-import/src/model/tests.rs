@@ -338,7 +338,7 @@ fn bad_models_are_explained() {
     let wrong = good.replace(r#""byteOffset": 36, "#, r#""byteOffset": 4000000, "#);
     let compressed = good.replace(
         r#""scene": 0,"#,
-        r#""scene": 0, "extensionsRequired": ["KHR_draco_mesh_compression"],"#,
+        r#""scene": 0, "extensionsRequired": ["KHR_texture_basisu"],"#,
     );
     let elsewhere = triangle(NODES, r#""uri": "../../etc/passwd","#);
     let online = triangle(NODES, r#""uri": "https://example.com/a.bin","#);
@@ -375,7 +375,7 @@ fn bad_models_are_explained() {
         (
             "a.glb",
             glb(&compressed, &data()),
-            "it needs KHR_draco_mesh_compression, which is not supported",
+            "it needs KHR_texture_basisu, which is not supported",
         ),
         ("a.gltf", elsewhere.into(), "which is not in its folder"),
         ("a.gltf", online.into(), "which is not in its folder"),
@@ -414,4 +414,83 @@ fn huge_models_are_refused() {
     let result = model.add(corner(), &[], std::iter::repeat(0), surface);
     let error = result.unwrap_err();
     assert!(error.contains("more than 2 million triangles"), "{error}");
+}
+
+/// Models that were compressed with the tools that people use: glTF Transform,
+/// gltfpack and the libraries of Draco and Meshopt. Each is a wavy cloth of 12
+/// by 12 squares, at 1, 2, 3.
+const COMPRESSED: [(&str, &[u8]); 6] = [
+    ("draco.glb", include_bytes!("compressed/draco.glb")),
+    (
+        "draco-sequential.glb",
+        include_bytes!("compressed/draco-sequential.glb"),
+    ),
+    ("gltfpack.glb", include_bytes!("compressed/gltfpack.glb")),
+    ("meshopt.glb", include_bytes!("compressed/meshopt.glb")),
+    (
+        "meshopt-filtered.gltf",
+        include_bytes!("compressed/meshopt-filtered.gltf"),
+    ),
+    ("quantized.glb", include_bytes!("compressed/quantized.glb")),
+];
+
+#[test]
+fn gltf_can_be_compressed() {
+    for (file, bytes) in COMPRESSED {
+        let model = load(file, &[(file, bytes)]).unwrap_or_else(|error| panic!("{file}: {error}"));
+        assert_eq!(model.warnings, [""; 0], "{file}");
+        let cloth: Vec<_> = model
+            .positions
+            .iter()
+            .map(|[x, y, z]| [x - 1.0, y - 2.0, z - 3.0])
+            .collect();
+        assert_eq!(model.uvs.len(), cloth.len(), "{file}");
+        for ([x, y, z], [u, v]) in cloth.iter().zip(&model.uvs) {
+            let height = (x * 6.0).sin() * (z * 4.0).cos() / 4.0;
+            assert!((y - height).abs() < 0.002, "{file}: {x} {y} {z}");
+            assert!((u - x).abs() < 0.002 && (v - z).abs() < 0.002, "{file}");
+        }
+        let (triangles, _) = model.indices.as_chunks::<3>();
+        assert_eq!(triangles.len(), 12 * 12 * 2, "{file}");
+        let area = |triangle: &[u32; 3]| {
+            let [a, b, c] = triangle.map(|corner| cloth[corner as usize]);
+            ((c[0] - a[0]) * (b[2] - a[2]) - (b[0] - a[0]) * (c[2] - a[2])) / 2.0
+        };
+        // They all face up, and there are no gaps.
+        for area in triangles.iter().map(area) {
+            assert!((area - 1.0 / 288.0).abs() < 0.0002, "{file}: {area}");
+        }
+    }
+}
+
+#[test]
+fn damage_to_compressed_models_is_survived() {
+    for (file, good) in COMPRESSED {
+        for at in (0..good.len()).step_by(3) {
+            let mut bad = good.to_vec();
+            bad[at] ^= 1 << (at % 8);
+            let _ = load(file, &[(file, &bad)]);
+            bad[at] = 255;
+            let _ = load(file, &[(file, &bad)]);
+        }
+        for length in (0..good.len()).step_by(31) {
+            let _ = load(file, &[(file, &good[..length])]);
+        }
+    }
+}
+
+#[test]
+fn compressed_models_cannot_claim_to_be_huge() {
+    let (file, good) = COMPRESSED[4];
+    let good = String::from_utf8(good.to_vec()).unwrap();
+    for count in ["5999999", "6000001", "99999999999", "18446744073709551615"] {
+        let bad = good.replace(
+            r#""count":169,"mode""#,
+            &format!(r#""count":{count},"mode""#),
+        );
+        assert_ne!(bad, good);
+        let error = load(file, &[(file, bad.as_bytes())]).unwrap_err();
+        let expected = ["it is too large", "it is damaged: its data cannot be"];
+        assert!(expected.iter().any(|e| error.starts_with(e)), "{error}");
+    }
 }

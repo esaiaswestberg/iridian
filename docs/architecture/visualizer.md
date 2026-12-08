@@ -25,6 +25,8 @@ The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../ad
 
 glTF, GLB and OBJ files are read by the core ([`iridian-import`](../../crates/iridian-import/src/model.rs)) rather than by three.js: so the file system stays out of the web UI, mistakes are explained in the log, and there are limits to how large they can be. They are turned into triangles with a colour, and possibly an image. Images are decoded and scaled down by the core, too, and sent to the UI as pixels.
 
+glTF that is compressed is [turned into glTF that is not](../../crates/iridian-import/src/model/compression.rs) first, so that the same checks and limits hold for it. Draco is read by `draco-core`, which is written in Rust without `unsafe` and has limits of its own for what it decodes. Meshopt is simple enough to be read by [our own code](../../crates/iridian-import/src/model/meshopt.rs).
+
 - They are read on a thread of their own with a low priority, which neither the engine nor the code waits for. Until then, and if one cannot be read, the rest of the scene shows.
 - A model is kept until its file changes. The UI asks for it, as binary, only when its number is one that it has not seen, so loading the code again costs nothing.
 - In Show Lock, changed files are not read until Apply.

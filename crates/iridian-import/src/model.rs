@@ -2,8 +2,10 @@
 //!
 //! These come from anywhere, so nothing in them is trusted.
 
+mod compression;
 mod gltf;
 mod images;
+mod meshopt;
 mod obj;
 
 use std::{

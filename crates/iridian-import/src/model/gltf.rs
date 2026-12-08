@@ -4,11 +4,12 @@ use std::path::{Component, Path, PathBuf};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use gltf::{
-    Gltf, Material, Node, Primitive, buffer, image, material::AlphaMode, mesh::Mode,
+    Glb, Gltf, Material, Node, Primitive, buffer, image, material::AlphaMode, mesh::Mode,
     scene::Transform,
 };
+use serde_json::Value;
 
-use super::{GREY, MOST_TRIANGLES, Model, Surface, images::Images, read};
+use super::{GREY, MOST_TRIANGLES, Model, Surface, compression, images::Images, read};
 
 /// Nodes within nodes. More are probably a circle.
 const DEEPEST: usize = 64;
@@ -26,27 +27,58 @@ const IDENTITY: Matrix = [
 
 pub fn load(path: &Path) -> Result<Model, String> {
     let bytes = read(path)?;
-    let gltf = Gltf::from_slice(&bytes).map_err(|error| match error {
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut model = Model::default();
+    let root = serde_json::from_slice::<Value>(json_of(&bytes));
+    if let Ok(mut root) = root
+        && compression::is_compressed(&root)
+    {
+        let buffers = root["buffers"].as_array().into_iter().flatten();
+        let buffers = buffers.map(|buffer| match buffer["uri"].as_str() {
+            _ if compression::is_fallback(buffer) => Ok(Vec::new()),
+            Some(uri) => read_uri(folder, uri, &mut model.files),
+            None => Glb::from_slice(&bytes)
+                .ok()
+                .and_then(|glb| Some(glb.bin?.into_owned()))
+                .ok_or_else(|| "it is incomplete".into()),
+        });
+        let mut buffers = buffers.collect::<Result<_, String>>()?;
+        compression::decompress(&mut root, &mut buffers)?;
+        let gltf = parse(&root.to_string().into_bytes())?;
+        return assemble(&gltf, folder, buffers, model);
+    }
+    let gltf = parse(&bytes)?;
+    let buffers = gltf.buffers().map(|buffer| match buffer.source() {
+        buffer::Source::Bin => gltf.blob.clone().ok_or_else(|| "it is incomplete".into()),
+        buffer::Source::Uri(uri) => read_uri(folder, uri, &mut model.files),
+    });
+    let buffers = buffers.collect::<Result<_, String>>()?;
+    assemble(&gltf, folder, buffers, model)
+}
+
+fn parse(bytes: &[u8]) -> Result<Gltf, String> {
+    Gltf::from_slice(bytes).map_err(|error| match error {
         // Nothing else is said about these.
         gltf::Error::Validation(errors)
             if errors
                 .iter()
                 .any(|(path, _)| path.as_str().contains("extensionsRequired")) =>
         {
-            let json = gltf::json::Root::from_slice(json_of(&bytes));
+            let json = gltf::json::Root::from_slice(json_of(bytes));
             let names = json.map(|json| json.extensions_required.join(", "));
             let names = names.unwrap_or_default();
             format!("it needs {names}, which is not supported. Export it without compression")
         }
         error => format!("it is not valid glTF: {error}"),
-    })?;
-    let folder = path.parent().unwrap_or(Path::new(""));
-    let mut model = Model::default();
-    let buffers = gltf.buffers().map(|buffer| match buffer.source() {
-        buffer::Source::Bin => gltf.blob.clone().ok_or_else(|| "it is incomplete".into()),
-        buffer::Source::Uri(uri) => read_uri(folder, uri, &mut model.files),
-    });
-    let buffers = buffers.collect::<Result<Vec<_>, String>>()?;
+    })
+}
+
+fn assemble(
+    gltf: &Gltf,
+    folder: &Path,
+    buffers: Vec<Vec<u8>>,
+    model: Model,
+) -> Result<Model, String> {
     let mut reader = Reader {
         folder,
         buffers,
