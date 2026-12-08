@@ -103,7 +103,7 @@ export interface Fixture {
   address: number
   /** The last channel. */
   end: number
-  position: [number, number, number]
+  position: Vector
   tags: string[]
   /** Itself, followed by its cells. */
   parts: Part[]
@@ -132,6 +132,61 @@ export interface Group {
   name: string
   members: { name: string; /** The id of the fixture. */ fixture: string }[]
   location: Location | null
+}
+
+/** What there is to see in the visualizer. Matches `SceneView` in src-tauri/src/scene.rs. */
+export interface Scene {
+  /** Different for each version of the show. */
+  id: number
+  /** In the order of the code. */
+  fixtures: SceneFixture[]
+}
+
+export type Shape =
+  | 'par'
+  | 'moving-head'
+  | 'scanner'
+  | 'bar'
+  | 'strobe'
+  | 'blinder'
+  | 'hazer'
+  | 'smoke'
+  | 'dimmer'
+  | 'other'
+
+/** Metres are to the audience's right, up, and towards the audience. */
+export type Vector = [x: number, y: number, z: number]
+
+export interface SceneFixture {
+  id: string
+  name: string
+  universe: number
+  address: number
+  shape: Shape
+  /** Width, height and depth, in metres, if they are known. */
+  dimensions: Vector | null
+  /** How wide its beam is, from the narrowest to the widest, in degrees, if that is known. */
+  beamAngle: [number, number] | null
+  position: Vector
+  /** In degrees, around its own Y axis, then X, then Z. */
+  rotation: Vector
+  /** What it turns around, if it does. */
+  pan: Axis | null
+  /** Likewise. It turns along as the fixture pans. */
+  tilt: Axis | null
+  cells: {
+    name: string
+    /** From the fixture's position, before the fixture is rotated. */
+    position: Vector
+  }[]
+}
+
+/** What a part of a fixture turns around, through the fixture's position. */
+export interface Axis {
+  /** Its direction, before the fixture is rotated. Turning is counterclockwise if it points at you. */
+  direction: Vector
+  /** How far it can turn from one end to the other, in degrees. */
+  range: number
 }
 
 /** What a fixture has been told to do. */
@@ -247,12 +302,14 @@ export type PlaybackCommand =
 type CoreEvent =
   | { type: 'state'; data: CoreState }
   | { type: 'rig'; data: Rig }
+  | { type: 'scene'; data: Scene }
   | { type: 'timeline'; data: Timeline }
   | { type: 'playback'; data: Playback }
   | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
+let scene: Scene = { id: 0, fixtures: [] }
 let timeline: Timeline = {
   events: [],
   markers: [],
@@ -290,6 +347,7 @@ export async function connect() {
     const channel = new Channel<CoreEvent>((event) => {
       if (event.type === 'state') state = event.data
       else if (event.type === 'rig') rig = event.data
+      else if (event.type === 'scene') scene = event.data
       else if (event.type === 'timeline') timeline = event.data
       else if (event.type === 'playback') playback = event.data
       else log = [...log, ...event.data].slice(-LOG_CAPACITY)
@@ -311,6 +369,11 @@ export function useCore<T>(select: (state: CoreState) => T): T {
 /** The fixtures and groups of the show. */
 export function useRig() {
   return useSyncExternalStore(subscribe, () => rig)
+}
+
+/** What there is to see in the visualizer. It is another object only if the code has been loaded. */
+export function useScene() {
+  return useSyncExternalStore(subscribe, () => scene)
 }
 
 /** What is on the timeline. */

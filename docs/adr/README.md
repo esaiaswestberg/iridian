@@ -23,3 +23,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0017](0017-restarting-scripts.md) | Scripts that stop by themselves are started again |
 | [0018](0018-playback-in-the-engine.md) | The engine plays effects and cues |
 | [0019](0019-timeline-in-the-engine.md) | The engine plays the timeline |
+| [0020](0020-pan-and-tilt.md) | Pan and tilt turn around a fixture's own axes |

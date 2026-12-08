@@ -6,7 +6,7 @@ The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../ad
 
 ## Data path
 
-- When the code loads, the engine sends a **scene description**: fixtures (id, definition shape or model, position, rotation, cells, pan/tilt axes), stage geometry, and venue models.
+- When the code loads, the UI is sent a **scene description**: fixtures (id, definition shape or model, position, rotation, cells, [pan/tilt axes](../adr/0020-pan-and-tilt.md)), stage geometry, and venue models. It is made from the show that the engine runs, so in Show Lock it does not change until Apply.
 - Every frame (throttled to the display refresh rate) the UI receives a compact **visual frame**. It is derived from the *merged attribute values*, not from raw DMX, so the visualizer doesn't have to reverse-map channels:
   `[fixtureIndex] → { intensity, rgb, pan, tilt, zoom, gobo, prism, strobePhase }` as a packed `Float32Array` over a binary Tauri channel.
 - Beams for fixtures that are not mapped (raw-channel-only) are shown using the raw intensity heuristic or not at all.

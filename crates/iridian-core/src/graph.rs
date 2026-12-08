@@ -141,6 +141,11 @@ impl GraphId {
         static LAST: AtomicU64 = AtomicU64::new(0);
         Self(LAST.fetch_add(1, Relaxed))
     }
+
+    /// Counts up from 0.
+    pub fn number(self) -> u64 {
+        self.0
+    }
 }
 
 /// A show in which everything makes sense.

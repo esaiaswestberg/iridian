@@ -16,6 +16,7 @@ mod playback;
 mod programmer;
 mod project;
 mod recent;
+mod scene;
 mod state;
 mod status;
 mod surfaces;

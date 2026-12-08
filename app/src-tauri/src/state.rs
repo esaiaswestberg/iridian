@@ -24,6 +24,7 @@ use crate::{
     playback::PlaybackView,
     project::Open,
     recent::Recent,
+    scene::SceneView,
     status::{EngineView, Meter, ScriptView},
     surfaces,
     timeline::{TimelineView, Waveforms},
@@ -58,7 +59,7 @@ struct Ui {
     channel: Channel<Event>,
     last: Option<Snapshot>,
     playback: Option<PlaybackView>,
-    /// What the rig and the timeline were made from.
+    /// What the rig, the scene and the timeline were made from.
     show: Option<Arc<ShowGraph>>,
     /// The number of the last log record.
     logged: u64,
@@ -93,6 +94,7 @@ pub enum Event {
     /// Boxed, as it is much larger than the others.
     State(Box<Snapshot>),
     Rig(RigView),
+    Scene(SceneView),
     Timeline(TimelineView),
     Playback(PlaybackView),
     Log(Vec<LogRecord>),
@@ -180,6 +182,8 @@ impl State {
         if show.as_ref().map(Arc::as_ptr) != ui.show.as_ref().map(Arc::as_ptr) {
             let rig = show.as_deref().map(RigView::from).unwrap_or_default();
             let _ = ui.channel.send(Event::Rig(rig));
+            let scene = show.as_deref().map(SceneView::from).unwrap_or_default();
+            let _ = ui.channel.send(Event::Scene(scene));
             let timeline = show.as_deref().map(TimelineView::from).unwrap_or_default();
             let _ = ui.channel.send(Event::Timeline(timeline));
             ui.show = show;

@@ -32,7 +32,7 @@ Each fixture exposes the attributes its definition supports, already typed:
 |---|---|---|
 | `dimmer` | `0..1` | Intensity |
 | `color` | `Color` | Accepts `'red'`, `'#ff8800'`, `rgb(1, .5, 0)`, `hsv(30, 1, 1)`, `kelvin(3200)` |
-| `pan`, `tilt` | degrees | Relative to the fixture's home, within its physical range |
+| `pan`, `tilt` | degrees | Relative to the fixture's home, within its physical range. See [Stage](stage.md#coordinate-system) for the directions |
 | `zoom` | degrees | Beam angle |
 | `focus`, `iris`, `frost` | `0..1` | |
 | `strobe` | Hz or `'open'`/`'closed'` | |
