@@ -1,5 +1,16 @@
 # Time & timeline
 
+<!--
+```ts
+import { cue, cueStack, effect, fixture, group, sine } from '@iridian/sdk'
+import { MovingWash } from '@iridian/fixtures-generic'
+
+const strobes = group('strobes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
+const song1 = cueStack('Song 1', { cues: [cue('Intro', () => strobes.dimmer.set(1))] })
+const wave = effect('Wave', { target: strobes, attributes: { dimmer: sine() } })
+```
+-->
+
 ## Transport
 
 The show has one **transport**: a time position plus a play state. Its **clock source** decides where time comes from.
@@ -72,7 +83,7 @@ between('00:01:00:00', '00:01:30:00', () => {
   // values set here are released when it leaves
   strobes.strobe.set(10)
 })
-at(transport.markers.chorus, () => ...)
+at(transport.markers.chorus, () => song1.go())
 ```
 
 - Events fire when the transport **crosses** them while playing. On a **seek**, Iridian chases: the show is as if it had been played up to the new position. Cue stacks are at the correct cue, effects that events start or stop run or not, and `between()` blocks activate. You can opt out per event with `{ chase: false }`. Cue stacks and effects that have nothing to do with the timeline are left alone.
@@ -97,11 +108,15 @@ When `tempo.source = 'timeline'`, the tempo map drives `tempo`: beats and bars a
 
 ## Timeline view
 
-The timeline panel is **read-only** in v1. It shows:
+The timeline panel shows:
 
 - the transport position and timecode,
 - audio track waveforms,
 - `at()` events and `between()` ranges as markers and bars, labelled with the source file and line (click to jump to the code),
 - markers and tempo map.
 
-Editing on the timeline (dragging events, which would rewrite code) is planned after v1.
+Play and pause the transport with its buttons, and click or drag on the ruler to go somewhere else. While the ruler has the focus, the left and right arrow keys move by a second. With external timecode, it only shows where that is. Hold ⌘ while scrolling to zoom. **Follow** keeps the position in view while it plays.
+
+You can't change what is on the timeline there: the panel is **read-only** in v1. Editing on the timeline (dragging events, which would rewrite code) is planned after v1.
+
+[examples/timecoded-show](../../examples/timecoded-show/) is a whole show that is made like this.

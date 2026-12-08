@@ -1,0 +1,6 @@
+---
+source: crates/iridian-cli/tests/run.rs
+expression: text(&output.stdout)
+---
+23 frames at 44 Hz
+0.000 s, universe 1: 5=255 10=255 15=255 20=255 101=128 103=128 106=4 110=255 112=128 114=128 117=4 121=255 123=128 125=128 128=4 132=255 134=128 136=128 139=4 143=255
