@@ -161,8 +161,28 @@ export type StageElement = { name: string | null } & (
       rotation: Vector
       size: [width: number, height: number]
     }
+  | {
+      type: 'model'
+      file: string
+      /** Where its origin is. */
+      position: Vector
+      rotation: Vector
+      /** How many metres its unit is. */
+      scale: number
+      /** Which of its axes points up. */
+      up: 'y' | 'z'
+    }
   | { type: 'truss'; from: Vector; to: Vector; profile: TrussProfile }
 )
+
+/** A 3D model that is on the stage. Matches `ModelView` in src-tauri/src/models.rs. */
+export interface StageModel {
+  file: string
+  /** What to ask for it with. It is another one once the file has changed. `null` if it has not been loaded. */
+  number: number | null
+  /** Why it cannot be shown. */
+  error: string | null
+}
 
 export type TrussProfile = 'box-30' | 'box-40' | 'triangle-30' | 'ladder-30' | 'pipe'
 
@@ -330,12 +350,14 @@ type CoreEvent =
   | { type: 'state'; data: CoreState }
   | { type: 'rig'; data: Rig }
   | { type: 'scene'; data: Scene }
+  | { type: 'models'; data: StageModel[] }
   | { type: 'timeline'; data: Timeline }
   | { type: 'playback'; data: Playback }
   | { type: 'log'; data: LogRecord[] }
 
 let state: CoreState | undefined
 let rig: Rig = { fixtures: [], groups: [] }
+let models: StageModel[] = []
 let scene: Scene = { id: 0, fixtures: [], stage: [] }
 let timeline: Timeline = {
   events: [],
@@ -375,6 +397,7 @@ export async function connect() {
       if (event.type === 'state') state = event.data
       else if (event.type === 'rig') rig = event.data
       else if (event.type === 'scene') scene = event.data
+      else if (event.type === 'models') models = event.data
       else if (event.type === 'timeline') timeline = event.data
       else if (event.type === 'playback') playback = event.data
       else log = [...log, ...event.data].slice(-LOG_CAPACITY)
@@ -401,6 +424,11 @@ export function useRig() {
 /** What there is to see in the visualizer. It is another object only if the code has been loaded. */
 export function useScene() {
   return useSyncExternalStore(subscribe, () => scene)
+}
+
+/** The 3D models on the stage. */
+export function useModels(): StageModel[] {
+  return useSyncExternalStore(subscribe, () => models)
 }
 
 /** What is on the timeline. */

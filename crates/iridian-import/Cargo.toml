@@ -1,6 +1,6 @@
 [package]
 name = "iridian-import"
-description = "OFL, GDTF and QLC+ importers and code generation"
+description = "OFL, GDTF and QLC+ importers and code generation, and 3D models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
+tobj = "4.0.5"
+
+[dev-dependencies]
+tempfile = "3.27.0"

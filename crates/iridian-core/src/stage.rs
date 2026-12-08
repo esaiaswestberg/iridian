@@ -54,6 +54,25 @@ pub enum StageKind {
         to: [f64; 3],
         profile: TrussProfile,
     },
+    /// A 3D model, such as of a venue.
+    Model {
+        /// Its path, from the project.
+        file: String,
+        /// Where its origin is.
+        position: [f64; 3],
+        rotation: [f64; 3],
+        /// How many metres its unit is.
+        scale: f64,
+        up: UpAxis,
+    },
+}
+
+/// Which axis of a model points up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpAxis {
+    Y,
+    Z,
 }
 
 /// How a truss looks from its end.

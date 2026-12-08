@@ -15,7 +15,8 @@ import {
   Quaternion,
   Vector3,
 } from 'three'
-import type { StageElement, TrussProfile, Vector } from '../core'
+import type { StageElement, StageModel, TrussProfile, Vector } from '../core'
+import { type Model, disposeModel, fetchModel } from './models'
 import { rotation } from './pose'
 
 /** Where the tubes along a truss are, as seen from its end, and how thick they are. */
@@ -63,14 +64,27 @@ const up = new Vector3(0, 1, 0)
 export class Elements {
   readonly group = new Group()
   #disposables: { dispose: () => void }[] = []
+  /** Where models are, by their file. */
+  #places: [file: string, place: Group][] = []
+  /** Models that have been asked for, by their number. */
+  readonly #models = new Map<number, { model?: Model }>()
+  #wanted: readonly StageModel[] = []
+  readonly #onChange: () => void
+
+  /** Calls back if a model appears later on. */
+  constructor(onChange: () => void) {
+    this.#onChange = onChange
+  }
 
   set(elements: readonly StageElement[]) {
-    this.dispose()
+    this.#clear()
     const tubes: Matrix4[] = []
     for (const element of elements) {
       if (element.type === 'truss') tubes.push(...trussTubes(element))
+      else if (element.type === 'model') this.#addModel(element)
       else this.#add(element)
     }
+    this.#fill()
     if (tubes.length === 0) return
     const geometry = this.#keep(new CylinderGeometry(0.5, 0.5, 1, 8, 1, true))
     const material = this.#keep(new MeshLambertMaterial({ color: 0x8b94a7 }))
@@ -86,12 +100,72 @@ export class Elements {
     for (const child of this.group.children) bounds.expandByObject(child)
   }
 
+  /** Says which models there are. They are asked for if they are not known. */
+  setModels(models: readonly StageModel[]) {
+    this.#wanted = models
+    const numbers = new Set(models.map(({ number }) => number))
+    for (const [number, { model }] of this.#models) {
+      if (numbers.has(number)) continue
+      this.#models.delete(number)
+      if (model) disposeModel(model)
+    }
+    for (const number of numbers) {
+      if (number !== null && !this.#models.has(number)) this.#fetch(number)
+    }
+    this.#fill()
+  }
+
   dispose() {
+    this.#clear()
+    this.setModels([])
+  }
+
+  #fetch(number: number) {
+    const entry: { model?: Model } = {}
+    this.#models.set(number, entry)
+    fetchModel(number).then(
+      (model) => {
+        // It may not be needed any more.
+        if (this.#models.get(number) !== entry) return disposeModel(model)
+        entry.model = model
+        this.#fill()
+        this.#onChange()
+      },
+      (error: unknown) => console.error('Could not get a model:', error),
+    )
+  }
+
+  #addModel({ file, position, rotation: turned, scale, up }: StageElement & { type: 'model' }) {
+    const place = new Group()
+    place.position.set(...position)
+    place.quaternion.copy(rotation(turned))
+    if (up === 'z') {
+      place.quaternion.multiply(
+        new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2),
+      )
+    }
+    place.scale.setScalar(scale)
+    this.#places.push([file, place])
+    this.group.add(place)
+  }
+
+  /** Puts models where they belong, if they are there. */
+  #fill() {
+    for (const [file, place] of this.#places) {
+      place.clear()
+      const number = this.#wanted.find((model) => model.file === file)?.number
+      const model = this.#models.get(number ?? -1)?.model
+      if (model) place.add(new Mesh(model.geometry, model.materials))
+    }
+  }
+
+  #clear() {
+    this.#places = []
     this.group.clear()
     for (const disposable of this.#disposables.splice(0)) disposable.dispose()
   }
 
-  #add(element: Exclude<StageElement, { type: 'truss' }>) {
+  #add(element: Exclude<StageElement, { type: 'truss' | 'model' }>) {
     const { type, position, size } = element
     const [width, second, third] = size
     const place = new Group()

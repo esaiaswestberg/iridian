@@ -1,0 +1,133 @@
+//! Reads 3D models: glTF and OBJ.
+//!
+//! These come from anywhere, so nothing in them is trusted.
+
+mod gltf;
+mod obj;
+
+use std::{
+    fs,
+    io::Read,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
+};
+
+/// Larger files are not read, in bytes.
+const LARGEST_FILE: u64 = 256 << 20;
+
+/// What can still be drawn along with everything else.
+const MOST_TRIANGLES: usize = 2_000_000;
+
+/// The colour of what has none.
+const GREY: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
+
+/// What a model looks like, without textures. Which way is up is up to whoever made it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Model {
+    /// Corners of triangles.
+    pub positions: Vec<[f32; 3]>,
+    /// Three positions for each triangle.
+    pub indices: Vec<u32>,
+    /// Each follows the one before.
+    pub parts: Vec<ModelPart>,
+}
+
+/// Triangles that have the same colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelPart {
+    /// How many of the indices it has.
+    pub indices: u32,
+    /// Red, green and blue in amounts of light, and how opaque it is. From 0 to 1.
+    pub color: [f32; 4],
+}
+
+impl Model {
+    /// Reads a `.gltf`, `.glb` or `.obj` file. Errors are messages for people.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let load = || {
+            let extension = path.extension().and_then(|extension| extension.to_str());
+            let model = match extension.unwrap_or_default().to_lowercase().as_str() {
+                "gltf" | "glb" => gltf::load(path),
+                "obj" => obj::load(path),
+                _ => Err("it is not a .glb, .gltf or .obj file".into()),
+            }?;
+            match model.indices.is_empty() {
+                true => Err("there is nothing in it to see".into()),
+                false => Ok(model),
+            }
+        };
+        // The libraries that are used are not prepared for everything.
+        catch_unwind(AssertUnwindSafe(load)).unwrap_or_else(|_| Err("it is damaged".into()))
+    }
+
+    /// Adds triangles.
+    fn add(
+        &mut self,
+        positions: impl Iterator<Item = [f32; 3]>,
+        indices: impl Iterator<Item = u32>,
+        color: [f32; 4],
+    ) -> Result<(), String> {
+        let first = self.positions.len();
+        self.positions
+            .extend(positions.take(MOST_TRIANGLES * 3 + 1));
+        let start = self.indices.len();
+        let room = MOST_TRIANGLES * 3 - start;
+        let count = self.positions.len() - first;
+        for index in indices.take(room + 1) {
+            if index as usize >= count {
+                return Err("it is damaged: it has triangles without corners".into());
+            }
+            self.indices.push(first as u32 + index);
+        }
+        if self.indices.len() > MOST_TRIANGLES * 3 || self.positions.len() > MOST_TRIANGLES * 3 {
+            return Err(format!(
+                "it has more than {} million triangles. Simplify it in a 3D program",
+                MOST_TRIANGLES / 1_000_000
+            ));
+        }
+        // Triangles that are not complete do not count.
+        self.indices
+            .truncate(start + (self.indices.len() - start) / 3 * 3);
+        if !self.positions[first..]
+            .iter()
+            .flatten()
+            .all(|m| m.is_finite())
+        {
+            return Err("it is damaged: it has corners that are nowhere".into());
+        }
+        let indices = (self.indices.len() - start) as u32;
+        match self.parts.last_mut() {
+            Some(last) if last.color == color => last.indices += indices,
+            _ => self.parts.push(ModelPart { indices, color }),
+        }
+        Ok(())
+    }
+}
+
+/// Reads a file, unless it is too large.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let name = || path.file_name().unwrap_or_default().to_string_lossy();
+    let problem = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => format!("there is no file {}", name()),
+        _ => format!("{} cannot be read: {error}", name()),
+    };
+    // Opening some other things would wait forever.
+    if !fs::metadata(path).map_err(problem)?.is_file() {
+        return Err(format!("{} is not a file", name()));
+    }
+    let mut bytes = Vec::new();
+    let file = fs::File::open(path).map_err(problem)?;
+    let mut file = file.take(LARGEST_FILE + 1);
+    file.read_to_end(&mut bytes).map_err(problem)?;
+    match bytes.len() as u64 > LARGEST_FILE {
+        true => Err(format!(
+            "{} is larger than {} MB",
+            name(),
+            LARGEST_FILE >> 20
+        )),
+        false => Ok(bytes),
+    }
+}
+
+#[cfg(test)]
+mod tests;

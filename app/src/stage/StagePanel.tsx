@@ -1,7 +1,7 @@
 import type { IDockviewPanelProps } from 'dockview-react'
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useCore, useScene } from '../core'
+import { type StageModel, useCore, useModels, useScene } from '../core'
 import { type SavedCamera, type StageSettings, useStageSettings } from './settings'
 import { type Preset, StageView } from './view'
 
@@ -14,6 +14,7 @@ export default function StagePanel({ api }: IDockviewPanelProps) {
 
 function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: string }) {
   const scene = useScene()
+  const models = useModels()
   const [settings, changeSettings] = useStageSettings(project)
   const [view, setView] = useState<StageView>()
   const [error, setError] = useState<string>()
@@ -31,6 +32,7 @@ function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: str
   }, [])
 
   useEffect(() => view?.setScene(scene), [view, scene])
+  useEffect(() => view?.setModels(models), [view, models])
   useEffect(() => view?.setSettings(settings), [view, settings])
   useEffect(() => {
     view?.setVisible(api.isVisible)
@@ -45,6 +47,24 @@ function Stage({ api, project }: { api: IDockviewPanelProps['api']; project: str
     <div className="stage">
       {view && <Toolbar view={view} settings={settings} onChange={changeSettings} />}
       <div ref={attach} className="stage-view" />
+      <ModelProblems models={models} />
+    </div>
+  )
+}
+
+/** Says which models are not there, and why. */
+function ModelProblems({ models }: { models: StageModel[] }) {
+  const failed = models.filter(({ error }) => error !== null)
+  const loading = models.some(({ number, error }) => number === null && error === null)
+  if (failed.length === 0 && !loading) return null
+  return (
+    <div className="stage-notes">
+      {loading && <div>Loading models…</div>}
+      {failed.map(({ file, error }) => (
+        <div key={file} className="error">
+          The model {file} cannot be shown: {error}
+        </div>
+      ))}
     </div>
   )
 }

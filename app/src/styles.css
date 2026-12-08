@@ -1409,6 +1409,7 @@ input::placeholder {
 }
 
 .stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1476,4 +1477,18 @@ input::placeholder {
 .stage-camera button:not(:first-of-type),
 form.stage-camera button {
   width: auto;
+}
+
+.stage-notes {
+  position: absolute;
+  inset: auto 8px 8px;
+  width: fit-content;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(16 19 26 / 85%);
+  pointer-events: none;
+}
+
+.stage-notes .error {
+  color: #ff8080;
 }

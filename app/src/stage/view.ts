@@ -15,7 +15,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import type { Scene, SceneFixture, Vector } from '../core'
+import type { Scene, SceneFixture, StageModel, Vector } from '../core'
 import { type Beam, Beams } from './beams'
 import { Elements } from './elements'
 import { facets, goboLayer } from './gobos'
@@ -66,7 +66,7 @@ export class StageView {
   #fixtures: SceneFixture[] = []
   #sceneId = 0
   readonly #rig = new Rig()
-  readonly #elements = new Elements()
+  readonly #elements = new Elements(() => this.#modelsChanged())
   /** What the lights are doing. It can be about another scene. */
   #frame: LightFrame | undefined
   /** To call once what has changed has been drawn. */
@@ -166,12 +166,7 @@ export class StageView {
     this.#lightsChanged = true
     this.#labelsChanged = true
 
-    this.#bounds.makeEmpty()
-    this.#elements.expand(this.#bounds)
-    for (const { position } of fixtures) this.#bounds.expandByPoint(new Vector3(...position))
-    // So that there is something to see around a single fixture, and the floor.
-    this.#bounds.expandByPoint(new Vector3(-2, 0, 0))
-    this.#bounds.expandByPoint(new Vector3(2, 2, -2))
+    this.#updateBounds()
     if (!this.#placed) {
       this.lookFrom('audience')
       // Until there is something to look at.
@@ -190,6 +185,25 @@ export class StageView {
   get statistics() {
     const { width, height } = this.#renderer.getDrawingBufferSize(new Vector2())
     return { ...this.#quality.statistics, width, height, scale: this.#quality.scale }
+  }
+
+  setModels(models: readonly StageModel[]) {
+    this.#elements.setModels(models)
+    this.#modelsChanged()
+  }
+
+  #modelsChanged() {
+    this.#updateBounds()
+    this.invalidate()
+  }
+
+  #updateBounds() {
+    this.#bounds.makeEmpty()
+    this.#elements.expand(this.#bounds)
+    for (const { position } of this.#fixtures) this.#bounds.expandByPoint(new Vector3(...position))
+    // So that there is something to see around a single fixture, and the floor.
+    this.#bounds.expandByPoint(new Vector3(-2, 0, 0))
+    this.#bounds.expandByPoint(new Vector3(2, 2, -2))
   }
 
   #setLights(frame: LightFrame) {

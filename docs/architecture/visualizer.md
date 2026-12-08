@@ -20,6 +20,15 @@ The visualizer runs in the web UI using **three.js** on WebGL2 ([ADR-0012](../ad
 - **Surfaces:** the shader of a beam also adds its light to what is behind it, as long as that is in the cone and faces the light. So everything receives light, from any number of lights, and there are no shadows.
 - **Performance:** instanced meshes, and beams on a picture of half the resolution, as they are soft. Beams that are small on the screen get a simpler shape and shader. Nothing is drawn while nothing changes or the panel cannot be seen. If the GPU cannot keep up, the resolution is lowered. Target 60 fps with 500 fixtures on an M1.
 
+## Venue models
+
+glTF, GLB and OBJ files are read by the core ([`iridian-import`](../../crates/iridian-import/src/model.rs)) rather than by three.js: so the file system stays out of the web UI, mistakes are explained in the log, and there are limits to how large they can be. They are turned into triangles with a colour, without textures.
+
+- They are read on a thread of their own with a low priority, which neither the engine nor the code waits for. Until then, and if one cannot be read, the rest of the scene shows.
+- A model is kept until its file changes. The UI asks for it, as binary, only when its number is one that it has not seen, so loading the code again costs nothing.
+- In Show Lock, changed files are not read until Apply.
+- The view applies the position, rotation and scale, and turns models whose Z axis is up.
+
 ## Views
 
 - 3D perspective with orbit controls, saved cameras, and front/side/top presets.

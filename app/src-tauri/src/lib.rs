@@ -10,6 +10,7 @@ mod language_server;
 mod layout;
 mod lock;
 mod menu;
+mod models;
 mod outputs;
 mod panic;
 mod playback;
@@ -57,6 +58,7 @@ pub fn run() {
             panic::release_all,
             panic::set_blackout,
             panic::set_outputs_enabled,
+            models::model,
             playback::play,
             programmer::clear_programmer,
             programmer::part_values,
