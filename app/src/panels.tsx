@@ -2,6 +2,7 @@ import type { DockviewApi, IDockviewPanelProps } from 'dockview-react'
 import { type ComponentType, lazy, Suspense } from 'react'
 import { DmxMonitor } from './DmxMonitor'
 import { FixturesPanel } from './FixturesPanel'
+import { LibraryPanel } from './LibraryPanel'
 import { LogPanel } from './LogPanel'
 import { OutputsPanel } from './OutputsPanel'
 import { PlaybackPanel } from './PlaybackPanel'
@@ -45,6 +46,7 @@ const contents: Partial<Record<string, ComponentType<IDockviewPanelProps>>> = {
   outputs: OutputsPanel,
   rdm: RdmPanel,
   log: LogPanel,
+  library: LibraryPanel,
 }
 
 function Panel(props: IDockviewPanelProps) {

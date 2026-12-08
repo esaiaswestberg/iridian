@@ -21,10 +21,10 @@ A fixture definition can come from five sources. All of them become the same int
 
 [open-fixture-library.org](https://open-fixture-library.org) has thousands of community-maintained definitions.
 
-- **Library browser:** search by manufacturer or model and click **Add to project**. The definition is converted and written to `fixtures/ofl/<manufacturer>/<model>.ts`, with typings, and is then importable as `@fixtures/ofl/<manufacturer>/<model>`.
+- **Library panel:** download the library once, search by manufacturer or model, look at the modes and channels, and click **Add to project**. The definition is converted and written to `fixtures/ofl/<manufacturer>/<model>.ts`, with typings, and is then importable as `@fixtures/ofl/<manufacturer>/<model>`.
 - Modes, 16-bit channels, wheels and cells are converted. Groups of pixels that can be controlled together are cells, too, after those for single pixels. Channels that no attribute fits have their names and what their values mean, for `raw()`.
 - All 653 definitions that the library had in December 2026 can be converted, and 85% of their channels have an attribute. The rest mostly are programs, macros and speeds. At the top of the code is what was lost, such as rainbows on colour wheels. If a strobe's speed is not given in hertz, 1 to 20 Hz are assumed.
-- The OFL index is downloaded and cached locally, so the browser works offline after the first sync.
+- All of the library is downloaded at once (about 3 MB), so the panel works offline from then on. **Update** downloads it again. Iridian never does so by itself.
 
 ## GDTF
 
@@ -38,7 +38,7 @@ A fixture definition can come from five sources. All of them become the same int
 
 ## QLC+
 
-Import `.qxf` files, from QLC+'s bundled library or your own. They are converted to `fixtures/qlc/<manufacturer>/<model>.ts`.
+Import `.qxf` files, from QLC+'s bundled library or your own, in the same way. They are converted to `fixtures/qlc/<manufacturer>/<model>.ts`.
 
 - Modes, 16-bit channels, capabilities and heads are converted. Heads become cells. Colours to choose from become a colour wheel, unless the fixture can mix its own.
 - All 1782 definitions that QLC+ had in December 2026 can be converted, and 80% of their channels have an attribute. QLC+ often only has a text for what a value does, and only clear ones are used.

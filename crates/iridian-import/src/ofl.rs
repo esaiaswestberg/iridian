@@ -2,6 +2,7 @@
 //! <https://github.com/OpenLightingProject/open-fixture-library/blob/master/docs/fixture-format.md>.
 
 mod capability;
+mod library;
 mod matrix;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,6 +17,8 @@ use crate::{
     draft::{self, Draft, Notes, UNUSED, clean, hex, metres, positive, rounded, unique},
     import::{Import, ImportError, Library},
 };
+pub use library::{Entry, OflLibrary, URL};
+
 use capability::{Context, Converted, Resolution};
 use matrix::Matrix;
 

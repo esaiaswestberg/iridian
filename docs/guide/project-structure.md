@@ -15,7 +15,7 @@ my-show/
     ├── tsconfig.json     # settings for TypeScript, which your own extend
     ├── state.json        # persisted control values
     ├── sacn-cid          # identifies this machine's sACN streams
-    ├── cache/            # transpiled code, converted GDTF models
+    ├── cache/            # transpiled code
     └── logs/
 ```
 

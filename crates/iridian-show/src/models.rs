@@ -218,8 +218,8 @@ impl Loader {
     }
 }
 
-/// Everything else is more important.
-fn lower_priority() {
+/// For threads than which everything else is more important.
+pub fn lower_priority() {
     #[cfg(target_os = "macos")]
     // SAFETY: It only affects this thread. If it fails, nothing changes.
     unsafe {

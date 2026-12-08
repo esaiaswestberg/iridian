@@ -8,6 +8,7 @@ mod files;
 mod fixtures;
 mod language_server;
 mod layout;
+mod library;
 mod lock;
 mod menu;
 mod models;
@@ -51,6 +52,12 @@ pub fn run() {
             language_server::stop_language_server,
             layout::load_layout,
             layout::save_layout,
+            library::add_fixture,
+            library::choose_fixture_file,
+            library::library,
+            library::preview_fixture_file,
+            library::preview_library_fixture,
+            library::sync_library,
             lock::apply_changes,
             lock::pending_changes,
             lock::set_locked,

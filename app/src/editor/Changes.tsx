@@ -41,7 +41,7 @@ export default function Changes({ pending }: { pending: string[] }) {
   )
 }
 
-function Diff({ file, before, after }: { file: string; before: string; after: string }) {
+export function Diff({ file, before, after }: { file: string; before: string; after: string }) {
   const element = useRef<HTMLDivElement>(null)
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null)
 
