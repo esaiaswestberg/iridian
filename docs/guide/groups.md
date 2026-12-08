@@ -75,4 +75,4 @@ washes.leftToRight().dimmer.set(({ index, count }) => (index + 1) / count)
 
 ## Using groups in the UI
 
-Groups appear in the programmer's selection list and can be selected in the 3D view. See [Show Lock](show-lock.md) for what the programmer can do while locked.
+Groups appear in the programmer's selection list. What is selected there stands out in the [3D view](stage.md), and the other way round. See [Show Lock](show-lock.md) for what the programmer can do while locked.

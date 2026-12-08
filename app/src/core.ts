@@ -379,6 +379,7 @@ let playback: Playback = {
   },
 }
 let log: LogRecord[] = []
+let selection: readonly string[] = []
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void) {
@@ -394,8 +395,11 @@ function notify() {
 export async function connect() {
   await new Promise<void>((resolve, reject) => {
     const channel = new Channel<CoreEvent>((event) => {
-      if (event.type === 'state') state = event.data
-      else if (event.type === 'rig') rig = event.data
+      if (event.type === 'state') {
+        // Those of another show have other fixtures.
+        if (state?.project?.path !== event.data.project?.path) selection = []
+        state = event.data
+      } else if (event.type === 'rig') rig = event.data
       else if (event.type === 'scene') scene = event.data
       else if (event.type === 'models') models = event.data
       else if (event.type === 'timeline') timeline = event.data
@@ -419,6 +423,36 @@ export function useCore<T>(select: (state: CoreState) => T): T {
 /** The fixtures and groups of the show. */
 export function useRig() {
   return useSyncExternalStore(subscribe, () => rig)
+}
+
+/**
+ * The names of the fixtures and cells that are selected, for all panels. Some may be gone, but come back once the
+ * code has them again.
+ */
+export function useSelection() {
+  return useSyncExternalStore(subscribe, () => selection)
+}
+
+/** Selects some fixtures and cells, and no others. */
+export function select(names: readonly string[]) {
+  selection = [...new Set(names)]
+  notify()
+}
+
+/** Selects them as well. */
+export function selectMore(names: readonly string[]) {
+  select([...selection, ...names])
+}
+
+/** Selects them as well, or no longer if all of them were. */
+export function toggleSelected(names: readonly string[]) {
+  const others = selection.filter((name) => !names.includes(name))
+  select(names.every((name) => selection.includes(name)) ? others : [...others, ...names])
+}
+
+/** The channels of a fixture, such as `1.101–108`. */
+export function patchText({ universe, address, end }: Fixture) {
+  return `${universe}.${address}${end > address ? `–${end}` : ''}`
 }
 
 /** What there is to see in the visualizer. It is another object only if the code has been loaded. */

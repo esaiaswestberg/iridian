@@ -11,6 +11,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
+  Raycaster,
   Scene as ThreeScene,
   Vector2,
   Vector3,
@@ -22,7 +23,8 @@ import { type Beam, Beams } from './beams'
 import { Elements } from './elements'
 import { facets, goboLayer } from './gobos'
 import { drawLabels } from './labels'
-import { drawPlanLabels, drawSymbols } from './plan'
+import { drawPlanLabels, drawSymbols, symbolAt } from './plan'
+import { type Area, type How, watchPointer } from './pointing'
 import { type LightFrame, header, light, watchLights } from './frame'
 import { Picture } from './picture'
 import { Quality } from './quality'
@@ -47,6 +49,8 @@ const DARK = 0.004
 const PLAN = 10
 /** How far above everything the plan is seen from, so that beams that go up are in it. */
 const ABOVE = 40
+/** How near to a fixture is near enough to point at it, in points. */
+const NEAR = 10
 /** More pixels than this per point cannot be told apart. */
 const MAX_PIXEL_RATIO = 2
 
@@ -57,6 +61,13 @@ const presets = {
   // Not from straight above, as there would be no telling which side is up.
   top: new Vector3(0, 1, 0.0001),
   side: new Vector3(1, 0, 0),
+}
+
+/** A fixture that is pointed at, and where the pointer is. */
+export interface Hovered {
+  id: string
+  x: number
+  y: number
 }
 
 export type Preset = keyof typeof presets
@@ -83,6 +94,12 @@ export class StageView {
   /** To call once what has changed has been drawn. */
   #shown: (() => void)[] = []
   readonly #unwatch: () => void
+  readonly #ignorePointer: () => void
+  #selected: ReadonlySet<string> = new Set()
+  /** Something else is pointed at. */
+  onHover: ((hovered: Hovered | undefined) => void) | undefined
+  /** Fixtures are to be selected, by their ids. */
+  onSelect: ((ids: string[], how: How) => void) | undefined
   /** What there is to look at. */
   #bounds = new Box3()
   /** Whether the camera is somewhere on purpose. */
@@ -159,6 +176,20 @@ export class StageView {
     this.#observer = new ResizeObserver(() => this.#resize())
     this.#observer.observe(container)
     this.#resize()
+    this.#ignorePointer = watchPointer(container, {
+      onHover: (x, y) => {
+        const id = this.#fixtureAt(x, y)?.id
+        this.onHover?.(id === undefined ? undefined : { id, x, y })
+      },
+      onLeave: () => this.onHover?.(undefined),
+      onClick: (x, y, how) => {
+        const fixture = this.#fixtureAt(x, y)
+        if (fixture) this.onSelect?.([fixture.id], how)
+        else if (how === 'replace') this.onSelect?.([], how)
+      },
+      onArea: (area) => this.onSelect?.(this.#fixturesIn(area), 'add'),
+      onEscape: () => this.onSelect?.([], 'replace'),
+    })
     this.#unwatch = watchLights((frame, shown) => {
       this.#shown.push(shown)
       this.#setLights(frame)
@@ -169,6 +200,7 @@ export class StageView {
     if (this.#request !== undefined) cancelAnimationFrame(this.#request)
     this.#visible = false
     this.#unwatch()
+    this.#ignorePointer()
     this.#rig.dispose()
     this.#elements.dispose()
     this.#beams.dispose()
@@ -218,6 +250,14 @@ export class StageView {
     this.#rig.group.visible = !plan
     this.#elements.setPlan(plan)
     this.#symbols.hidden = !plan
+    this.#labelsChanged = true
+    this.invalidate()
+  }
+
+  /** Has some fixtures stand out, by their ids. */
+  setSelected(ids: ReadonlySet<string>) {
+    this.#selected = ids
+    this.#rig.setSelected(ids)
     this.#labelsChanged = true
     this.invalidate()
   }
@@ -354,9 +394,9 @@ export class StageView {
     const frame = this.#frame?.[header.scene] === this.#sceneId ? this.#frame : undefined
     if (frame && this.#lightsChanged) this.#rig.update(frame)
     const { plan, beams, haze, labels } = this.#settings
-    const camera = plan ? this.#planCamera : this.#camera
+    const camera = this.#currentCamera
     if (plan && (this.#lightsChanged || this.#labelsChanged)) {
-      drawSymbols(this.#symbols, camera, this.#fixtures, this.#rig.lights, frame)
+      drawSymbols(this.#symbols, camera, this.#fixtures, this.#rig.lights, frame, this.#selected)
     }
     this.#lightsChanged = false
 
@@ -366,12 +406,53 @@ export class StageView {
     this.#drawnAt = now
 
     if (this.#labelsChanged && plan) {
-      drawPlanLabels(this.#labels, camera, this.#fixtures, this.#settings)
+      drawPlanLabels(this.#labels, camera, this.#fixtures, this.#settings, this.#selected)
     } else if (this.#labelsChanged) {
-      drawLabels(this.#labels, camera, labels ? this.#fixtures : [])
+      drawLabels(this.#labels, camera, labels ? this.#fixtures : [], this.#selected)
     }
     this.#labelsChanged = false
     for (const shown of this.#shown.splice(0)) shown()
+  }
+
+  get #currentCamera() {
+    return this.#settings.plan ? this.#planCamera : this.#camera
+  }
+
+  /** Where a fixture is in the view, in points from the top left. Nothing if that is behind the camera. */
+  #placeOf({ position }: SceneFixture): [number, number] | undefined {
+    const { x, y, z } = new Vector3(...position).project(this.#currentCamera)
+    if (z > 1) return undefined
+    const { clientWidth, clientHeight } = this.#container
+    return [((x + 1) / 2) * clientWidth, ((1 - y) / 2) * clientHeight]
+  }
+
+  #fixtureAt(x: number, y: number): SceneFixture | undefined {
+    const { clientWidth: width, clientHeight: height } = this.#container
+    if (this.#settings.plan) {
+      return symbolAt(x, y, this.#planCamera, this.#fixtures, width, height)
+    }
+    const raycaster = new Raycaster()
+    const place = new Vector2((x / width) * 2 - 1, 1 - (y / height) * 2)
+    raycaster.setFromCamera(place, this.#camera)
+    const [hit] = raycaster.intersectObject(this.#rig.group)
+    const fixture = hit && this.#rig.fixtureOf(hit.object, hit.instanceId)
+    if (fixture) return fixture
+    // Those that are far away are small.
+    let [nearest, best] = [undefined as SceneFixture | undefined, NEAR]
+    for (const fixture of this.#fixtures) {
+      const place = this.#placeOf(fixture)
+      const distance = place ? Math.hypot(place[0] - x, place[1] - y) : Infinity
+      if (distance < best) [nearest, best] = [fixture, distance]
+    }
+    return nearest
+  }
+
+  #fixturesIn({ left, top, right, bottom }: Area): string[] {
+    const found = this.#fixtures.filter((fixture) => {
+      const [x, y] = this.#placeOf(fixture) ?? [NaN, NaN]
+      return x >= left && x <= right && y >= top && y <= bottom
+    })
+    return found.map(({ id }) => id)
   }
 
   /** Since it was last drawn. That may have been a while ago. */

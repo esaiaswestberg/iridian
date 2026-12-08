@@ -47,6 +47,8 @@ interface Piece {
 }
 
 const bodyColor = new Color(0x66718a)
+/** That of those that are selected. */
+export const selectedColor = new Color(0xffa41b)
 /** That of a lens that is dark. */
 const lensColor = new Color(0x14171f)
 
@@ -58,6 +60,7 @@ export class Rig {
   /** In the order of frames. */
   lights: RigLight[] = []
   #placed: Placed[] = []
+  #selected: ReadonlySet<string> = new Set()
   readonly #pieces = new Map<InstancedMesh, Piece[]>()
 
   setFixtures(fixtures: readonly SceneFixture[]) {
@@ -90,6 +93,19 @@ export class Rig {
     }
     this.#place(undefined, true)
     this.#light(undefined)
+    this.setSelected(this.#selected)
+  }
+
+  /** Has some fixtures stand out, by their ids. */
+  setSelected(ids: ReadonlySet<string>) {
+    this.#selected = ids
+    for (const [mesh, pieces] of this.#pieces) {
+      if (pieces[0]?.light) continue
+      pieces.forEach(({ placed }, i) => {
+        mesh.setColorAt(i, ids.has(placed.fixture.id) ? selectedColor : bodyColor)
+      })
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
   }
 
   /** Shows what the lights are doing. */

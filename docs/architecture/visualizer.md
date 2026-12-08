@@ -33,4 +33,4 @@ glTF, GLB and OBJ files are read by the core ([`iridian-import`](../../crates/ir
 
 - 3D perspective with orbit controls, saved cameras, and front/side/top presets.
 - 2D plan: the same scene and beams, with an orthographic camera above it. Symbols, labels and addresses are drawn over it with a 2D canvas ([`plan.ts`](../../app/src/stage/plan.ts)).
-- Selection by click and box, synced with the programmer.
+- Selection by click and rectangle. It is kept in the UI, for the view, the programmer and the fixtures panel alike, by the names of fixtures and cells. So it outlives loading the code again.

@@ -13,6 +13,8 @@ const LINE = 12
 
 const bodyColor = '#2a3142'
 const lineColor = '#9aa5bd'
+/** That of what is selected. */
+export const SELECTED = '#ffb84d'
 /** That of a lamp that is dark. */
 const lampColor = new Color(0x0d1017)
 
@@ -152,6 +154,27 @@ function angleOf(fixture: SceneFixture): number {
   return Math.atan2(point.z, point.x) + Math.PI
 }
 
+/** The fixture whose symbol is at a place, in points from the top left. */
+export function symbolAt(
+  x: number,
+  y: number,
+  camera: Camera,
+  fixtures: readonly SceneFixture[],
+  width: number,
+  height: number,
+): SceneFixture | undefined {
+  // The last one is on top.
+  return fixtures.findLast((fixture) => {
+    const place = placed(fixture, camera, width, height)
+    if (!place) return false
+    const [dx, dy] = [x - place.x, y - place.y]
+    const [sin, cos] = [Math.sin(place.angle), Math.cos(place.angle)]
+    const [across, along] = [dx * cos + dy * sin, dy * cos - dx * sin]
+    const [wide, deep] = place.size.map((size) => size / 2 + GAP) as [number, number]
+    return Math.abs(across) <= wide && Math.abs(along) <= deep
+  })
+}
+
 /** Draws a symbol for each fixture, in the colour of its light. */
 export function drawSymbols(
   canvas: HTMLCanvasElement,
@@ -159,12 +182,12 @@ export function drawSymbols(
   fixtures: readonly SceneFixture[],
   lights: readonly RigLight[],
   frame: LightFrame | undefined,
+  selected: ReadonlySet<string>,
 ) {
   const clear = clean(canvas)
   if (!clear) return
   const { context, width, height } = clear
   context.lineJoin = 'round'
-  context.strokeStyle = lineColor
   const lamp = ({ offset }: RigLight) => glow(color, frame, offset).add(lampColor).getStyle()
   let next = 0
   for (const fixture of fixtures) {
@@ -185,7 +208,8 @@ export function drawSymbols(
       context.restore()
     }
     const [first] = own
-    context.lineWidth = 1.25
+    context.strokeStyle = selected.has(fixture.id) ? SELECTED : lineColor
+    context.lineWidth = selected.has(fixture.id) ? 2.5 : 1.25
     trace(symbol.body)
     context.fillStyle = bodyColor
     context.fill()
@@ -223,6 +247,7 @@ export function drawPlanLabels(
   camera: Camera,
   fixtures: readonly SceneFixture[],
   { labels, addresses }: { labels: boolean; addresses: boolean },
+  selected: ReadonlySet<string>,
 ) {
   const clear = clean(canvas)
   if (!clear) return
@@ -243,7 +268,12 @@ export function drawPlanLabels(
   for (const place of places) {
     const { fixture } = place
     const lines: [text: string, font: string, color: string][] = []
-    if (labels) lines.push([fixture.name, '11px system-ui, sans-serif', '#d5dbe8'])
+    if (labels)
+      lines.push([
+        fixture.name,
+        '11px system-ui, sans-serif',
+        selected.has(fixture.id) ? SELECTED : '#d5dbe8',
+      ])
     if (addresses) {
       const { universe, address } = fixture
       lines.push([`${universe}.${address}`, '10px ui-monospace, monospace', '#8d98b3'])

@@ -10,9 +10,13 @@ import {
   program,
   type Programmed,
   programmerCode,
+  select,
+  selectMore,
+  toggleSelected,
   useCore,
   usePlayback,
   useRig,
+  useSelection,
 } from './core'
 
 /** How often values are updated, in milliseconds. */
@@ -23,7 +27,7 @@ export function ProgrammerPanel({ api }: IDockviewPanelProps) {
   const { fixtures } = useRig()
   const programmed = usePlayback((playback) => playback.programmer)
   const locked = useCore((core) => core.lock.locked)
-  const [wanted, setSelected] = useState<string[]>([])
+  const wanted = useSelection()
   const [code, setCode] = useState<string>()
 
   if (fixtures.length === 0) return <div className="placeholder">The show has no fixtures</div>
@@ -34,11 +38,7 @@ export function ProgrammerPanel({ api }: IDockviewPanelProps) {
   const names = selected.map((part) => part.name)
   return (
     <div className="programmer">
-      <SelectionList
-        selected={names}
-        programmed={programmed}
-        onSelect={(names) => setSelected(names)}
-      />
+      <SelectionList selected={names} programmed={programmed} />
       <div className="programmer-main">
         <header>
           {locked && <strong className="live">Live</strong>}
@@ -68,8 +68,9 @@ export function ProgrammerPanel({ api }: IDockviewPanelProps) {
         )}
         {names.length === 0 && (
           <p className="hint">
-            Select fixtures or groups to set them by hand. That is on top of everything else, until
-            you clear it. ⌘-click selects more, and ⇧-click selects all in between.
+            Select fixtures or groups to set them by hand, here or on the stage. That is on top of
+            everything else, until you clear it. ⌘-click selects more, and ⇧-click selects all in
+            between.
           </p>
         )}
       </div>
@@ -77,35 +78,26 @@ export function ProgrammerPanel({ api }: IDockviewPanelProps) {
   )
 }
 
-function SelectionList(props: {
-  selected: string[]
-  programmed: Programmed[]
-  onSelect: (names: string[]) => void
-}) {
-  const { selected, programmed, onSelect } = props
+function SelectionList(props: { selected: string[]; programmed: Programmed[] }) {
+  const { selected, programmed } = props
   const { fixtures, groups } = useRig()
   // Where ⇧-click starts from.
   const [from, setFrom] = useState<string>()
   const all = fixtures.flatMap((fixture) => fixture.parts.map((part) => part.name))
   const set = new Set(programmed.map(({ part }) => part))
 
-  const toggle = (names: string[]) => {
-    const has = names.every((name) => selected.includes(name))
-    const others = selected.filter((name) => !names.includes(name))
-    onSelect(has ? others : [...others, ...names])
-  }
   const click = (e: MouseEvent, name: string) => {
     const [start, end] = [all.indexOf(from ?? ''), all.indexOf(name)]
     if (e.shiftKey && start >= 0) {
       const between = all.slice(Math.min(start, end), Math.max(start, end) + 1)
       const isCell = (name: string) => !fixtures.some(({ parts }) => parts[0]?.name === name)
       const range = isCell(name) ? between : between.filter((name) => !isCell(name))
-      onSelect([...new Set([...selected, ...range])])
+      selectMore(range)
       return
     }
     setFrom(name)
-    if (e.metaKey || e.ctrlKey) toggle([name])
-    else onSelect([name])
+    if (e.metaKey || e.ctrlKey) toggleSelected([name])
+    else select([name])
   }
   const row = (name: string) => (
     <button type="button" aria-pressed={selected.includes(name)} onClick={(e) => click(e, name)}>
@@ -118,11 +110,11 @@ function SelectionList(props: {
       <div className="buttons">
         <button
           type="button"
-          onClick={() => onSelect(fixtures.flatMap(({ parts }) => parts[0]?.name ?? []))}
+          onClick={() => select(fixtures.flatMap(({ parts }) => parts[0]?.name ?? []))}
         >
           All
         </button>
-        <button type="button" disabled={selected.length === 0} onClick={() => onSelect([])}>
+        <button type="button" disabled={selected.length === 0} onClick={() => select([])}>
           None
         </button>
       </div>
@@ -135,8 +127,8 @@ function SelectionList(props: {
             type="button"
             aria-pressed={names.length > 0 && names.every((name) => selected.includes(name))}
             onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey) toggle(names)
-              else onSelect(names)
+              if (e.metaKey || e.ctrlKey || e.shiftKey) toggleSelected(names)
+              else select(names)
             }}
           >
             <span>{name}</span>
