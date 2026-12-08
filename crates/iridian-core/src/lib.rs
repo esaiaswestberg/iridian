@@ -19,4 +19,4 @@ pub use control::{ControlDeclaration, ControlKey, ControlKind, SurfaceDeclaratio
 pub use frame::{Frame, InvalidUniverse, Slots, UNIVERSE_SIZE, UniverseFrame, UniverseId};
 pub use graph::{Fixture, GraphDiff, Place, Problem, ShowGraph};
 pub use location::Location;
-pub use stage::{StageElement, StageKind, TrussProfile};
+pub use stage::{StageElement, StageKind, TrussProfile, UpAxis};

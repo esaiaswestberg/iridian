@@ -20,7 +20,7 @@ This is a right-handed, Y-up system, the same as glTF and three.js.
 ```ts
 import { fixture } from '@iridian/sdk'
 import { MovingWash } from '@iridian/fixtures-generic'
-import { stage, truss, deck, box, screen } from '@iridian/sdk/stage'
+import { stage, truss, deck, box, screen, model } from '@iridian/sdk/stage'
 
 stage.floor({ width: 12, depth: 8 })
 deck({ position: [0, 0, -2], size: [4, 0.6, 2], name: 'Drum riser' })
@@ -28,6 +28,7 @@ box({ position: [-5, 0, 0], size: [0.8, 1.6, 0.8], rotation: [0, 20, 0] })
 export const frontTruss = truss({ from: [-6, 6, 1], to: [6, 6, 1], profile: 'box-30' })
 const backTruss = truss({ from: [-6, 7, -6], to: [6, 7, -6] })
 screen({ position: [0, 4, -7.5], size: [8, 4.5] })
+model('assets/venue.glb', { position: [0, 0, 0] })
 ```
 
 | | Position | Size |
@@ -38,6 +39,16 @@ screen({ position: [0, 4, -7.5], size: [8, 4.5] })
 | `truss` | `from` one end `to` the other | `profile`: `box-30` (default), `box-40`, `triangle-30`, `ladder-30` or `pipe` |
 
 All of these are in `stage` as well, such as `stage.truss()`. They are only there to be seen.
+
+### Models
+
+`model()` shows a venue or anything else that was made in a 3D program: a glTF file, which is `.glb` or `.gltf`, or an OBJ file. The path is from the project.
+
+- `position` is where the model's origin goes, and `rotation` turns it around that.
+- `scale` is how many metres the model's unit is, such as `0.001` for millimetres.
+- `up: 'z'` is for models from programs in which Z points up, like many for CAD. In Iridian and in glTF, Y does.
+
+Models have the colours of their materials, but no textures. They can have up to 2 million triangles, and must not be compressed. If one cannot be shown, the Log and the view say why, and everything else is still there. When the file changes the model is loaded again, or with [Show Lock](show-lock.md) once changes are applied.
 
 Fixtures can be positioned relative to geometry:
 

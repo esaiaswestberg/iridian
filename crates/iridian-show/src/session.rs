@@ -22,6 +22,7 @@ use iridian_core::{
 };
 use iridian_engine::{Engine, FrameRate, LoopStats};
 use iridian_fixtures::AttributeValues;
+use iridian_import::model::Model;
 use iridian_io_dmx::{Outputs, artnet::Node};
 use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
@@ -39,6 +40,7 @@ use crate::{
     hearing::Hearing,
     inputs::{Inputs, KnownInputs},
     lock::{self, FileChange, Files, LockStatus},
+    models::{self, ModelInfo, Models},
     outputs::OutputManager,
     saver::Saver,
     sync::{Situation, Sync},
@@ -153,6 +155,8 @@ struct Shared {
     lock: Mutex<Lock>,
     /// Whether the values of controls are kept between launches.
     persist_state: Arc<AtomicBool>,
+    /// How often the code has been loaded from disk.
+    loads: AtomicU64,
 }
 
 /// How many reasons why changes were not applied are logged.
@@ -207,6 +211,7 @@ pub struct Session {
     _saver: Saver,
     sync: Option<Sync>,
     checks: Option<Checks>,
+    models: Models,
 }
 
 impl Session {
@@ -251,6 +256,7 @@ impl Session {
             controls: Arc::default(),
             lock: Mutex::default(),
             persist_state: Arc::new(manifest.persist_state.into()),
+            loads: AtomicU64::new(0),
         });
         let saved = match manifest.persist_state {
             true => SavedState::load(&shared.project).unwrap_or_else(|error| {
@@ -352,8 +358,23 @@ impl Session {
             },
         )
         .map_err(OpenError::Engine)?;
+        let models = Models::start(shared.project.clone(), shared.log.clone(), {
+            let shared = Arc::downgrade(&shared);
+            move || {
+                let shared = shared.upgrade()?;
+                // Before the show, as that is replaced first.
+                let loads = shared.loads.load(SeqCst);
+                Some(models::Situation {
+                    show: shared.engine.show().graph.clone(),
+                    loads,
+                    locked: shared.lock.lock().unwrap().status.locked,
+                })
+            }
+        })
+        .map_err(OpenError::Engine)?;
         let session = Self {
             shared,
+            models,
             sync: Some(sync),
             messages,
             thread: Some(thread),
@@ -423,6 +444,16 @@ impl Session {
     pub fn values(&self) -> (Arc<ShowGraph>, Arc<Vec<AttributeValues>>) {
         let show = self.shared.engine.show();
         (show.graph.clone(), show.attributes())
+    }
+
+    /// The 3D models on the stage.
+    pub fn models(&self) -> Vec<ModelInfo> {
+        self.models.info()
+    }
+
+    /// One of them, by its number.
+    pub fn model(&self, number: u64) -> Option<Arc<Model>> {
+        self.models.get(number)
     }
 
     /// How what is being played is doing, as of the next frame.
@@ -855,6 +886,7 @@ impl Controller {
         });
         // What it did when it was first loaded may have been undone on purpose.
         if !restart {
+            self.shared.loads.fetch_add(1, SeqCst);
             self.execute(&loaded.declarations.commands);
         }
 

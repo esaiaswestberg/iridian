@@ -38,6 +38,17 @@ export interface ScreenOptions extends StageOptions {
   readonly size: readonly [width: number, height: number]
 }
 
+export interface ModelOptions extends StageOptions {
+  /** `[x, y, z]` of the model's origin, in metres. */
+  readonly position?: VectorInput | undefined
+  /** `[x, y, z]` in degrees, around its own Y axis, then X, then Z. */
+  readonly rotation?: VectorInput | undefined
+  /** How many metres the model's unit is: 1 by default, or 0.001 if it is in millimetres. */
+  readonly scale?: number | undefined
+  /** Which of the model's axes points up: `'y'` by default, or `'z'` as in many CAD programs. */
+  readonly up?: 'y' | 'z' | undefined
+}
+
 /** How trusses look from their ends. */
 const profiles = {
   'box-30': 0.29,
@@ -193,8 +204,43 @@ export function truss(options: TrussOptions): Truss {
   return result
 }
 
+/**
+ * A 3D model, such as of a venue. It can be a glTF file, which is `.glb` or `.gltf`, or an OBJ file:
+ *
+ * ```ts
+ * model('assets/venue.glb', { position: [0, 0, 5] })
+ * ```
+ *
+ * @param file Its path, from the project.
+ */
+export function model(file: string, options: ModelOptions = {}): void {
+  const { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, up = 'y', name } = options
+  if (typeof file !== 'string' || file === '') {
+    throw new TypeError(`A model must be the path of a file, not ${bridge().inspect(file)}`)
+  }
+  if (typeof scale !== 'number' || !(scale > 0 && scale <= LARGEST)) {
+    throw new RangeError(
+      `The scale of a model must be above 0 and up to ${LARGEST}, not ${bridge().inspect(scale)}`,
+    )
+  }
+  if (!['y', 'z'].includes(up)) {
+    throw new TypeError(
+      `The axis of a model that is up must be 'y' or 'z', not ${bridge().inspect(up)}`,
+    )
+  }
+  declare({
+    type: 'model',
+    name,
+    file,
+    position: list(vector(position, 'The position of a model')),
+    rotation: list(vector(rotation, 'The rotation of a model')),
+    scale,
+    up,
+  })
+}
+
 /** All of it in one place, such as `stage.floor()`. */
-export const stage = { floor, deck, truss, box, screen }
+export const stage = { floor, deck, truss, box, screen, model }
 
 /** In metres. */
 const LARGEST = 1000
@@ -203,6 +249,14 @@ const LARGEST = 1000
 export type StageElement = { name?: string | undefined } & (
   | { type: 'floor'; position: Triple; size: readonly number[] }
   | { type: 'deck' | 'box' | 'screen'; position: Triple; rotation: Triple; size: readonly number[] }
+  | {
+      type: 'model'
+      file: string
+      position: Triple
+      rotation: Triple
+      scale: number
+      up: 'y' | 'z'
+    }
   | { type: 'truss'; from: Triple; to: Triple; profile: TrussProfile }
 )
 

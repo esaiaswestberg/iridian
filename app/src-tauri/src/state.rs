@@ -20,6 +20,7 @@ use crate::{
     language_server::LanguageServer,
     lock::LockView,
     menu,
+    models::ModelView,
     outputs::OutputsView,
     playback::PlaybackView,
     project::Open,
@@ -64,6 +65,7 @@ struct Ui {
     playback: Option<PlaybackView>,
     /// What the rig, the scene and the timeline were made from.
     show: Option<Arc<ShowGraph>>,
+    models: Vec<ModelView>,
     /// The number of the last log record.
     logged: u64,
 }
@@ -98,6 +100,7 @@ pub enum Event {
     State(Box<Snapshot>),
     Rig(RigView),
     Scene(SceneView),
+    Models(Vec<ModelView>),
     Timeline(TimelineView),
     Playback(PlaybackView),
     Log(Vec<LogRecord>),
@@ -192,6 +195,16 @@ impl State {
             let _ = ui.channel.send(Event::Timeline(timeline));
             ui.show = show;
         }
+        let models = {
+            let open = self.open.lock().unwrap();
+            let models = open.as_ref().map(|open| open.session.models());
+            models.unwrap_or_default()
+        };
+        let models: Vec<_> = models.into_iter().map(ModelView::from).collect();
+        if models != ui.models {
+            let _ = ui.channel.send(Event::Models(models.clone()));
+            ui.models = models;
+        }
         // Apart from the rest, as it changes all the time.
         let playback = {
             let open = self.open.lock().unwrap();
@@ -238,6 +251,7 @@ pub fn connect(state: tauri::State<State>, channel: Channel<Event>) {
         last: None,
         playback: None,
         show: None,
+        models: Vec::new(),
         logged: 0,
     });
 }

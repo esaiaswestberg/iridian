@@ -17,10 +17,12 @@ iridian-audio = { version = "0.0.0", path = "../iridian-audio" }
 iridian-core = { path = "../iridian-core" }
 iridian-engine = { path = "../iridian-engine" }
 iridian-fixtures = { path = "../iridian-fixtures" }
+iridian-import = { version = "0.0.0", path = "../iridian-import" }
 iridian-io-dmx = { version = "0.0.0", path = "../iridian-io-dmx" }
 iridian-io-input = { version = "0.0.0", path = "../iridian-io-input" }
 iridian-project = { path = "../iridian-project" }
 iridian-script = { path = "../iridian-script" }
+libc = "0.2.191"
 regex = "1.13.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.156"
@@ -28,7 +30,6 @@ thiserror = "2"
 uuid = "1.29.3"
 
 [dev-dependencies]
-libc = "0.2.191"
 rosc = "0.11.4"
 rusty_link = "0.4.9"
 tempfile = "3"

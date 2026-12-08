@@ -8,7 +8,7 @@ use std::{
 };
 
 use iridian_core::{
-    Location, StageKind, TrussProfile,
+    Location, StageKind, TrussProfile, UpAxis,
     playback::Moment,
     show::{Command, Target, Value, Write},
 };
@@ -547,7 +547,7 @@ fn things_can_be_on_the_stage() {
     let code = "
 import { defineFixture, fixture } from '@iridian/sdk'
 import { Dimmer } from '@iridian/fixtures-generic'
-import { deck, screen, stage, truss } from '@iridian/sdk/stage'
+import { deck, model, screen, stage, truss } from '@iridian/sdk/stage'
 stage.floor({ width: 12, depth: 8 })
 deck({ name: 'Riser', position: [0, 0, -2], size: [4, 0.6, 2] })
 stage.box({ position: [5, 0, 0], rotation: [0, 45, 0], size: [1, 2, 1] })
@@ -558,6 +558,7 @@ const Tall = defineFixture({ ...Dimmer, physical: { dimensions: [1, 2, 1] } })
 fixture(Dimmer, { id: 'start', patch: '1.1', on: front.at(0) })
 fixture(Tall, { id: 'tall', patch: '1.2', on: front.at(0.75) })
 fixture(Dimmer, { id: 'side', patch: '1.3', on: tower.at(0.5) })
+model('venue.glb', { position: [1, 2, 3], scale: 0.001, up: 'z' })
 console.log(front.length)";
     let project = Project::new(&[("src/main.ts", code)]);
     let declarations = project.load().unwrap().declarations;
@@ -594,6 +595,13 @@ console.log(front.length)";
                 from: [4.0, 0.0, 0.0],
                 to: [4.0, 4.0, 0.0],
                 profile: TrussProfile::Pipe,
+            },
+            StageKind::Model {
+                file: "venue.glb".into(),
+                position: [1.0, 2.0, 3.0],
+                rotation: [0.0; 3],
+                scale: 0.001,
+                up: UpAxis::Z,
             },
         ]
     );
