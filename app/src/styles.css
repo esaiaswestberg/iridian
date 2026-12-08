@@ -480,6 +480,7 @@ input::placeholder {
 .fixtures-table {
   flex: 1;
   overflow: auto;
+  overflow-anchor: none;
 }
 
 .fixtures table {
@@ -522,6 +523,27 @@ input::placeholder {
 
 .fixtures tbody tr[aria-selected='true'] {
   background: #2a3142;
+}
+
+/* They only make columns wide enough. */
+.fixtures .fixtures-widths td {
+  padding-block: 0;
+  border: 0;
+}
+
+.fixtures-widths div {
+  height: 0;
+  overflow-y: clip;
+  visibility: hidden;
+}
+
+.fixtures .fixtures-space {
+  pointer-events: none;
+}
+
+.fixtures .fixtures-space td {
+  padding: 0;
+  border: 0;
 }
 
 .fixtures .level {
