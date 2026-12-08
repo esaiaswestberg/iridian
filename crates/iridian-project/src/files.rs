@@ -34,11 +34,16 @@ pub fn read(project: &Path, file: &str) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
-/// Saves a file, if nobody changed it since it had the text `before`. Creates it, if there is none.
-pub fn write(project: &Path, file: &str, before: Option<&str>, text: &str) -> io::Result<Saved> {
+/// Saves a file, if nobody changed it since it was `before`. Creates it, if there is none.
+pub fn write(
+    project: &Path,
+    file: &str,
+    before: Option<&[u8]>,
+    content: &[u8],
+) -> io::Result<Saved> {
     let path = match (find(project, file), before) {
         (Some(path), Some(before)) => {
-            if fs::read(&path)? != before.as_bytes() {
+            if fs::read(&path)? != before {
                 return Ok(Saved::Conflict);
             }
             path
@@ -50,7 +55,7 @@ pub fn write(project: &Path, file: &str, before: Option<&str>, text: &str) -> io
     // Renamed, so that nobody sees a file that is half-written.
     let temporary = project.join(TEMPORARY);
     fs::create_dir_all(temporary.parent().expect("it is in a folder"))?;
-    fs::write(&temporary, text)?;
+    fs::write(&temporary, content)?;
     if let Ok(metadata) = fs::metadata(&path) {
         fs::set_permissions(&temporary, metadata.permissions())?;
     }
@@ -103,7 +108,10 @@ mod tests {
     #[test]
     fn a_file_is_saved_unless_somebody_else_changed_it() {
         let (_dir, project) = project();
-        let save = |before, text| write(&project, "src/main.ts", before, text).unwrap();
+        let save = |before: Option<&str>, text: &str| {
+            let before = before.map(str::as_bytes);
+            write(&project, "src/main.ts", before, text.as_bytes()).unwrap()
+        };
         assert_eq!(save(Some("main"), "new"), Saved::Saved);
         assert_eq!(save(Some("main"), "newer"), Saved::Conflict);
         assert_eq!(save(None, "newer"), Saved::Conflict);
@@ -113,7 +121,7 @@ mod tests {
     #[test]
     fn files_are_created_only_inside_the_project() {
         let (dir, project) = project();
-        let create = |file: &str| write(&project, file, None, "x");
+        let create = |file: &str| write(&project, file, None, b"x");
         assert_eq!(create("src/new/a.ts").unwrap(), Saved::Saved);
         assert_eq!(read(&project, "src/new/a.ts").unwrap(), "x");
         std::os::unix::fs::symlink(dir.path(), project.join("out")).unwrap();

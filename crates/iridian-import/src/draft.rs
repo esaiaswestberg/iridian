@@ -161,6 +161,7 @@ impl Draft {
         let import = Import {
             library: self.library,
             definition,
+            model: None,
             origin: self.origin,
             notes: self.notes.0,
         };

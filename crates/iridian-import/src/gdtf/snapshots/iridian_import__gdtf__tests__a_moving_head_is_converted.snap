@@ -1,0 +1,129 @@
+---
+source: crates/iridian-import/src/gdtf/tests.rs
+expression: import.code().unwrap()
+---
+// From a GDTF file.
+//
+// Not converted:
+// - Tilt: turns the other way, so patch it with `invertTilt`
+// - Color: what `color` does not cover, which is Color 1 Wheel Spin
+// - Gobo 1 Pos: what else it does depending on Gobo
+// - Shutter: what `strobe` does not cover, which is Shutter 1 Strobe Random
+// - Iris: what `iris` does not cover, which is Iris Pulse
+// - Focus: which part of the fixture it is for
+// - Dimmer: only 16 bits of it are used
+// - Its 3D model: Lost: it is missing
+// - These have no attribute, so set them with raw(): Gobo 1 Pos, Dimmer finer
+
+import { defineFixture } from '@iridian/sdk'
+
+export const MovingSpot300 = defineFixture({
+  name: 'Moving Spot 300',
+  manufacturer: 'Acme',
+  shape: 'moving-head',
+  physical: {
+    dimensions: [0.4, 0.53, 0.2],
+    weight: 12.5,
+    beamAngle: [8, 40],
+    panRange: 540,
+    tiltRange: 260,
+    emitters: { red: { xy: [0.7, 0.29] } },
+    model: './moving-spot-300.glb',
+  },
+  wheels: {
+    Colours: [
+      { name: 'Open', color: '#ffffff' },
+      { name: 'Red', color: '#ff0000' },
+      { name: 'Blue', color: '#0000ff' },
+    ],
+  },
+  cells: {
+    positions: [
+      [-0.1, 0, -0.05],
+      [0.1, 0, -0.05],
+    ],
+  },
+  modes: {
+    'Dimmer only': [
+      { name: 'Dimmer', attribute: 'dimmer', ranges: [{ range: [0, 255], value: [1, 0] }] },
+    ],
+    Standard: [
+      { name: 'Pan', attribute: 'pan', fine: 'Pan fine' },
+      { name: 'Pan fine' },
+      { name: 'Tilt', attribute: 'tilt', fine: 'Tilt fine' },
+      { name: 'Tilt fine' },
+      { name: 'Unused 5' },
+      {
+        name: 'Color',
+        attribute: 'color.wheel',
+        wheel: 'Colours',
+        ranges: [
+          { range: [0, 9], value: 'Open' },
+          { range: [10, 19], value: 'Red' },
+          { range: [20, 127], value: 'Blue' },
+          { range: [128, 255] },
+        ],
+      },
+      {
+        name: 'Gobo',
+        attribute: 'gobo',
+        fine: 'Gobo fine',
+        ranges: [
+          { range: [0, 9], value: 'Open' },
+          { range: [10, 20], value: 'Dots' },
+          { range: [21, 127], value: 'Stars' },
+          { range: [128, 159], value: 'Dots', shake: [0, 1] },
+          { range: [160, 255], value: 'Stars', shake: [0, 1] },
+        ],
+      },
+      { name: 'Gobo fine' },
+      { name: 'Gobo 1 Pos', default: 128 },
+      {
+        name: 'Shutter',
+        attribute: 'strobe',
+        ranges: [
+          { range: [0, 15], value: 'closed' },
+          { range: [16, 31], value: 'open' },
+          { range: [32, 127], value: [0.5, 25] },
+          { range: [128, 255] },
+        ],
+      },
+      { name: 'Dimmer', attribute: 'dimmer', fine: 'Dimmer fine' },
+      { name: 'Dimmer fine' },
+      { name: 'Dimmer finer' },
+      {
+        name: 'Zoom',
+        attribute: 'zoom',
+        default: 100,
+        ranges: [{ range: [0, 255], value: [40, 8] }],
+      },
+      {
+        name: 'Iris',
+        attribute: 'iris',
+        ranges: [{ range: [0, 199], value: [1, 0.1] }, { range: [200, 255] }],
+      },
+      {
+        name: 'Prism',
+        attribute: 'prism',
+        ranges: [
+          { range: [0, 127], value: 'Open' },
+          { range: [128, 255], value: 'Prism' },
+        ],
+      },
+      {
+        name: 'Control',
+        attribute: 'control',
+        ranges: [{ range: [0, 199] }, { range: [200, 255], value: 'Reset all' }],
+      },
+      { name: 'Focus', attribute: 'focus' },
+      { name: 'Unused 19' },
+      { name: 'Unused 20' },
+      { name: 'Red 1', attribute: 'color.red', cell: 0 },
+      { name: 'Green 1', attribute: 'color.green', cell: 0 },
+      { name: 'Blue 1', attribute: 'color.blue', cell: 0 },
+      { name: 'Red 2', attribute: 'color.red', cell: 1 },
+      { name: 'Green 2', attribute: 'color.green', cell: 1 },
+      { name: 'Blue 2', attribute: 'color.blue', cell: 1 },
+    ],
+  },
+})

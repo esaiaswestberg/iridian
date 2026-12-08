@@ -26,10 +26,14 @@ const IDENTITY: Matrix = [
 ];
 
 pub fn load(path: &Path) -> Result<Model, String> {
-    let bytes = read(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
+    decode_file(&read(path)?, Some(folder))
+}
+
+/// Other files that it needs are in the folder. Without one, it must not need any.
+pub fn decode_file(bytes: &[u8], folder: Option<&Path>) -> Result<Model, String> {
     let mut model = Model::default();
-    let root = serde_json::from_slice::<Value>(json_of(&bytes));
+    let root = serde_json::from_slice::<Value>(json_of(bytes));
     if let Ok(mut root) = root
         && compression::is_compressed(&root)
     {
@@ -37,7 +41,7 @@ pub fn load(path: &Path) -> Result<Model, String> {
         let buffers = buffers.map(|buffer| match buffer["uri"].as_str() {
             _ if compression::is_fallback(buffer) => Ok(Vec::new()),
             Some(uri) => read_uri(folder, uri, &mut model.files),
-            None => Glb::from_slice(&bytes)
+            None => Glb::from_slice(bytes)
                 .ok()
                 .and_then(|glb| Some(glb.bin?.into_owned()))
                 .ok_or_else(|| "it is incomplete".into()),
@@ -47,7 +51,7 @@ pub fn load(path: &Path) -> Result<Model, String> {
         let gltf = parse(&root.to_string().into_bytes())?;
         return assemble(&gltf, folder, buffers, model);
     }
-    let gltf = parse(&bytes)?;
+    let gltf = parse(bytes)?;
     let buffers = gltf.buffers().map(|buffer| match buffer.source() {
         buffer::Source::Bin => gltf.blob.clone().ok_or_else(|| "it is incomplete".into()),
         buffer::Source::Uri(uri) => read_uri(folder, uri, &mut model.files),
@@ -75,7 +79,7 @@ fn parse(bytes: &[u8]) -> Result<Gltf, String> {
 
 fn assemble(
     gltf: &Gltf,
-    folder: &Path,
+    folder: Option<&Path>,
     buffers: Vec<Vec<u8>>,
     model: Model,
 ) -> Result<Model, String> {
@@ -109,7 +113,7 @@ fn json_of(bytes: &[u8]) -> &[u8] {
 }
 
 /// Reads something that is not in the file, or is there as text. Adds to the files that were used.
-fn read_uri(folder: &Path, uri: &str, files: &mut Vec<PathBuf>) -> Result<Vec<u8>, String> {
+fn read_uri(folder: Option<&Path>, uri: &str, files: &mut Vec<PathBuf>) -> Result<Vec<u8>, String> {
     if let Some(data) = uri.strip_prefix("data:") {
         let data = data.split_once(";base64,").map(|(_, data)| data);
         let data = data.and_then(|data| BASE64_STANDARD.decode(data).ok());
@@ -119,9 +123,8 @@ fn read_uri(folder: &Path, uri: &str, files: &mut Vec<PathBuf>) -> Result<Vec<u8
     let file = Path::new(&file);
     // Nor from the internet.
     let inside = |component| matches!(component, Component::Normal(_) | Component::CurDir);
-    if uri.contains(':') || !file.components().all(inside) {
-        return Err(format!("it needs {uri}, which is not in its folder"));
-    }
+    let folder = folder.filter(|_| !uri.contains(':') && file.components().all(inside));
+    let folder = folder.ok_or_else(|| format!("it needs {uri}, which is not in its folder"))?;
     let path = folder.join(file);
     files.push(path.clone());
     read(&path)
@@ -149,7 +152,7 @@ fn decode(uri: &str) -> String {
 }
 
 struct Reader<'a> {
-    folder: &'a Path,
+    folder: Option<&'a Path>,
     buffers: Vec<Vec<u8>>,
     model: Model,
     images: Images,

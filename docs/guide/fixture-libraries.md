@@ -30,8 +30,11 @@ A fixture definition can come from five sources. All of them become the same int
 
 [GDTF](https://gdtf.eu) (`.gdtf`) is the manufacturer-backed standard and includes 3D models.
 
-- Drop a `.gdtf` file into the project, or use **Import → GDTF**. It is converted to `fixtures/gdtf/...`, and its models are cached for the visualizer.
-- Iridian supports the GDTF DMX modes, geometry tree (for multi-cell fixtures and pan/tilt axes), wheels, and physical descriptions.
+- Use **Import file** in the Library panel, or drag a `.gdtf` file onto it. It is converted to `fixtures/gdtf/<manufacturer>/<model>.ts`, and its 3D model to a `.glb` file next to that.
+- DMX modes, 16-bit channels, wheels, the colours of light sources, sizes and angles are converted. Parts of the fixture that have their own channels become cells. A mode that needs several start addresses gets one, with its parts behind each other.
+- What a channel does can depend on another one. Then what it does when the other one has its default is converted, and the rest is listed at the top of the code.
+- Models in glTF and 3DS are read. They are simplified to about 3000 triangles, without images, so that the view can show hundreds of them.
+- Pictures of gobos are not converted.
 
 ## QLC+
 
