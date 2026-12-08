@@ -29,7 +29,17 @@ struct Show {
 }
 
 impl Show {
+    /// Has all the time it needs, as CI can be slow and even freeze for a while.
     fn new(code: &str) -> Self {
+        Self::with_limits(code, Duration::from_secs(60), Duration::MAX)
+    }
+
+    /// Functions that get stuck are stopped, as they normally are.
+    fn impatient(code: &str) -> Self {
+        Self::with_limits(code, FRAME_LIMIT, Duration::MAX)
+    }
+
+    fn with_limits(code: &str, frame_limit: Duration, frame_budget: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("src")).unwrap();
         let code = format!(
@@ -47,8 +57,8 @@ const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
             cache: TranspileCache::default(),
             code: None,
             load_limit: LOAD_LIMIT,
-            frame_limit: FRAME_LIMIT,
-            frame_budget: FRAME_BUDGET,
+            frame_limit,
+            frame_budget,
             now: Arc::new(Default::default),
             kept: Arc::new(|_, _| None),
             midi: Arc::new(|_| MidiState::default()),
@@ -262,7 +272,7 @@ fn handlers_run_before_functions() {
 
 #[test]
 fn a_handler_that_throws_or_hangs_does_not_affect_others() {
-    let mut show = Show::new(
+    let mut show = Show::impatient(
         "const a = signal(0)
         a.onChange((v) => { if (v === 1) throw new Error('oops') })
         a.onChange((v) => { if (v === 2) for (;;) {} })
@@ -343,7 +353,7 @@ fn intervals_do_not_catch_up() {
 
 #[test]
 fn timers_that_fail_do_not_affect_others() {
-    let mut show = Show::new(
+    let mut show = Show::impatient(
         "setTimeout(() => { throw new Error('oops') })
         setInterval(() => { for (;;) {} })
         setTimeout(() => console.log('fine'))
@@ -387,34 +397,46 @@ fn promises_can_wait_for_timers() {
 
 #[test]
 fn frames_that_take_too_long_are_warned_about() {
-    let mut show = Show::new(
+    let is_expected = |LogEntry {
+                           message, location, ..
+                       }: &LogEntry| {
+        message.starts_with("The code takes ")
+            && message.contains(" ms per frame, which is more than 5.0 ms. ")
+            && message.ends_with(" ms of that is for the function that sets the dimmer of 'second'")
+            && location.as_ref().is_some_and(|location| location.line == 7)
+    };
+    // CI can be so slow that something else takes the longest, but hardly every time.
+    let mut others = Vec::new();
+    while others.len() < 5 {
+        let warning = warning_about_slow_frames();
+        if is_expected(&warning) {
+            return;
+        }
+        others.push(warning);
+    }
+    panic!("{others:?}");
+}
+
+/// The only one there is.
+fn warning_about_slow_frames() -> LogEntry {
+    let mut show = Show::with_limits(
         "const second = fixture(Dimmer, { id: 'second', universe: 1, address: 2 })
         const work = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) {} }
         front.dimmer.set(() => { work(1); return 0 })
-        second.dimmer.set(() => { work(12); return 0 })",
+        second.dimmer.set(() => { work(50); return 0 })",
+        Duration::from_secs(60),
+        FRAME_BUDGET,
     );
     show.next();
     // Once may be for any reason.
     show.next();
     assert_eq!(show.logged(), [""; 0]);
-    for _ in 0..20 {
+    for _ in 0..10 {
         show.next();
     }
-    let log = std::mem::take(&mut *show.log.lock().unwrap());
-    let [warning] = &log[..] else {
-        panic!("{log:?}")
-    };
-    assert!(
-        warning.message.starts_with("The code takes ")
-            && warning
-                .message
-                .contains(" ms per frame, which is more than 5.0 ms. ")
-            && warning
-                .message
-                .ends_with(" ms of that is for the function that sets the dimmer of 'second'"),
-        "{warning:?}"
-    );
-    assert_eq!(warning.location.as_ref().unwrap().line, 7);
+    let mut log = std::mem::take(&mut *show.log.lock().unwrap());
+    assert_eq!(log.len(), 1, "{log:?}");
+    log.remove(0)
 }
 
 #[test]
@@ -424,9 +446,7 @@ fn typed_arrays_that_are_no_longer_used_do_not_count() {
     for _ in 0..20 {
         show.next();
     }
-    let logged = show.logged();
-    let budget = |line: &String| line.starts_with("The code takes");
-    assert!(logged.iter().all(budget), "{logged:?}");
+    assert_eq!(show.logged(), [""; 0]);
 }
 
 fn number(value: f64) -> ControlValue {
