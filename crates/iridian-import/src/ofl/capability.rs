@@ -70,6 +70,8 @@ pub struct Context<'a> {
     pub blows: bool,
     pub physical: &'a Physical,
     pub wheels: &'a mut BTreeMap<String, Vec<WheelSlot>>,
+    /// Whether there are gobos on a wheel.
+    pub is_gobo: &'a dyn Fn(&str) -> bool,
     pub notes: &'a mut Notes,
 }
 
@@ -482,7 +484,8 @@ fn wheel(name: &str, parts: &[Part], context: &mut Context) -> Option<Converted>
         AttributePath::Color(ColorChannel::Wheel)
     } else if has("prism") {
         AttributePath::Prism
-    } else if has("iris") || has("frost") {
+    } else if has("iris") || has("frost") || !(context.is_gobo)(&wheel) {
+        // Such as animations, or colours that the file doesn't say.
         return None;
     } else {
         AttributePath::Gobo
