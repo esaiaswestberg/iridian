@@ -95,8 +95,8 @@ export class Picture {
     return this.#beams.height
   }
 
-  /** `haze` is how much there is of it, or nothing if beams are not to be seen. */
-  draw(scene: Scene, camera: Camera, beams: Beams, haze: number | undefined) {
+  /** `haze` is how much there is of it. */
+  draw(scene: Scene, camera: Camera, beams: Beams, haze: number) {
     const renderer = this.#renderer
     renderer.setRenderTarget(this.#things)
     renderer.render(scene, camera)
@@ -104,7 +104,7 @@ export class Picture {
     renderer.setRenderTarget(this.#beams)
     renderer.setClearColor(0, 1)
     renderer.clear()
-    if (haze !== undefined && this.#things.depthTexture) {
+    if (this.#things.depthTexture) {
       this.#unproject.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
       const { width, height } = this.#beams
       beams.look(this.#things.depthTexture, this.#unproject, width, height, haze)

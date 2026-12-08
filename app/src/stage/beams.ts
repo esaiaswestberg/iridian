@@ -1,3 +1,4 @@
+import { goboTexture } from './gobos'
 import {
   AddEquation,
   BackSide,
@@ -34,6 +35,8 @@ export interface Beam {
   length: number
   /** How much light there is. */
   color: { r: number; g: number; b: number }
+  /** What `goboLayer` says. */
+  gobo: number
 }
 
 /** Numbers of each beam, by attribute. */
@@ -46,11 +49,11 @@ const vertexShader = /* glsl */ `
 in vec4 origin; // and the radius
 in vec4 turn;
 in vec4 tint; // and the slope
-in vec4 extent; // only the length
+in vec4 extent; // the length, and the gobo
 flat out vec4 vOrigin;
 flat out vec4 vTurn;
 flat out vec4 vTint;
-flat out float vLength;
+flat out vec2 vExtent;
 
 vec3 rotate(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -60,7 +63,7 @@ void main() {
   vOrigin = origin;
   vTurn = turn;
   vTint = tint;
-  vLength = extent.x;
+  vExtent = extent.xy;
   float along = position.z * extent.x;
   vec2 across = position.xy * (origin.w + tint.w * along) * HULL;
   vec3 world = origin.xyz + rotate(turn, vec3(across.x, -along, across.y));
@@ -73,10 +76,11 @@ uniform sampler2D depths;
 uniform mat4 unproject;
 uniform vec2 resolution;
 uniform float haze;
+uniform mediump sampler2DArray gobos;
 flat in vec4 vOrigin;
 flat in vec4 vTurn;
 flat in vec4 vTint;
-flat in float vLength;
+flat in vec2 vExtent;
 out vec4 color;
 
 vec3 unrotate(vec4 q, vec3 v) {
@@ -98,11 +102,39 @@ float strength(float radius) {
   return 0.4 * pow(radius, -1.4);
 }
 
+/** How much of the light comes through the gobo. The place is from -1 to 1. */
+float pattern(vec2 place, float level) {
+  return vExtent.y > 0.0 ? textureLod(gobos, vec3(place * 0.5 + 0.5, vExtent.y - 1.0), level).r : 1.0;
+}
+
+/** Different for each pixel, from 0 to 1. */
+float noise() {
+  return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+}
+
+/** How much light arrives at what is behind the beam. The normal does not have to be one. */
+float pool(vec3 place, vec3 normal, float footprint) {
+  // Not on the light itself.
+  if (place.y < 0.05 || place.y > vExtent.x) return 0.0;
+  float radius = vOrigin.w + vTint.w * place.y;
+  float edge = length(place.xz) / radius;
+  if (edge >= 1.0) return 0.0;
+  float facing = -dot(normalize(normal), normalize(place));
+  // As large as a pixel on it is, as gobos are 128 pixels.
+  float level = log2(max(footprint / radius * 64.0, 1.0));
+  // With a gobo, the edge is sharp.
+  float soft = smoothstep(1.0, vExtent.y > 0.0 ? 0.9 : 0.3, edge);
+  return max(facing, 0.0) * soft * strength(radius) * pattern(place.xz / radius, level);
+}
+
 void main() {
   // What is looked at through the beam, from the camera to the first thing behind it.
   vec2 uv = gl_FragCoord.xy / resolution;
   vec3 start = inBeam(at(uv, 0.0));
-  vec3 end = inBeam(at(uv, texture(depths, uv).r));
+  float depth = texture(depths, uv).r;
+  vec3 end = inBeam(at(uv, depth));
+  vec3 across = dFdx(end);
+  vec3 up = dFdy(end);
   float far = distance(start, end);
   vec3 ray = (end - start) / far;
 
@@ -110,10 +142,10 @@ void main() {
   float near = 0.0;
   if (abs(ray.y) > 1e-5) {
     float a = -start.y / ray.y;
-    float b = (vLength - start.y) / ray.y;
+    float b = (vExtent.x - start.y) / ray.y;
     near = max(near, min(a, b));
     far = min(far, max(a, b));
-  } else if (start.y < 0.0 || start.y > vLength) discard;
+  } else if (start.y < 0.0 || start.y > vExtent.x) discard;
 
   // and within its sides.
   float slope = vTint.w;
@@ -135,14 +167,33 @@ void main() {
   } else if (a > 0.0) discard;
   if (far <= near) discard;
 
-  float light = 0.0;
-  for (int i = 0; i < SAMPLES; i++) {
-    vec3 point = start + ray * mix(near, far, places[i]);
-    float radius = vOrigin.w + slope * point.y;
-    float edge = max(0.0, 1.0 - dot(point.xz, point.xz) / (radius * radius));
-    light += weights[i] * edge * strength(radius);
+  float onThings = 0.0;
+  if (depth < 1.0) {
+    vec3 normal = cross(across, up);
+    // It is towards the camera, as that can see it.
+    normal *= sign(dot(normal, -ray));
+    float footprint = max(length(across), length(up));
+    onThings = pool(end, normal, footprint);
   }
-  color = vec4(vTint.rgb * light * (far - near) * haze, 1.0);
+
+  float inAir = 0.0;
+  if (vExtent.y > 0.0) {
+    // Patterns are too fine for few places, so these are not the same for all pixels.
+    float first = noise();
+    for (int i = 0; i < STEPS; i++) {
+      vec3 point = start + ray * mix(near, far, (float(i) + first) / float(STEPS));
+      float radius = vOrigin.w + slope * point.y;
+      inAir += strength(radius) * pattern(point.xz / radius, 1.5) / float(STEPS);
+    }
+  } else {
+    for (int i = 0; i < SAMPLES; i++) {
+      vec3 point = start + ray * mix(near, far, places[i]);
+      float radius = vOrigin.w + slope * point.y;
+      float edge = max(0.0, 1.0 - dot(point.xz, point.xz) / (radius * radius));
+      inAir += weights[i] * edge * strength(radius);
+    }
+  }
+  color = vec4(vTint.rgb * (inAir * (far - near) * haze + onThings * 0.8), 1.0);
 }
 `
 
@@ -152,7 +203,7 @@ const samples = [
   { places: [0.1127, 0.5, 0.8873], weights: [0.27778, 0.44444, 0.27778] },
 ]
 
-/** Draws the beams of lights in the haze. It is to be drawn after everything else, on a picture of its own. */
+/** Draws the beams of lights in the haze, and their light on things. It is to be drawn after everything else, on a picture of its own. */
 export class Beams {
   readonly group = new Group()
   readonly #uniforms = {
@@ -160,6 +211,7 @@ export class Beams {
     unproject: new Uniform<Matrix4 | null>(null),
     resolution: new Uniform(new Vector2()),
     haze: new Uniform(0),
+    gobos: new Uniform(goboTexture()),
   }
   /** With little detail, and with more. */
   readonly #levels: [Level, Level]
@@ -173,7 +225,11 @@ const float weights[SAMPLES] = ${list(weights)};`
       const material = new ShaderMaterial({
         glslVersion: GLSL3,
         uniforms: this.#uniforms,
-        defines: { SAMPLES: places.length, HULL: (1 / Math.cos(Math.PI / segments)).toFixed(5) },
+        defines: {
+          SAMPLES: places.length,
+          STEPS: places.length * 4,
+          HULL: (1 / Math.cos(Math.PI / segments)).toFixed(5),
+        },
         vertexShader,
         fragmentShader: `${constants}\n${fragmentShader}`,
         // The far sides, so that they are seen from within, too. The shader looks at the depth.
@@ -195,6 +251,7 @@ const float weights[SAMPLES] = ${list(weights)};`
 
   dispose() {
     for (const level of this.#levels) level.dispose()
+    this.#uniforms.gobos.value.dispose()
   }
 
   /** `height` is that of the picture, in pixels. */
@@ -236,7 +293,7 @@ class Level {
     this.#attributes = this.#grow(64)
   }
 
-  set(i: number, { position, quaternion, radius, slope, length, color }: Beam) {
+  set(i: number, { position, quaternion, radius, slope, length, color, gobo }: Beam) {
     if (i >= this.#capacity) {
       const before = this.#attributes
       this.#attributes = this.#grow(this.#capacity * 2)
@@ -248,7 +305,7 @@ class Level {
     origin.setXYZW(i, position.x, position.y, position.z, radius)
     turn.setXYZW(i, quaternion.x, quaternion.y, quaternion.z, quaternion.w)
     tint.setXYZW(i, color.r, color.g, color.b, slope)
-    extent.setX(i, length)
+    extent.setXY(i, length, gobo)
   }
 
   finish(count: number) {
