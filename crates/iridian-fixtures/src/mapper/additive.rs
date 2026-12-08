@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::solve::{Emission, Xyz, non_negative_least_squares};
-use crate::{Color, EmitterKind, Physical};
+use crate::{Color, EmitterKind, EmitterLevels, Physical};
 
 /// How white emitters are used, if there are coloured ones too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +23,8 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const WARM_WHITE: [f32; 3] = [1.0, 0.48, 0.16];
 const AMBER: [f32; 3] = [1.0, 0.4, 0.0];
 const LIME: [f32; 3] = [0.6, 1.0, 0.0];
+/// What little of it can be seen.
+const UV: [f32; 3] = [0.1, 0.0, 0.4];
 
 /// The levels of each kind of emitter.
 pub type Levels = [f32; EmitterKind::ALL.len()];
@@ -88,6 +90,33 @@ impl Additive {
             }
         }
         levels
+    }
+
+    /// The light that those levels make, in red, green and blue.
+    pub fn light(&self, color: &Color) -> [f32; 3] {
+        let clamp = |rgb: [f32; 3]| rgb.map(|part| part.clamp(0.0, 1.0));
+        // Solving is meant to get it right.
+        if self.exact.is_some() && color.emitters == EmitterLevels::default() {
+            return clamp(color.rgb);
+        }
+        let levels = self.levels(color);
+        let mut rgb = [0.0; 3];
+        for emitter in &self.emitters {
+            let part = match emitter {
+                EmitterKind::Red => [1.0, 0.0, 0.0],
+                EmitterKind::Green => [0.0, 1.0, 0.0],
+                EmitterKind::Blue => [0.0, 0.0, 1.0],
+                EmitterKind::White | EmitterKind::CoolWhite => WHITE,
+                EmitterKind::WarmWhite => WARM_WHITE,
+                EmitterKind::Amber => AMBER,
+                EmitterKind::Lime => LIME,
+                EmitterKind::Uv => UV,
+            };
+            for (sum, part) in rgb.iter_mut().zip(part) {
+                *sum += levels[*emitter as usize] * part;
+            }
+        }
+        clamp(rgb)
     }
 
     /// Takes the parts of a colour that other emitters can make away from red, green and blue.

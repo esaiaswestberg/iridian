@@ -1,8 +1,10 @@
 //! Describes the stage to the visualizer.
 
 use iridian_core::{Fixture, ShowGraph, show::part_name};
-use iridian_fixtures::{Attribute, BeamAngle, Shape};
+use iridian_fixtures::{Attribute, Shape};
 use serde::Serialize;
+
+use crate::{programmer::names, visual::lights};
 
 /// What there is to see. It does not change until the code does.
 #[derive(Clone, Default, Serialize)]
@@ -23,8 +25,6 @@ struct SceneFixture {
     shape: Shape,
     /// Width, height and depth, in metres, if they are known.
     dimensions: Option<[f64; 3]>,
-    /// How wide its beam is, from the narrowest to the widest, in degrees, if that is known.
-    beam_angle: Option<[f64; 2]>,
     /// In metres.
     position: [f64; 3],
     /// In degrees, around its own Y axis, then X, then Z.
@@ -34,6 +34,11 @@ struct SceneFixture {
     /// Likewise. It turns along as the fixture pans.
     tilt: Option<Axis>,
     cells: Vec<SceneCell>,
+    /// What makes light, in the order of frames: the positions of cells, or nothing for the fixture itself.
+    lights: Vec<Option<usize>>,
+    /// The names of its gobos and prisms.
+    gobos: Vec<String>,
+    prisms: Vec<String>,
 }
 
 /// What a part of a fixture turns around, through the fixture's position.
@@ -88,16 +93,18 @@ impl From<&Fixture> for SceneFixture {
             address: fixture.address,
             shape: fixture.definition.shape,
             dimensions: physical.dimensions,
-            beam_angle: physical.beam_angle.map(|angle| match angle {
-                BeamAngle::Fixed(angle) => [angle; 2],
-                BeamAngle::Zoom(range) => range,
-            }),
             position: fixture.position,
             rotation: fixture.rotation,
             // See docs/adr/0020-pan-and-tilt.md.
             pan: axis(Attribute::Pan, [0.0, 1.0, 0.0], physical.pan_range()),
             tilt: axis(Attribute::Tilt, [1.0, 0.0, 0.0], physical.tilt_range()),
             cells: cells.collect(),
+            lights: lights(fixture)
+                .into_iter()
+                .map(|part| part.checked_sub(1))
+                .collect(),
+            gobos: names(fixture, Attribute::Gobo),
+            prisms: names(fixture, Attribute::Prism),
         }
     }
 }
@@ -131,7 +138,6 @@ fixture(RgbPar, { id: 'par', name: 'Par', patch: '2.101', mode: '3ch' })",
         assert_eq!(wash["shape"], "moving-head");
         assert_eq!(wash["position"], json!([1.0, 5.0, -2.0]));
         assert_eq!(wash["rotation"], json!([10.0, 20.0, 30.0]));
-        assert_eq!(wash["beamAngle"], json!([8.0, 45.0]));
         let pan = json!({ "direction": [0.0, 1.0, 0.0], "range": 540.0 });
         let tilt = json!({ "direction": [1.0, 0.0, 0.0], "range": 270.0 });
         assert_eq!(wash["pan"], pan);
@@ -145,7 +151,7 @@ fixture(RgbPar, { id: 'par', name: 'Par', patch: '2.101', mode: '3ch' })",
         );
         assert_eq!(par["position"], json!([0.0, 0.0, 0.0]));
         assert_eq!(par["pan"], Value::Null);
-        assert_eq!(par["beamAngle"], json!([25.0, 25.0]));
+        assert_eq!(par["lights"], json!([null]));
         assert_eq!(par["cells"], json!([]));
     }
 

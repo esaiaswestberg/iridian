@@ -18,6 +18,11 @@ impl Output {
         }
     }
 
+    /// The position of the channel, or the first of them.
+    pub fn index(&self) -> usize {
+        self.coarse
+    }
+
     /// Sets it to a value from 0 to 1.
     pub fn set(&self, slots: &mut [u8], value: f32) {
         self.set_within(slots, [0, 255], value);
@@ -103,17 +108,60 @@ impl Ranged {
     /// Sets it to where its value is closest to a number. `usual` is what the channel means if the
     /// definition does not say.
     pub fn set_number(&self, slots: &mut [u8], number: f32, usual: Span) {
-        let spans = self
-            .ranges
-            .iter()
-            .filter_map(|range| match *range.value.as_ref()? {
-                RangeValue::Number(number) => Some((range.range, [number as f32; 2])),
-                RangeValue::Span(span) => Some((range.range, span.map(|end| end as f32))),
-                RangeValue::Name(_) => None,
-            });
-        let found = closest(spans, number).or_else(|| closest([usual].into_iter(), number));
-        if let Some((range, position)) = found {
+        if let Some((range, position)) = self.find(number, usual) {
             self.output.set_within(slots, range, position);
+        }
+    }
+
+    /// The ranges that stand for numbers.
+    fn spans(&self) -> impl Iterator<Item = Span> {
+        let spans = self.ranges.iter();
+        spans.filter_map(|range| match *range.value.as_ref()? {
+            RangeValue::Number(number) => Some((range.range, [number as f32; 2])),
+            RangeValue::Span(span) => Some((range.range, span.map(|end| end as f32))),
+            RangeValue::Name(_) => None,
+        })
+    }
+
+    fn find(&self, number: f32, usual: Span) -> Option<([u8; 2], f32)> {
+        closest(self.spans(), number).or_else(|| closest([usual].into_iter(), number))
+    }
+
+    /// The number that `set_number` actually sets it to.
+    pub fn nearest(&self, number: f32, usual: Span) -> f32 {
+        let Some((range, position)) = self.find(number, usual) else {
+            return number;
+        };
+        let found = self.spans().find(|(other, _)| *other == range);
+        let (_, [from, to]) = found.unwrap_or(usual);
+        from + (to - from) * position
+    }
+
+    /// The number that a value stands for, or the closest one that any does.
+    pub fn number_at(&self, value: u8, usual: Span) -> f32 {
+        let spans = match self.has_numbers() {
+            true => self.spans().collect(),
+            false => vec![usual],
+        };
+        let numbers = spans.into_iter().map(|([first, last], [from, to])| {
+            let inside = value.clamp(first, last);
+            let position = match last - first {
+                0 => 0.0,
+                length => f32::from(inside - first) / f32::from(length),
+            };
+            (inside.abs_diff(value), from + (to - from) * position)
+        });
+        let closest = numbers.min_by_key(|(distance, _)| *distance);
+        closest.map_or(0.0, |(_, number)| number)
+    }
+
+    /// The name of what a value stands for, if it has one.
+    pub fn name_at(&self, value: u8) -> Option<&str> {
+        let mut ranges = self.ranges.iter();
+        let range = ranges.find(|r| (r.range[0]..=r.range[1]).contains(&value))?;
+        match range.value.as_ref()? {
+            RangeValue::Name(name) => Some(name),
+            _ => None,
         }
     }
 

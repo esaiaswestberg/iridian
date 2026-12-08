@@ -165,8 +165,6 @@ export interface SceneFixture {
   shape: Shape
   /** Width, height and depth, in metres, if they are known. */
   dimensions: Vector | null
-  /** How wide its beam is, from the narrowest to the widest, in degrees, if that is known. */
-  beamAngle: [number, number] | null
   position: Vector
   /** In degrees, around its own Y axis, then X, then Z. */
   rotation: Vector
@@ -179,6 +177,11 @@ export interface SceneFixture {
     /** From the fixture's position, before the fixture is rotated. */
     position: Vector
   }[]
+  /** What makes light, in the order of frames: the positions of cells, or `null` for the fixture itself. */
+  lights: (number | null)[]
+  /** The names of its gobos and prisms. */
+  gobos: string[]
+  prisms: string[]
 }
 
 /** What a part of a fixture turns around, through the fixture's position. */

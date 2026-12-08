@@ -21,6 +21,7 @@ mod state;
 mod status;
 mod surfaces;
 mod timeline;
+mod visual;
 
 use std::path::PathBuf;
 
@@ -66,6 +67,9 @@ pub fn run() {
             surfaces::operate_controls,
             surfaces::watch_surfaces,
             timeline::waveform,
+            visual::lights_shown,
+            visual::unwatch_lights,
+            visual::watch_lights,
         ])
         .on_menu_event(menu::on_event)
         .setup(|app| {
@@ -77,6 +81,7 @@ pub fn run() {
             state::start_updates(app.clone());
             dmx::start(app.clone());
             surfaces::start(app.clone());
+            visual::start(app.clone());
             if let Some(path) = std::env::args_os().nth(1) {
                 project::open(app, PathBuf::from(path));
             }

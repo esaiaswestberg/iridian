@@ -53,7 +53,7 @@ impl AttributeView {
 }
 
 /// The names of what an attribute can be set to. Values refer to them by their position.
-fn names(fixture: &Fixture, attribute: Attribute) -> Vec<String> {
+pub fn names(fixture: &Fixture, attribute: Attribute) -> Vec<String> {
     let mut channels = fixture.channels.iter();
     let channel = channels.find(|c| c.attribute.is_some_and(|a| a.attribute() == attribute));
     let names = channel.map(|channel| channel.names()).unwrap_or_default();
