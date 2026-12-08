@@ -73,6 +73,7 @@ void main() {
 
 const fragmentShader = /* glsl */ `
 uniform sampler2D depths;
+uniform sampler2D things;
 uniform mat4 unproject;
 uniform vec2 resolution;
 uniform float haze;
@@ -127,6 +128,14 @@ float pool(vec3 place, vec3 normal, float footprint) {
   return max(facing, 0.0) * soft * strength(radius) * pattern(place.xz / radius, level);
 }
 
+/** The colour of what is behind the beam, if that has an image on it. See models.ts. */
+vec3 tint(vec2 uv) {
+  vec4 thing = texture(things, uv);
+  if (thing.a > 0.99) return vec3(1.0);
+  float brightest = max(max(thing.r, thing.g), max(thing.b, 1e-4));
+  return thing.rgb / brightest * min(thing.a * 2.0, 1.0);
+}
+
 void main() {
   // What is looked at through the beam, from the camera to the first thing behind it.
   // Exactly where the depth is known, as normals would be wrong otherwise.
@@ -169,13 +178,14 @@ void main() {
   } else if (a > 0.0) discard;
   if (far <= near) discard;
 
-  float onThings = 0.0;
+  vec3 onThings = vec3(0.0);
   if (depth < 1.0) {
     vec3 normal = cross(across, up);
     // It is towards the camera, as that can see it.
     normal *= sign(dot(normal, -ray));
     float footprint = max(length(across), length(up));
-    onThings = pool(end, normal, footprint);
+    float light = pool(end, normal, footprint);
+    if (light > 0.0) onThings = light * tint(uv);
   }
 
   float inAir = 0.0;
@@ -210,6 +220,7 @@ export class Beams {
   readonly group = new Group()
   readonly #uniforms = {
     depths: new Uniform<Texture | null>(null),
+    things: new Uniform<Texture | null>(null),
     unproject: new Uniform<Matrix4 | null>(null),
     resolution: new Uniform(new Vector2()),
     haze: new Uniform(0),
@@ -275,8 +286,16 @@ const float weights[SAMPLES] = ${list(weights)};`
   }
 
   /** Says what it is drawn over, as seen by a camera. */
-  look(depths: Texture, unproject: Matrix4, width: number, height: number, haze: number) {
+  look(
+    depths: Texture,
+    things: Texture,
+    unproject: Matrix4,
+    width: number,
+    height: number,
+    haze: number,
+  ) {
     this.#uniforms.depths.value = depths
+    this.#uniforms.things.value = things
     this.#uniforms.unproject.value = unproject
     this.#uniforms.resolution.value.set(width, height)
     this.#uniforms.haze.value = haze

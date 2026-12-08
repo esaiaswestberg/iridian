@@ -3,14 +3,17 @@
 //! These come from anywhere, so nothing in them is trusted.
 
 mod gltf;
+mod images;
 mod obj;
 
 use std::{
     fs,
     io::Read,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+pub use images::Image;
 
 /// Larger files are not read, in bytes.
 const LARGEST_FILE: u64 = 256 << 20;
@@ -21,24 +24,50 @@ const MOST_TRIANGLES: usize = 2_000_000;
 /// The colour of what has none.
 const GREY: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 
-/// What a model looks like, without textures. Which way is up is up to whoever made it.
+/// What a model looks like. Which way is up is up to whoever made it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Model {
     /// Corners of triangles.
     pub positions: Vec<[f32; 3]>,
+    /// Where each of them is in images, from the top left. Empty if there are no images.
+    pub uvs: Vec<[f32; 2]>,
     /// Three positions for each triangle.
     pub indices: Vec<u32>,
     /// Each follows the one before.
     pub parts: Vec<ModelPart>,
+    pub images: Vec<Image>,
+    /// The files that it was made of, besides its own, also those that are missing.
+    pub files: Vec<PathBuf>,
+    /// What is not as it should be. These are messages for people.
+    pub warnings: Vec<String>,
 }
 
-/// Triangles that have the same colour.
+/// Triangles that look the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelPart {
     /// How many of the indices it has.
     pub indices: u32,
+    pub surface: Surface,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surface {
     /// Red, green and blue in amounts of light, and how opaque it is. From 0 to 1.
     pub color: [f32; 4],
+    /// What is on it, by its position in the images. The colour filters that.
+    pub image: Option<u32>,
+    /// There are holes where the image is less opaque than this.
+    pub cutoff: f32,
+}
+
+impl Surface {
+    const fn plain(color: [f32; 4]) -> Self {
+        Self {
+            color,
+            image: None,
+            cutoff: 0.0,
+        }
+    }
 }
 
 impl Model {
@@ -51,6 +80,10 @@ impl Model {
                 "obj" => obj::load(path),
                 _ => Err("it is not a .glb, .gltf or .obj file".into()),
             }?;
+            let mut model: Self = model;
+            if !model.uvs.is_empty() {
+                model.uvs.resize(model.positions.len(), [0.0; 2]);
+            }
             match model.indices.is_empty() {
                 true => Err("there is nothing in it to see".into()),
                 false => Ok(model),
@@ -60,12 +93,13 @@ impl Model {
         catch_unwind(AssertUnwindSafe(load)).unwrap_or_else(|_| Err("it is damaged".into()))
     }
 
-    /// Adds triangles.
+    /// Adds triangles. `uvs` can be empty.
     fn add(
         &mut self,
         positions: impl Iterator<Item = [f32; 3]>,
+        uvs: &[[f32; 2]],
         indices: impl Iterator<Item = u32>,
-        color: [f32; 4],
+        surface: Surface,
     ) -> Result<(), String> {
         let first = self.positions.len();
         self.positions
@@ -95,10 +129,16 @@ impl Model {
         {
             return Err("it is damaged: it has corners that are nowhere".into());
         }
+        if surface.image.is_some() {
+            self.uvs.resize(first, [0.0; 2]);
+            let uvs = uvs.iter().take(count);
+            let finite = |uv: &[f32; 2]| uv.map(|n| if n.is_finite() { n } else { 0.0 });
+            self.uvs.extend(uvs.map(finite));
+        }
         let indices = (self.indices.len() - start) as u32;
         match self.parts.last_mut() {
-            Some(last) if last.color == color => last.indices += indices,
-            _ => self.parts.push(ModelPart { indices, color }),
+            Some(last) if last.surface == surface => last.indices += indices,
+            _ => self.parts.push(ModelPart { indices, surface }),
         }
         Ok(())
     }
