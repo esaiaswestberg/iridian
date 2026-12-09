@@ -1,6 +1,14 @@
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
-import { chooseShortcut, setShortcut, type ShortcutAction, useCore } from './core'
+import {
+  chooseShortcut,
+  setScale,
+  setShortcut,
+  setTheme,
+  type ShortcutAction,
+  type Theme,
+  useCore,
+} from './core'
 
 const ACTIONS: [ShortcutAction, string][] = [
   ['blackout', 'Blackout'],
@@ -88,6 +96,56 @@ function ShortcutSetting({ action, name }: { action: ShortcutAction; name: strin
   )
 }
 
+/** In percent. The same as in src-tauri/src/appearance.rs. */
+const SCALES = [75, 80, 90, 100, 110, 125, 150, 175, 200]
+
+function Appearance() {
+  const { theme, scale } = useCore((core) => core.settings)
+  const [error, setError] = useState<string>()
+  const set = (change: Promise<void>) => {
+    change.then(
+      () => setError(undefined),
+      (error: unknown) => setError(String(error)),
+    )
+  }
+  return (
+    <section>
+      <h3>Appearance</h3>
+      <div className="settings-appearance">
+        <label htmlFor="theme">Theme</label>
+        <select
+          id="theme"
+          value={theme}
+          onChange={(e) => set(setTheme(e.currentTarget.value as Theme))}
+        >
+          <option value="dark">Dark</option>
+          <option value="lowLight">Low light</option>
+        </select>
+        <label htmlFor="scale">Size</label>
+        <select
+          id="scale"
+          value={scale}
+          onChange={(e) => set(setScale(Number(e.currentTarget.value)))}
+        >
+          {/* One that was set by hand as well. */}
+          {[...new Set([...SCALES, scale])]
+            .sort((a, b) => a - b)
+            .map((scale) => (
+              <option key={scale} value={scale}>
+                {scale}%
+              </option>
+            ))}
+        </select>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
+
 /** Opened from the menu, or with ⌘, */
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -100,6 +158,7 @@ export function Settings() {
   return (
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
+      <Appearance />
       <section>
         <h3>Panic shortcuts</h3>
         <p className="hint">

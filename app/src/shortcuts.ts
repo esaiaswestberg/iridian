@@ -1,4 +1,4 @@
-import { play } from './core'
+import { currentStack, play } from './core'
 import { allSurfaces, type ControlInfo, controlValue, pressControl, setControl } from './surfaces'
 
 /** Has a control shown and focused. */
@@ -57,11 +57,20 @@ function release(code: string) {
   return control !== undefined
 }
 
-/** Has the keys that controls are given in code operate them, whatever is focused. */
+/**
+ * Has the keys that controls are given in code operate them, whatever is focused, and ⌘↩ and ⇧⌘↩
+ * have a cue stack go and go back.
+ */
 export function startShortcuts() {
   window.addEventListener('keydown', (e) => {
     if (held.has(e.code)) {
       e.preventDefault()
+      return
+    }
+    if (e.key === 'Enter' && e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) {
+      const stack = currentStack()
+      e.preventDefault()
+      if (stack && !e.repeat) play({ type: e.shiftKey ? 'back' : 'go', stack: stack.name })
       return
     }
     // Controls that are focused use some keys themselves.

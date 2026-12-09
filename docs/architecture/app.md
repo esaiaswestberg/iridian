@@ -22,6 +22,22 @@
   - Log and errors
   - Library browser
 
+## Appearance and keyboard
+
+The settings (⌘,) have a theme and a size, kept in `settings.json` next to `layout.json`. Every color in the window is a CSS variable in `styles.css`. The **low-light theme**, which is also in the View menu, sets them to dim, warm colors on black, and darkens what has colors of its own, such as the stage and the controls. It changes nothing that is sent. The size is the zoom of the web view, from 75 % to 200 %, with ⌘+, ⌘- and ⌘0.
+
+Everything that a show needs can be done from the keyboard:
+
+| Keys | |
+| --- | --- |
+| ⌘↩, ⇧⌘↩ | GO and BACK, of the cue stack that was operated last, or else the first. Not while typing text |
+| ⌘1 to ⌘9 | Shows a panel, and moves the keyboard to it. The Panels menu says which |
+| ⌘L, ⇧⌘L | Show Lock, and Apply |
+| ⌘B, ⇧⌘R, ⇧⌘E | [Panic controls](#panic-controls) |
+| ⇥, ␣, arrow keys | Moves between controls, presses them and changes their values |
+
+Keys that code gives to [controls](../guide/controls.md) work everywhere except while typing.
+
 ## Projects
 
 One project is open at a time. Opening another closes the first, so that the two never send at the same time, but only once the new project's manifest has been read without errors. The last ten are remembered, in `recent.json` next to `layout.json`. A path given on the command line is opened at launch.
