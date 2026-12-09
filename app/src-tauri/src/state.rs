@@ -35,6 +35,7 @@ use crate::{
     status::{EngineView, Meter, ScriptView},
     surfaces,
     timeline::{TimelineView, Waveforms},
+    updates::{UpdateView, Updates},
     visual,
 };
 
@@ -51,6 +52,9 @@ pub struct State {
     /// Held while opening or closing one.
     pub opening: Mutex<()>,
     pub settings: Store,
+    pub updates: Updates,
+    /// Whether this build can be updated.
+    pub can_update: bool,
     pub shortcut_problems: Problems,
     /// Whether any output may send. Outlives projects, so that opening one does not turn it back on.
     pub outputs_enabled: AtomicBool,
@@ -104,6 +108,9 @@ pub struct Snapshot {
     shortcut_problems: Vec<(Action, String)>,
     /// Those in use.
     universes: Vec<u32>,
+    update: UpdateView,
+    /// Whether this build can be updated.
+    can_update: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -131,6 +138,7 @@ impl State {
         type_checker: Option<TypeChecker>,
         recovery: Keeper,
         settings: Store,
+        can_update: bool,
     ) -> Self {
         Self {
             log: Arc::new(Log::new()),
@@ -140,6 +148,8 @@ impl State {
             panic: ArcSwapOption::empty(),
             opening: Mutex::default(),
             settings,
+            updates: Updates::default(),
+            can_update,
             shortcut_problems: Problems::default(),
             outputs_enabled: AtomicBool::new(true),
             menu: Mutex::new((false, true, false)),
@@ -183,6 +193,8 @@ impl State {
             recovery: self.recovery.notice(),
             settings: self.settings.get(),
             shortcut_problems: self.shortcut_problems.get(),
+            update: self.updates.view(),
+            can_update: self.can_update,
         }
     }
 

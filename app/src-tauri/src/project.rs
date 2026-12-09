@@ -27,6 +27,14 @@ pub struct Open {
     _activity: Activity,
 }
 
+/// The folder of the project that is open.
+pub fn path(app: &AppHandle) -> Option<PathBuf> {
+    let state = app.state::<State>();
+    let open = state.open.lock().unwrap();
+    open.as_ref()
+        .map(|open| open.session.project().to_path_buf())
+}
+
 /// Asks the user for a folder and opens it.
 pub fn choose(app: &AppHandle) {
     let dialog = app.dialog().file().set_title("Open Project");

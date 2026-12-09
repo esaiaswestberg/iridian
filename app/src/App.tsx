@@ -15,6 +15,7 @@ import { RecoveryBanner } from './Recovery'
 import { Settings } from './Settings'
 import { LockBanner, LockButton } from './ShowLock'
 import { StatusBar } from './StatusBar'
+import { UpdateBanner } from './Update'
 import { Welcome } from './Welcome'
 
 export function App({ savedLayout }: { savedLayout: SerializedDockview | null }) {
@@ -54,6 +55,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
         )}
       </header>
       <RecoveryBanner />
+      <UpdateBanner />
       <LockBanner />
       <main className="dock">
         <DockviewReact
