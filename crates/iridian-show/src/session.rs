@@ -642,6 +642,11 @@ impl Session {
     pub fn engine_stats(&self) -> LoopStats {
         self.shared.engine.stats()
     }
+
+    /// How long the engine has for each frame.
+    pub fn frame_period(&self) -> Duration {
+        self.shared.engine.rate().period()
+    }
 }
 
 impl Drop for Session {
