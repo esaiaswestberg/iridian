@@ -7,7 +7,7 @@ use std::{
 };
 
 use iridian_fixtures::{Attribute, AttributeValue};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::transport::{ClockSource, TempoSource, TimeInput, TransportStatus};
 
@@ -101,6 +101,9 @@ pub enum PlaybackCommand {
     TransportFreewheel {
         seconds: f64,
     },
+    /// Is as it was before.
+    #[serde(skip)]
+    Restore(Arc<SavedPlayback>),
 }
 
 /// Something to set by hand.
@@ -112,7 +115,7 @@ pub struct ProgrammerEdit {
 }
 
 /// An attribute that can be set by hand. It may not be in the show.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ProgrammerPlace {
     /// The id.
     pub fixture: String,
@@ -167,6 +170,8 @@ pub struct StackStatus {
     pub steps: u64,
     /// The names of the last cues it has gone to, up to now.
     pub recent: VecDeque<Arc<str>>,
+    /// Higher than that of everything that was started earlier.
+    pub activated: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +186,66 @@ pub struct EffectStatus {
     /// Where it is, at its own speed.
     pub time: f64,
     pub beat: f64,
+    /// Higher than that of everything that was started earlier.
+    pub activated: u64,
+}
+
+/// What is being played, to carry on from if Iridian has to be started again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedPlayback {
+    pub bpm: f64,
+    /// The last tempo that code has set.
+    pub declared_bpm: Option<f32>,
+    pub tempo_source: TempoSource,
+    /// What was started first comes first.
+    pub started: Vec<Started>,
+    pub programmer: Vec<(ProgrammerPlace, AttributeValue)>,
+    pub source: ClockSource,
+    /// Of the transport, in seconds.
+    pub position: f64,
+    pub playing: bool,
+}
+
+/// Something that is being played.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Started {
+    /// An effect, by its name.
+    Effect(String),
+    /// A cue stack that is at a cue, by their names.
+    Stack { name: String, cue: String },
+}
+
+impl From<&Moment> for SavedPlayback {
+    fn from(moment: &Moment) -> Self {
+        let status = &moment.playback;
+        // The timeline starts the others.
+        let effects = status.effects.iter().filter(|e| e.running && !e.hidden);
+        let effects = effects.map(|e| (e.activated, Started::Effect(e.name.to_string())));
+        let stacks = status.stacks.iter().filter_map(|stack| {
+            let started = Started::Stack {
+                name: stack.name.to_string(),
+                cue: stack.current.as_ref()?.to_string(),
+            };
+            Some((stack.activated, started))
+        });
+        let mut started: Vec<_> = effects.chain(stacks).collect();
+        started.sort_by_key(|(activated, _)| *activated);
+        let programmer = status.programmer.iter();
+        Self {
+            bpm: moment.bpm,
+            declared_bpm: moment.declared_bpm,
+            tempo_source: moment.tempo_source,
+            started: started.into_iter().map(|(_, started)| started).collect(),
+            programmer: programmer
+                .map(|(place, value)| (place.clone(), *value))
+                .collect(),
+            source: moment.transport.source,
+            position: moment.transport.position,
+            playing: moment.transport.playing,
+        }
+    }
 }
 
 /// Which command of which version of the code.

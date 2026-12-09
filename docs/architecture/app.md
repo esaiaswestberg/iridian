@@ -22,11 +22,33 @@
   - Log and errors
   - Library browser
 
+## Appearance and keyboard
+
+The settings (⌘,) have a theme and a size, kept in `settings.json` next to `layout.json`. Every color in the window is a CSS variable in `styles.css`. The **low-light theme**, which is also in the View menu, sets them to dim, warm colors on black, and darkens what has colors of its own, such as the stage and the controls. It changes nothing that is sent. The size is the zoom of the web view, from 75 % to 200 %, with ⌘+, ⌘- and ⌘0.
+
+Everything that a show needs can be done from the keyboard:
+
+| Keys | |
+| --- | --- |
+| ⌘↩, ⇧⌘↩ | GO and BACK, of the cue stack that was operated last, or else the first. Not while typing text |
+| ⌘1 to ⌘9 | Shows a panel, and moves the keyboard to it. The Panels menu says which |
+| ⌘L, ⇧⌘L | Show Lock, and Apply |
+| ⌘B, ⇧⌘R, ⇧⌘E | [Panic controls](#panic-controls) |
+| ⇥, ␣, arrow keys | Moves between controls, presses them and changes their values |
+
+Keys that code gives to [controls](../guide/controls.md) work everywhere except while typing.
+
 ## Projects
 
 One project is open at a time. Opening another closes the first, so that the two never send at the same time, but only once the new project's manifest has been read without errors. The last ten are remembered, in `recent.json` next to `layout.json`. A path given on the command line is opened at launch.
 
 While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
+
+## Recovery
+
+While a project is open, `recovery.json` next to `layout.json` says how it is doing, once a second if that has changed. `recovery-code.json` has the code that is running, if Show Lock is on. Both are written on a thread of their own, and deleted when the project is closed or the app quits. If `recovery.json` is there at launch, and the process that wrote it is not, the app has crashed, and [carries on](../guide/show-lock.md#after-a-crash). If it makes no sense, it is moved out of the way. The engine restores effects, cue stacks and so on in a single frame, right after what the code does when it loads.
+
+Reports of crashes and of panics are in `crash-reports` in the same folder. Panics of the engine and of outputs are written by another thread, so reporting them delays nothing. Nothing is ever sent.
 
 ## Fixtures
 
@@ -79,8 +101,12 @@ Shows mode (Programming or Show Lock), engine fps and late frames, script load (
 
 ## Panic controls
 
-These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck:
+These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck. While a project is open, other shortcuts also work while another app is in front:
 
-- **Blackout** (toggle, ⌘B)
-- **Release all** (stops effects, releases cue stacks, clears the programmer, ⇧⌘R). It is done at once, by the engine, so it also works if the code hangs. What code sets in layers stays.
-- **Output enable** (stop sending, ⇧⌘E)
+- **Blackout** (toggle, ⌘B, or ⌃⌥⌘B anywhere)
+- **Release all** (stops effects, releases cue stacks, clears the programmer, ⇧⌘R, or ⌃⌥⌘R anywhere). It is done at once, by the engine, so it also works if the code hangs. What code sets in layers stays.
+- **Output enable** (stop sending, ⇧⌘E, or ⌃⌥⌘E anywhere)
+
+The ones that work anywhere can be changed or turned off in the settings (⌘,). They need at least two of ⌃, ⌥ and ⌘, so that they do not take over what other apps use. `settings.json` next to `layout.json` has them.
+
+They do not go through the window, which runs in a process of its own, and take no locks, so they also work while a project is being opened or closed. If the window's process crashes, it is loaded again, and the show carries on.

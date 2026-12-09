@@ -83,6 +83,21 @@ export function showPanel(api: DockviewApi, id: PanelId) {
   else add(api, id)
 }
 
+const FOCUSABLE =
+  '.monaco-editor :is(textarea, .native-edit-context), button:not(:disabled), input, select, [tabindex="0"]'
+
+/** Shows a panel, and has the keyboard operate it. */
+export function focusPanel(api: DockviewApi, id: PanelId) {
+  showPanel(api, id)
+  // It may not be there before the next frame.
+  requestAnimationFrame(() => {
+    const content = api.getPanel(id)?.view.content.element
+    const main = content?.querySelector<HTMLElement>('.monaco-editor, .playback, .surface')
+    const found = (main ?? content)?.querySelector<HTMLElement>(FOCUSABLE)
+    found?.focus()
+  })
+}
+
 export function applyDefaultLayout(api: DockviewApi) {
   api.clear()
   add(api, 'surfaces')
