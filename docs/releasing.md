@@ -74,6 +74,79 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
 
 Delete the `.p12` afterwards.
 
+## A release runner of your own
+
+GitHub's macOS runners are sometimes backed up for hours. The release workflow can run on a Mac of your own instead, with GitHub's [self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners). As the repository is public, keep it to the release job, keep it away from your own files, and only run it while releasing:
+
+- It runs as a standard macOS user of its own, hidden from the login window, which cannot read your home folder or your keychain.
+- It has only the label `iridian-release`, and none of the default ones (`self-hosted`, `macOS`, `ARM64`), so no other workflow, and no pull request that changes one, can pick it.
+- Workflows from pull requests by outside contributors only run once you approve them: Settings → Actions → General, or `gh api -X PUT repos/esaiaswestberg/iridian/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors`.
+- It is started by hand for a release, and stopped afterwards, rather than installed as a service.
+
+### Setting it up, once
+
+Make the user. It asks for your password and then for the new user's:
+
+```bash
+sudo sysadminctl -addUser runner -fullName "GitHub runner" -password -
+```
+
+Hide it from the login window and from Users & Groups:
+
+```bash
+sudo dscl . create /Users/runner IsHidden 1
+```
+
+`runner` should not appear here, or it is also shown when the Mac starts up with FileVault; if it does, `sudo fdesetup remove -user runner`:
+
+```bash
+sudo fdesetup list
+```
+
+Open a shell as that user, and stay in it for the rest:
+
+```bash
+sudo -iu runner
+```
+
+Give it Rust, from the rustup that Homebrew installed:
+
+```bash
+echo 'export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"' >> ~/.zprofile && source ~/.zprofile && rustup default stable
+```
+
+Then on GitHub, under Settings → Actions → Runners → **New self-hosted runner**, choose macOS and ARM64, and run its **Download** commands (`mkdir actions-runner && cd actions-runner`, `curl`, the `shasum` check and `tar`). From its **Configure** command, use only the token, in place of `TOKEN` (it is valid for an hour):
+
+```bash
+./config.sh --url https://github.com/esaiaswestberg/iridian --token TOKEN --name "$(scutil --get LocalHostName)" --labels iridian-release --no-default-labels --unattended
+```
+
+### Using it for a release
+
+Before pushing the tag, start it in a shell as `runner`, and leave that open:
+
+```bash
+sudo -iu runner
+```
+
+```bash
+cd ~/actions-runner && ./run.sh
+```
+
+Then tell the workflow to use it:
+
+```bash
+gh variable set RELEASE_RUNNER --body iridian-release
+```
+
+Afterwards, stop it with Ctrl-C, and go back to GitHub's runners:
+
+```bash
+gh variable delete RELEASE_RUNNER
+```
+
+While the variable is set and the runner is not running, a release waits for it. To remove the runner altogether: `./config.sh remove` as `runner` (with a token from the same page), then `sudo sysadminctl -deleteUser runner`.
+
 ## Building one on a Mac
 
 ```bash
