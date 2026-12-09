@@ -15,10 +15,10 @@
   <key>InitGroups</key>
   <true/>
   <key>WorkingDirectory</key>
-  <string>/Users/runner/actions-runner</string>
+  <string>/Users/runner/runners/iridian</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/runner/actions-runner/run.sh</string>
+    <string>/Users/runner/runners/iridian/run.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -38,8 +38,8 @@
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>StandardOutPath</key>
-  <string>/Users/runner/actions-runner/runner.log</string>
+  <string>/Users/runner/runners/iridian/runner.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/runner/actions-runner/runner.log</string>
+  <string>/Users/runner/runners/iridian/runner.log</string>
 </dict>
 </plist>
