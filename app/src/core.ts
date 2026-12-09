@@ -44,7 +44,26 @@ export interface CoreState {
   outputsEnabled: boolean
   /** The universes in use. */
   universes: number[]
+  /** Set if Iridian has ended unexpectedly. */
+  recovery: {
+    /** In milliseconds since 1970, if that is known. */
+    time: number | null
+    project: string | null
+    /** Whether the show has been restored. */
+    restored: boolean
+    /** Whether the transport was paused instead of carrying on. */
+    paused: boolean
+    report: string | null
+  } | null
+  settings: {
+    /** The keys for each, such as `Control+Alt+Super+KeyB`. */
+    shortcuts: Record<ShortcutAction, string | null>
+  }
+  /** Why shortcuts do not work, for those that do not. */
+  shortcutProblems: [ShortcutAction, string][]
 }
+
+export type ShortcutAction = 'blackout' | 'releaseAll' | 'outputEnabled'
 
 export interface Output {
   name: string
@@ -574,6 +593,34 @@ export function setOutputEnabled(index: number, old: OutputConfig, enabled: bool
 }
 
 /** Turns Show Lock on or off. Asks the user first if that loads changes. */
+/** Fails if the keys cannot be used. */
+export function setShortcut(action: ShortcutAction, keys: string | null) {
+  return invoke<void>('set_shortcut', { action, keys })
+}
+
+/** Shortcuts do nothing while the user chooses other keys. */
+export function chooseShortcut(choosing: boolean) {
+  void invoke('choose_shortcut', { choosing })
+}
+
+export function dismissRecovery() {
+  void invoke('dismiss_recovery')
+}
+
+/** Restores the show that was open when Iridian ended, or only opens its project. */
+export function restoreShow(show: boolean) {
+  void invoke('restore', { show })
+}
+
+export function showCrashReport() {
+  void invoke('show_crash_report')
+}
+
+/** Opens the page where it can be reported. */
+export function reportCrash() {
+  void invoke('report_crash')
+}
+
 export function setLocked(locked: boolean) {
   void invoke('set_locked', { locked })
 }

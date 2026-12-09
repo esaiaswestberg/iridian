@@ -11,6 +11,8 @@ import { autosaveLayout, restoreLayout } from './layout'
 import { applyDefaultLayout, panelComponents, showPanel } from './panels'
 import { PanelMenu } from './PanelMenu'
 import { PanicControls } from './PanicControls'
+import { RecoveryBanner } from './Recovery'
+import { Settings } from './Settings'
 import { LockBanner, LockButton } from './ShowLock'
 import { StatusBar } from './StatusBar'
 import { Welcome } from './Welcome'
@@ -33,6 +35,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
           </>
         )}
       </header>
+      <RecoveryBanner />
       <LockBanner />
       <main className="dock">
         <DockviewReact
@@ -48,6 +51,7 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
         {!project && <Welcome />}
       </main>
       <StatusBar api={api} />
+      <Settings />
     </div>
   )
 }

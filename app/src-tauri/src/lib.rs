@@ -2,6 +2,7 @@
 
 mod activity;
 mod code;
+mod crash;
 mod dmx;
 mod editor;
 mod files;
@@ -19,7 +20,10 @@ mod programmer;
 mod project;
 mod rdm;
 mod recent;
+mod recovery;
 mod scene;
+mod settings;
+mod shortcuts;
 mod stage;
 mod state;
 mod status;
@@ -27,10 +31,14 @@ mod surfaces;
 mod timeline;
 mod visual;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
+use crash::Reports;
+use iridian_script::LogLevel;
 use iridian_show::TypeChecker;
 use recent::Recent;
+use recovery::Keeper;
+use settings::Store;
 use state::State;
 use tauri::{Manager, RunEvent};
 
@@ -38,6 +46,14 @@ use tauri::{Manager, RunEvent};
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_web_content_process_terminate(|webview| {
+            // What the window shows has crashed. The show has not.
+            let state = webview.state::<State>();
+            let message = "The window crashed, and was loaded again";
+            state.log.write(LogLevel::Error, message);
+            let _ = webview.reload();
+        })
         .invoke_handler(tauri::generate_handler![
             code::project_files,
             code::read_file,
@@ -78,6 +94,12 @@ pub fn run() {
             rdm::rdm_code,
             rdm::search_rdm,
             rdm::tell_rdm,
+            recovery::dismiss_recovery,
+            recovery::report_crash,
+            recovery::restore,
+            recovery::show_crash_report,
+            shortcuts::choose_shortcut,
+            shortcuts::set_shortcut,
             stage::load_stage,
             stage::save_stage,
             state::connect,
@@ -90,17 +112,26 @@ pub fn run() {
         ])
         .on_menu_event(menu::on_event)
         .setup(|app| {
-            let recent = Recent::load(app.path().app_config_dir()?.join("recent.json"));
+            let folder = app.path().app_config_dir()?;
+            let reports = Arc::new(Reports::new(folder.join("crash-reports")));
+            reports.watch();
+            let wanted = std::env::args_os().nth(1).map(PathBuf::from);
+            let (keeper, crashed) = Keeper::start(folder.clone(), &reports, wanted.as_deref());
+            let settings = Store::load(folder.join("settings.json"));
+            let recent = Recent::load(folder.join("recent.json"));
             let type_checker = TypeChecker::find(&app.path().resource_dir()?);
-            app.manage(State::new(recent, type_checker));
+            app.manage(State::new(recent, type_checker, keeper, settings));
             let app = app.handle();
             menu::update(app);
             state::start_updates(app.clone());
             dmx::start(app.clone());
             surfaces::start(app.clone());
             visual::start(app.clone());
-            if let Some(path) = std::env::args_os().nth(1) {
-                project::open(app, PathBuf::from(path));
+            recovery::start_saving(app.clone());
+            match (crashed, wanted) {
+                (Some(saved), _) => project::restore(app, saved),
+                (None, Some(path)) => project::open(app, path),
+                (None, None) => {}
             }
             Ok(())
         })
@@ -111,6 +142,7 @@ pub fn run() {
             // Outputs say goodbye when they stop, so that receivers do not have to time out.
             let state = app.state::<State>();
             state.open.lock().unwrap().take();
+            state.recovery.closed();
             state.language_server.lock().unwrap().take();
         }
     });

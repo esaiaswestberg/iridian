@@ -49,6 +49,63 @@ button:focus-visible {
   color: #7d869a;
 }
 
+.settings {
+  width: min(480px, 90vw);
+  padding: 20px;
+  border: 1px solid #2a3142;
+  border-radius: 8px;
+  color: inherit;
+  background: #181c26;
+}
+
+.settings::backdrop {
+  background: #0008;
+}
+
+.settings h2,
+.settings h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.settings h3 {
+  font-size: 13px;
+}
+
+.settings form {
+  margin-top: 20px;
+  text-align: right;
+}
+
+.settings-shortcuts {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.settings .keys {
+  min-width: 110px;
+  border: 1px solid #55607a;
+}
+
+.settings-problem {
+  grid-column: 1 / -1;
+}
+
+.recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #2b2431;
+}
+
+.recovery button {
+  border: 1px solid #55495f;
+}
+
 .dock {
   position: relative;
   flex: 1;
