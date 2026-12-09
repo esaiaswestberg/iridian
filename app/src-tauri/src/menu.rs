@@ -10,7 +10,7 @@ use tauri::{
     },
 };
 
-use crate::{appearance, lock, panic, project, state::State};
+use crate::{appearance, lock, new_project, panic, project, state::State};
 
 const RECENT: &str = "recent:";
 
@@ -54,6 +54,11 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .quit()
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
+        .item(
+            &MenuItemBuilder::with_id("new", "New Project…")
+                .accelerator("CmdOrCtrl+N")
+                .build(app)?,
+        )
         .item(
             &MenuItemBuilder::with_id("open", "Open Project…")
                 .accelerator("CmdOrCtrl+O")
@@ -149,6 +154,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
+        "new" => new_project::choose(app),
         "open" => project::choose(app),
         "settings" => drop(app.emit("settings", ())),
         "close" => project::close(app),

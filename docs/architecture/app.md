@@ -42,6 +42,8 @@ Keys that code gives to [controls](../guide/controls.md) work everywhere except 
 
 One project is open at a time. Opening another closes the first, so that the two never send at the same time, but only once the new project's manifest has been read without errors. The last ten are remembered, in `recent.json` next to `layout.json`. A path given on the command line is opened at launch.
 
+**File → New Project…** writes the template of `@iridian-dmx/create` (in `packages/create/template`) into a new folder and opens it. It leaves out the template's `tsconfig.json`, as opening the project writes one that uses the typings that come with the app.
+
 While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
 
 ## Recovery

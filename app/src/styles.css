@@ -325,6 +325,11 @@ button:focus-visible {
   color: var(--muted);
 }
 
+.welcome .actions {
+  display: flex;
+  gap: 8px;
+}
+
 .welcome section {
   width: min(480px, 100%);
 }

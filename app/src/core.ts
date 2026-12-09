@@ -611,6 +611,11 @@ export function watchUniverse(universe: number, onValues: (values: Uint8Array) =
   }
 }
 
+/** Asks where a new project goes, makes it and opens it. */
+export function newProject() {
+  void invoke('new_project')
+}
+
 export function chooseProject() {
   void invoke('choose_project')
 }

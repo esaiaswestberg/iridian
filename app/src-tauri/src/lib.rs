@@ -14,6 +14,7 @@ mod library;
 mod lock;
 mod menu;
 mod models;
+mod new_project;
 mod outputs;
 mod panic;
 mod playback;
@@ -93,6 +94,7 @@ pub fn run() {
             programmer::part_values,
             programmer::program,
             programmer::programmer_code,
+            new_project::new_project,
             project::choose_project,
             project::open_project,
             rdm::rdm,

@@ -10,6 +10,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck && node scripts/check-guides.js",
+    "test": "pnpm -r --if-present test",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
     "tauri": "pnpm --filter @iridian-dmx/app tauri",
