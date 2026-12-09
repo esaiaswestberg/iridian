@@ -29,4 +29,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0023](0023-rdm.md) | RDM shares the line with DMX, and DMX goes first |
 | [0024](0024-packaging.md) | One universal app, signed and notarised by a script |
 | [0025](0025-npm-scope.md) | npm scope `@iridian-dmx` |
-| [0026](0026-own-runners.md) | Our own runners for the owner's own code, with GitHub's as a fallback |
+| [0026](0026-own-runners.md) | Our own runners for CI, for the owner's own code, with GitHub's as a fallback |

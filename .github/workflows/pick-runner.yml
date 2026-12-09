@@ -2,7 +2,8 @@ name: Pick a runner
 
 # Called by the other workflows to choose where their macOS jobs run: on our own runners if the run is the
 # repository owner's own code and one of those runners is online, otherwise on GitHub's. Code from forks
-# never runs on our own runners, as the release job runs there with the signing keys. See docs/runners.md.
+# never runs on our own runners, so that it can leave nothing behind there for later jobs. See
+# docs/runners.md.
 
 on:
   workflow_call:

@@ -76,7 +76,7 @@ Delete the `.p12` afterwards.
 
 ## Where it is built
 
-The release workflow runs on our own runners when one is online, and on GitHub's otherwise: see [Runners of our own](runners.md).
+On GitHub's macOS runners, never on [our own](runners.md): `codesign` does not work in a service with nobody logged in, and so the signing keys never come onto that Mac. When GitHub's macOS runners are backed up, a release waits for them.
 
 ## Building one on a Mac
 
