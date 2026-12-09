@@ -47,7 +47,13 @@ export function LockBanner() {
             <button type="button" aria-expanded={showing} onClick={() => setShowing(!showing)}>
               {showing ? 'Hide changes' : 'Show changes'}
             </button>
-            <button type="button" className="primary" disabled={applying} onClick={applyChanges}>
+            <button
+              type="button"
+              className="primary"
+              title="⇧⌘L"
+              disabled={applying}
+              onClick={applyChanges}
+            >
               Apply
             </button>
           </>

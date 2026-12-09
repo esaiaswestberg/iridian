@@ -4,12 +4,25 @@ use std::{path::PathBuf, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{files, shortcuts::Shortcuts};
+use crate::{appearance::Theme, files, shortcuts::Shortcuts};
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub shortcuts: Shortcuts,
+    pub theme: Theme,
+    /// How large everything in the window is, in percent.
+    pub scale: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            shortcuts: Shortcuts::default(),
+            theme: Theme::default(),
+            scale: 100,
+        }
+    }
 }
 
 /// The settings, and where they are kept.

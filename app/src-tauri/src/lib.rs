@@ -1,6 +1,7 @@
 //! Tauri commands and event bridge.
 
 mod activity;
+mod appearance;
 mod code;
 mod crash;
 mod dmx;
@@ -55,6 +56,8 @@ pub fn run() {
             let _ = webview.reload();
         })
         .invoke_handler(tauri::generate_handler![
+            appearance::set_scale,
+            appearance::set_theme,
             code::project_files,
             code::read_file,
             code::write_file,
@@ -123,6 +126,7 @@ pub fn run() {
             app.manage(State::new(recent, type_checker, keeper, settings));
             let app = app.handle();
             menu::update(app);
+            appearance::update(app);
             state::start_updates(app.clone());
             dmx::start(app.clone());
             surfaces::start(app.clone());
