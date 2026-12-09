@@ -14,6 +14,21 @@ pub struct EngineView {
     fps: Option<u32>,
     /// Frames that were late or never ran, since the project was opened.
     late: u64,
+    /// How long the engine takes for a frame, and has for one, in tenths of a millisecond, since the
+    /// project was opened.
+    work: Work,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Work {
+    average: u64,
+    p99: u64,
+    worst: u64,
+    period: u64,
+}
+
+fn tenths(time: Duration) -> u64 {
+    (time.as_secs_f64() * 1e4).round() as u64
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -59,6 +74,12 @@ impl Meter {
         EngineView {
             fps: self.measure(Instant::now(), stats.frames),
             late: stats.late + stats.skipped,
+            work: Work {
+                average: tenths(stats.average_work),
+                p99: tenths(stats.p99_work),
+                worst: tenths(stats.worst_work),
+                period: tenths(session.frame_period()),
+            },
         }
     }
 

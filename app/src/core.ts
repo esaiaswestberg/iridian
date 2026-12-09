@@ -12,6 +12,8 @@ export interface CoreState {
     fps: number | null
     /** Frames that were late or never ran, since the project was opened. */
     late: number
+    /** How long the engine takes for a frame, and has for one, in tenths of a millisecond. */
+    work: { average: number; p99: number; worst: number; period: number }
   } | null
   script: {
     state: 'loading' | 'running' | 'failed' | 'stopped'
