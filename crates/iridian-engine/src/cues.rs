@@ -285,6 +285,19 @@ impl StackState {
         }
     }
 
+    /// Is at a cue that it has been at for a while, or at none. What the cue does when it is gone to has
+    /// already happened.
+    pub fn restore(&mut self, stack: &CueStack, cue: Option<usize>, time: f64, activation: u64) {
+        let location = Location {
+            cue,
+            before: cue,
+            at: time,
+            fade: 0.0,
+        };
+        self.locate(stack, &location, activation);
+        self.activated = activation;
+    }
+
     /// Makes it known that it has gone to a cue.
     fn remember(&mut self, stack: &CueStack, cue: usize) {
         self.steps += 1;
@@ -463,6 +476,7 @@ impl StackState {
             used: (0..used.len()).filter(|i| used[*i]).map(name).collect(),
             steps: self.steps,
             recent: self.recent.clone(),
+            activated: self.activated,
         }
     }
 }

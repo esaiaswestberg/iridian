@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { type CueStack, type Effect, play, usePlayback } from './core'
+import { type CueStack, type Effect, play, selectStack, usePlayback } from './core'
 
 /** The effects and cue stacks of the show. */
 export function PlaybackPanel() {
@@ -105,11 +105,13 @@ function Cues({ stack: { name, cues, current, next, progress } }: { stack: CueSt
 }
 
 function Transport({ stack: { name, cues, current, next } }: { stack: CueStack }) {
+  const hasKeys = usePlayback((playback) => selectStack(playback)?.name === name)
   return (
     <div className="transport">
       <button
         type="button"
         disabled={current === null || cues[0] === current}
+        title={hasKeys ? 'Back (⇧⌘↩)' : undefined}
         onClick={() => play({ type: 'back', stack: name })}
       >
         Back
@@ -118,9 +120,10 @@ function Transport({ stack: { name, cues, current, next } }: { stack: CueStack }
         type="button"
         className="go"
         disabled={next === null}
+        title={hasKeys ? 'Go (⌘↩)' : undefined}
         onClick={() => play({ type: 'go', stack: name })}
       >
-        Go
+        Go{hasKeys && <kbd>⌘↩</kbd>}
       </button>
     </div>
   )

@@ -135,7 +135,7 @@ impl FromStr for Attribute {
 }
 
 /// The value of an attribute.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AttributeValue {
     /// In the attribute's own unit.
     Scalar(f32),
@@ -148,7 +148,7 @@ pub enum AttributeValue {
     Action(Option<u16>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Strobe {
     Open,
     Closed,
@@ -156,7 +156,7 @@ pub enum Strobe {
 }
 
 /// One of several things, such as the gobos on a wheel.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     /// From 0.
     pub index: u16,

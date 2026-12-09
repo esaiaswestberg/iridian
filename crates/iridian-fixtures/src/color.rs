@@ -1,10 +1,12 @@
 //! Colours of light.
 
+use serde::{Deserialize, Serialize};
+
 use crate::EmitterKind;
 
 /// A colour, as amounts of light: twice the number is twice the light. The primaries are those of
 /// sRGB.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Color {
     /// Red, green and blue, from 0 to 1.
     pub rgb: [f32; 3],
@@ -23,6 +25,27 @@ const NO_LEVEL: f32 = -1.0;
 impl Default for EmitterLevels {
     fn default() -> Self {
         Self::NONE
+    }
+}
+
+/// As an `Option` for each, so that what is saved does not depend on how it is stored.
+impl Serialize for EmitterLevels {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let levels: [Option<f32>; EmitterKind::ALL.len()] = EmitterKind::ALL.map(|e| self.get(e));
+        levels.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for EmitterLevels {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let levels = <[Option<f32>; EmitterKind::ALL.len()]>::deserialize(deserializer)?;
+        let mut result = Self::NONE;
+        for (emitter, level) in EmitterKind::ALL.into_iter().zip(levels) {
+            if let Some(level) = level {
+                result.set(emitter, level);
+            }
+        }
+        Ok(result)
     }
 }
 

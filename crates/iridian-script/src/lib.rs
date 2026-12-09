@@ -1,6 +1,7 @@
 //! deno_core embedding, SDK ops, module loader, TS transpile, watchdog.
 
 mod builtin;
+mod cpu_time;
 mod error;
 mod generators;
 mod input;

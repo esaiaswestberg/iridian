@@ -41,6 +41,7 @@ These documents describe Iridian 1.0. The user guide's code samples are checked 
 | [Visualizer](architecture/visualizer.md) | The 3D scene, beam rendering, the data path |
 | [App & UI](architecture/app.md) | Tauri shell, frontend, IPC |
 | [Repository layout](architecture/repo-layout.md) | The monorepo structure |
+| [Releasing](releasing.md) | Building, signing and publishing a release |
 
 ## Decisions
 
