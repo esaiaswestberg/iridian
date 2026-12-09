@@ -10,6 +10,8 @@ Before the Rust and TypeScript jobs of CI, and before the release job, a short j
 - The run is the owner's own code: pushed by the owner, and for a pull request, from a branch of this repository. Pull requests from forks always run on GitHub's runners, even when the owner pushes to them, as do bots such as Dependabot.
 - The secret `RUNNER_STATUS_TOKEN` is set, and one of our runners with that label is online.
 
+Our own runners have no MIDI server: macOS only starts it for someone logged in, and they run as services. Their services set `IRIDIAN_NO_MIDI_SERVER`, so the tests with MIDI devices (`tests/midi.rs` of `iridian-io-input` and `iridian-show`) are skipped there, with a note in the log. The **MIDI** job runs them on GitHub's macOS runners after every push to main, but not for pull requests, which so never wait for those runners.
+
 It checks once, as the run starts. A job that our runners have been given waits for them, also when they are busy or the Mac goes off afterwards. The Benchmark job always runs on GitHub's Linux runners, which its limits are measured for, and the npm workflow too, as npm's trusted publishing only works there.
 
 ## Keeping them safe

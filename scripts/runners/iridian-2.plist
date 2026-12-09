@@ -31,6 +31,9 @@
     <string>/Users/runner/runners/iridian-2/.rustup</string>
     <key>CARGO_HOME</key>
     <string>/Users/runner/runners/iridian-2/.cargo</string>
+    <!-- macOS starts no MIDI server without a login, so the tests with MIDI devices are skipped. -->
+    <key>IRIDIAN_NO_MIDI_SERVER</key>
+    <string>1</string>
   </dict>
   <!-- A security session of its own, so that the release job's keychain can be used without a login. -->
   <key>SessionCreate</key>

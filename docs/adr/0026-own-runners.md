@@ -30,5 +30,6 @@ Option 3 ([`pick-runner.yml`](../../.github/workflows/pick-runner.yml), set up a
 
 - When the Mac is on, CI and releases do not wait for GitHub's macOS runners; when it is off, or the token has expired, they run there as before. Every run takes about 15 s longer for the picker.
 - The choice is made once per run. A job given to our runners waits for them, also if the Mac goes off afterwards; it can be cancelled and run again.
+- macOS starts no MIDI server without a login, so our runners skip the tests with MIDI devices, and a job on GitHub's macOS runners runs them after each push to main. A pull request that breaks MIDI is so only noticed once merged, unless its tests were also run on a Mac that someone is logged in to.
 - Jobs on the Mac use its CPU fully. The runners have to be stopped while timing is measured on it, such as during a soak test.
 - A merged pull request from a fork runs on our runners when it reaches main. That is code the maintainer has reviewed and merged, which releases are built from anyway.

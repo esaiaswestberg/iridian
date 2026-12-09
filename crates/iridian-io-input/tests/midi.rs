@@ -10,6 +10,17 @@ use coremidi::{Client, PacketBuffer, VirtualDestination, VirtualSource};
 use iridian_io_input::midi::{Device, Event, Matcher, Midi};
 use regex::Regex;
 
+/// Our own CI runners are services with nobody logged in, where macOS starts no MIDI server
+/// (docs/runners.md). They set `IRIDIAN_NO_MIDI_SERVER`, and these tests are skipped there; CI runs them
+/// on GitHub's runners after every push to main. Everywhere else they must pass.
+fn no_midi_server() -> bool {
+    let skip = std::env::var_os("IRIDIAN_NO_MIDI_SERVER").is_some();
+    if skip {
+        eprintln!("Skipped: IRIDIAN_NO_MIDI_SERVER is set, so there is no MIDI server here");
+    }
+    skip
+}
+
 /// A name that nothing else has.
 fn unique(name: &str) -> String {
     format!("Iridian test {} {name}", std::process::id())
@@ -51,6 +62,9 @@ fn destination(client: &Client, name: &str) -> (VirtualDestination, Receiver<Vec
 
 #[test]
 fn devices_can_come_and_go() {
+    if no_midi_server() {
+        return;
+    }
     let (midi, events) = start();
     midi.set_devices(vec![device("pad", Matcher::Name(unique("pad")))]);
     assert!(matches!(next(&events), Event::Missing { device, .. } if device == "pad"));
@@ -79,6 +93,9 @@ fn devices_can_come_and_go() {
 
 #[test]
 fn devices_can_be_found_by_a_pattern() {
+    if no_midi_server() {
+        return;
+    }
     let client = Client::new("Iridian test").unwrap();
     let launch = source(&client, "Launchpad X", &[]);
     let other = source(&client, "Other", &[]);
@@ -105,6 +122,9 @@ fn devices_can_be_found_by_a_pattern() {
 
 #[test]
 fn messages_can_be_sent() {
+    if no_midi_server() {
+        return;
+    }
     let client = Client::new("Iridian test").unwrap();
     let (_lights, sent) = destination(&client, "lights");
     let (midi, events) = start();
