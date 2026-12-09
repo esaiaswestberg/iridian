@@ -15,18 +15,11 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
-  # Our own runners when one is online, otherwise GitHub's (docs/runners.md).
-  runner:
-    uses: ./.github/workflows/pick-runner.yml
-    with:
-      label: ${{ vars.RELEASE_RUNNER }}
-    secrets:
-      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-
   macos:
     name: macOS
-    needs: runner
-    runs-on: ${{ needs.runner.outputs.runner }}
+    # Always GitHub's: codesign does not work on our own runners, which are services with nobody logged in,
+    # and so the signing keys never come onto them (docs/runners.md).
+    runs-on: macos-latest
     timeout-minutes: 180
     environment: release
     permissions:
@@ -77,11 +70,6 @@ jobs:
           security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
             -T /usr/bin/codesign
           rm "$RUNNER_TEMP/certificate.p12"
-          # Apple's intermediate for Developer ID certificates. GitHub's runners have it, but on a Mac of our
-          # own only whoever made the certificate does, so without it the identity is not valid there.
-          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  .github/certificates/DeveloperIDG2CA.cer" |
-            shasum -a 256 -c -
-          security import .github/certificates/DeveloperIDG2CA.cer -k "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           echo "$APPLE_API_KEY" > "$RUNNER_TEMP/notary.p8"

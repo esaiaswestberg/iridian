@@ -1,12 +1,12 @@
 # Runners of our own
 
-For maintainers. GitHub's macOS runners are sometimes backed up for hours, so CI's macOS jobs and the release run on a Mac of our own when they can, with GitHub's [self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners), and on GitHub's runners otherwise. See [ADR-0026](adr/0026-own-runners.md) for why it is done this way.
+For maintainers. GitHub's macOS runners are sometimes backed up for hours, so CI's macOS jobs run on a Mac of our own when they can, with GitHub's [self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners), and on GitHub's runners otherwise. See [ADR-0026](adr/0026-own-runners.md) for why it is done this way.
 
 ## Which runner a job gets
 
-Before the Rust and TypeScript jobs of CI, and before the release job, a short job on GitHub's Linux runners ([`pick-runner.yml`](../.github/workflows/pick-runner.yml)) chooses where they run. It picks our own runners only if all of these hold, and `macos-latest` otherwise:
+Before the Rust and TypeScript jobs of CI, a short job on GitHub's Linux runners ([`pick-runner.yml`](../.github/workflows/pick-runner.yml)) chooses where they run. It picks our own runners only if all of these hold, and `macos-latest` otherwise:
 
-- The repository variable for the job names our runners' label: `CI_RUNNER` (`iridian`) for CI, `RELEASE_RUNNER` (`iridian-release`) for the release.
+- The repository variable `CI_RUNNER` names our runners' label, `iridian`.
 - The run is the owner's own code: pushed by the owner, and for a pull request, from a branch of this repository. Pull requests from forks always run on GitHub's runners, even when the owner pushes to them, as do bots such as Dependabot.
 - The secret `RUNNER_STATUS_TOKEN` is set, and one of our runners with that label is online.
 
@@ -16,10 +16,10 @@ It checks once, as the run starts. A job that our runners have been given waits 
 
 ## Keeping them safe
 
-The release job runs on these runners with the signing certificate and the update key, so nothing else that could leave something behind for it may run there:
+The release job always runs on GitHub's runners: `codesign` does not work in a service with nobody logged in (it fails with `errSecInternalComponent`), and so the signing certificate and the update key never come onto our own. Still, a job on these runners can leave things behind for the next ones, such as a changed toolchain or a process that keeps running, so only code we trust runs there:
 
 - Only the owner's own code runs there (above). Workflows from pull requests by outside contributors also only run once approved: Settings → Actions → General, or `gh api -X PUT repos/esaiaswestberg/iridian/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors`.
-- The runners have only the labels `iridian` and `iridian-release`, and none of the default ones (`self-hosted`, `macOS`, `ARM64`), so a workflow can only reach them through the picker.
+- The runners have only the label `iridian`, and none of the default ones (`self-hosted`, `macOS`, `ARM64`), so a workflow can only reach them through the picker.
 - They run as a standard macOS user of their own, `runner`, hidden from the login window, which cannot use your keychain. Every local user is in the group `staff`, which can usually open your home folder and read much of it, so close it: `chmod 700 ~`.
 - Stop them while measuring timing on that Mac, such as during a soak test. Jobs then go to GitHub's runners.
 
@@ -47,7 +47,7 @@ sudo fdesetup list
 
 ### Each runner
 
-There are two, `iridian` and `iridian-2`, so that CI's two jobs run side by side and a release does not wait behind CI. Each has its own folder in `~/runners` of the user `runner`, and its own Rust there. Not in Desktop, Documents or Downloads: macOS keeps a service from opening those.
+There are two, `iridian` and `iridian-2`, so that CI's two jobs run side by side. Each has its own folder in `~/runners` of the user `runner`, and its own Rust there. Not in Desktop, Documents or Downloads: macOS keeps a service from opening those.
 
 Open a shell as `runner`:
 
@@ -58,7 +58,7 @@ sudo -iu runner
 Then on GitHub, under Settings → Actions → Runners → **New self-hosted runner**, choose macOS and ARM64, and run its **Download** commands, but in the runner's own folder rather than in `actions-runner`: `mkdir -p ~/runners/iridian && cd ~/runners/iridian` (or `iridian-2`), then the `curl`, the `shasum` check and `tar`. From its **Configure** command, use only the token, in place of `TOKEN` (it is valid for an hour):
 
 ```bash
-./config.sh --url https://github.com/esaiaswestberg/iridian --token TOKEN --name "$(scutil --get LocalHostName)-$(basename "$PWD")" --labels iridian,iridian-release --no-default-labels --unattended
+./config.sh --url https://github.com/esaiaswestberg/iridian --token TOKEN --name "$(scutil --get LocalHostName)-$(basename "$PWD")" --labels iridian --no-default-labels --unattended
 ```
 
 Then `exit`, and in this repository, as yourself, let launchd run it whenever the Mac is on, without anyone logged in, and start it again if it stops:
@@ -85,10 +85,6 @@ When it expires, jobs run on GitHub's runners, with a warning in the picker's lo
 
 ```bash
 gh variable set CI_RUNNER --body iridian
-```
-
-```bash
-gh variable set RELEASE_RUNNER --body iridian-release
 ```
 
 Deleting a variable (`gh variable delete CI_RUNNER`) sends those jobs back to GitHub's runners.
