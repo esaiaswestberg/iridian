@@ -62,3 +62,23 @@ jobs:
       - run: pnpm -r build
       - run: pnpm typecheck
       - run: pnpm lint
+
+  benchmark:
+    name: Benchmark
+    # Nothing in the engine needs macOS, and Valgrind does not run there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Another compiler makes other instructions. When changing it, update benchmarks/engine.json.
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: node scripts/benchmark.js

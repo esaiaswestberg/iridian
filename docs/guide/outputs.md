@@ -53,6 +53,8 @@ Iridian looks for nodes at the addresses its Art-Net outputs send to, every thre
 
 When an output is disabled or the project closes, Iridian ends its sACN streams, so receivers switch to another source at once. Receivers recognise a source by an id that is stored in `.iridian/sacn-cid`.
 
+Every 10 seconds, Iridian announces which universes it is sending (universe discovery), to the same place that it sends them to: by multicast, or only to the `host`.
+
 ### USB interfaces
 
 USB interfaces need no drivers. Set `device` to the serial number of the interface, which is usually printed on it, or to the path of its serial port, such as `/dev/cu.usbserial-EN123456`. If it is `"auto"` or left out, Iridian uses the only interface of that type, and asks for a serial number if there are several.

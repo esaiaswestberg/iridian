@@ -104,7 +104,7 @@ impl Merge {
         &mut self,
         blend: Blend,
         below: Option<AttributeValue>,
-        initial: AttributeValue,
+        initial: impl FnOnce() -> AttributeValue,
         value: AttributeValue,
         weight: f32,
     ) -> Option<AttributeValue> {
@@ -113,16 +113,21 @@ impl Merge {
             return below;
         }
         let weight = weight.min(1.0);
-        let under = below.unwrap_or(initial);
-        // Exactly the value, without what is lost by calculating.
-        let replace = |value: AttributeValue| match weight >= 1.0 {
-            true => value,
-            false => under.mix(&value, weight),
-        };
         let blend = match (blend, value.kind()) {
             (Blend::Htp, AttributeKind::Scalar) => Blend::Htp,
             (Blend::Htp, _) => Blend::Ltp,
             (blend, _) => blend,
+        };
+        if blend == Blend::Ltp && weight >= 1.0 {
+            // By far the most common.
+            self.pinned = 0.0;
+            return Some(value);
+        }
+        let under = below.unwrap_or_else(initial);
+        // Exactly the value, without what is lost by calculating.
+        let replace = |value: AttributeValue| match weight >= 1.0 {
+            true => value,
+            false => under.mix(&value, weight),
         };
         Some(match blend {
             Blend::Htp => {
@@ -217,7 +222,7 @@ mod tests {
         let mut merge = Merge::default();
         let mut result = None;
         for (blend, value, weight) in layers {
-            result = merge.apply(*blend, result, Scalar(0.0), Scalar(*value), *weight);
+            result = merge.apply(*blend, result, || Scalar(0.0), Scalar(*value), *weight);
         }
         result.map(|value| match value {
             Scalar(value) => (value * 1000.0).round() / 1000.0,
@@ -264,7 +269,7 @@ mod tests {
     #[test]
     fn a_dimmer_that_is_lit_by_default_can_be_dimmed() {
         let mut merge = Merge::default();
-        let mut apply = |weight| merge.apply(Blend::Htp, None, Scalar(1.0), Scalar(0.0), weight);
+        let mut apply = |weight| merge.apply(Blend::Htp, None, || Scalar(1.0), Scalar(0.0), weight);
         assert_eq!(apply(1.0), Some(Scalar(0.0)));
         assert_eq!(apply(0.25), Some(Scalar(0.75)));
     }
@@ -274,7 +279,7 @@ mod tests {
         let mut merge = Merge::default();
         let red = Colour(Color::new([1.0, 0.0, 0.0]));
         let blue = Colour(Color::new([0.0, 0.5, 1.0]));
-        let mut apply = |blend, a, b| merge.apply(blend, Some(a), a, b, 1.0).unwrap();
+        let mut apply = |blend, a, b| merge.apply(blend, Some(a), || a, b, 1.0).unwrap();
         assert_eq!(apply(Blend::Htp, red, blue), blue);
         assert_eq!(
             apply(Blend::Add, red, blue),
