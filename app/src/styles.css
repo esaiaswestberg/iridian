@@ -102,7 +102,15 @@
 
 /* What has colors of its own. Behind it is black, so this makes it darker. */
 [data-theme='lowLight']
-  :is(.stage-canvas, .stage-labels, .monaco-editor, .timeline-waveform, .area.colors) {
+  :is(
+    .stage-canvas,
+    .stage-labels,
+    .monaco-editor,
+    .timeline-waveform,
+    .area.colors,
+    .swatches,
+    .stage-swatch
+  ) {
   opacity: 0.55;
 }
 
