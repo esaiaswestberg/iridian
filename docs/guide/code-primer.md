@@ -8,15 +8,15 @@ A project is a folder of `.ts` files. Each file can **export** things for other 
 
 ```ts
 // rig.ts
-import { fixture } from '@iridian/sdk'
-import { RgbPar } from '@iridian/fixtures-generic'
+import { fixture } from '@iridian-dmx/sdk'
+import { RgbPar } from '@iridian-dmx/fixtures-generic'
 
 export const par1 = fixture(RgbPar, { id: 'par1', universe: 1, address: 1, mode: '3ch' })
 ```
 
 ```ts
 // controls.ts
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 import { par1 } from './rig'
 
 const main = surface('Main')

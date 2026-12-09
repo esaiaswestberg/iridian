@@ -26,7 +26,7 @@ Turning Show Lock off loads all changes at once, as in Programming mode, so Irid
 
 <!--
 ```ts
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 const main = surface('Main')
 ```

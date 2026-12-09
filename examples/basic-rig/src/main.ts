@@ -1,4 +1,4 @@
-import { group, hsv, select } from '@iridian/sdk'
+import { group, hsv, select } from '@iridian-dmx/sdk'
 import { bar, pars, spots, washes } from './rig'
 
 // The same code works for all fixtures, however they make their colours.

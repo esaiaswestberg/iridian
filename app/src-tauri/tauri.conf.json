@@ -5,7 +5,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm --filter \"@iridian/app...\" build",
+    "beforeBuildCommand": "pnpm --filter \"@iridian-dmx/app...\" build",
     "frontendDist": "../dist"
   },
   "app": {

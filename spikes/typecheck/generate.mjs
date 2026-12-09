@@ -55,7 +55,7 @@ export function generate() {
         lib: ['ES2023'],
         types: [],
         // The SDK's typings ship inside Iridian, so nothing needs installing.
-        paths: { '@iridian/sdk': [`${project}sdk/index.d.ts`] },
+        paths: { '@iridian-dmx/sdk': [`${project}sdk/index.d.ts`] },
       },
       include: ['src'],
     }),
@@ -73,7 +73,7 @@ export function generate() {
     'gobo',
     'focus',
   ]
-  let defs = `import { defineFixture } from '@iridian/sdk'\n`
+  let defs = `import { defineFixture } from '@iridian-dmx/sdk'\n`
   for (let i = 0; i < 24; i++) {
     const channels = (n) =>
       attrs
@@ -85,12 +85,12 @@ export function generate() {
   write('definitions', defs)
   write(
     'surfaces',
-    `import { surface } from '@iridian/sdk'\nexport const main = surface('Main', { grid: [12, 8] })\nexport const master = main.fader('Master', { at: [0, 0] })\nexport const look = main.select('Look', { at: [1, 0], options: ['warm', 'cold'] })\n`,
+    `import { surface } from '@iridian-dmx/sdk'\nexport const main = surface('Main', { grid: [12, 8] })\nexport const master = main.fader('Master', { at: [0, 0] })\nexport const look = main.select('Look', { at: [1, 0], options: ['warm', 'cold'] })\n`,
   )
   let index = ''
   for (let m = 0; m < 47; m++) {
     index += `import './part${m}'\n`
-    let s = `import { computed, effect, fixture, group, sine } from '@iridian/sdk'\nimport { Head${m % 24} } from './definitions'\nimport { look, master } from './surfaces'\n`
+    let s = `import { computed, effect, fixture, group, sine } from '@iridian-dmx/sdk'\nimport { Head${m % 24} } from './definitions'\nimport { look, master } from './surfaces'\n`
     if (m) s += `import { level as before } from './part${m - 1}'\n`
     s += `export const level = computed(() => master.value * ${m ? 'before.value' : '1'})\n`
     for (let g = 0; g < 8; g++)

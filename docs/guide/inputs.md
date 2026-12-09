@@ -19,7 +19,7 @@ A MIDI device is recognised by its exact name, or with `match` by a [regular exp
 
 <!--
 ```ts
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 const main = surface('Main')
 const master = main.fader('Master', { at: [0, 0] })
@@ -29,7 +29,7 @@ const strobe = main.button('Strobe', { at: [2, 0] })
 -->
 
 ```ts
-import { midi } from '@iridian/sdk'
+import { midi } from '@iridian-dmx/sdk'
 
 const apc = midi('APC40')
 
@@ -90,7 +90,7 @@ Iridian supports hot-plugging. A device that is disconnected and reconnected res
 ## OSC
 
 ```ts
-import { osc } from '@iridian/sdk'
+import { osc } from '@iridian-dmx/sdk'
 
 osc('/main/master')                    // signal from the first float argument
 osc('/main/master').bind(master)
@@ -129,7 +129,7 @@ Iridian only listens if the code uses `osc()` or `osc.on()`.
 [Link](https://www.ableton.com/link/) keeps the beat together with other apps on the same network, such as Live, Traktor or Serato.
 
 ```ts
-import { tempo } from '@iridian/sdk'
+import { tempo } from '@iridian-dmx/sdk'
 
 tempo.source = 'link'
 tempo.link.peers         // signal: how many other apps there are
@@ -143,7 +143,7 @@ Iridian follows the tempo and never changes it, as long as there are other apps.
 ## Audio analysis
 
 ```ts
-import { audio } from '@iridian/sdk'
+import { audio } from '@iridian-dmx/sdk'
 
 audio.level          // signal from 0 to 1: how loud it is (RMS)
 audio.bands.low      // signal from 0 to 1, also .mid, .high

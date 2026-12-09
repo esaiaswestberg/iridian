@@ -4,7 +4,7 @@ expression: bar.code().unwrap()
 ---
 // From the Open Fixture Library (MIT licence): https://open-fixture-library.org/acme/spot
 
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 export const PixelBar4 = defineFixture({
   name: 'Pixel Bar 4',

@@ -124,8 +124,8 @@ mod tests {
 
     fn scene(code: &str) -> Value {
         let (_dir, session) = open(&format!(
-            "import * as sdk from '@iridian/sdk'
-import {{ Hazer, ledBar, MovingSpot, MovingWash, RgbPar }} from '@iridian/fixtures-generic'
+            "import * as sdk from '@iridian-dmx/sdk'
+import {{ Hazer, ledBar, MovingSpot, MovingWash, RgbPar }} from '@iridian-dmx/fixtures-generic'
 const {{ fixture }} = sdk
 {code}"
         ));
@@ -164,7 +164,7 @@ fixture(RgbPar, { id: 'par', name: 'Par', patch: '2.101', mode: '3ch' })",
     #[test]
     fn the_scene_has_what_is_on_the_stage() {
         let scene = scene(
-            "import { screen, truss } from '@iridian/sdk/stage'
+            "import { screen, truss } from '@iridian-dmx/sdk/stage'
 screen({ name: 'Wall', position: [0, 4, -7], size: [8, 4.5] })
 truss({ from: [-6, 6, 1], to: [6, 6, 1], profile: 'triangle-30' })
 fixture(Hazer, { id: 'hazer', patch: '1.1', mode: '1ch' })",
@@ -201,8 +201,8 @@ const four = fixture(wall, { id: 'wall', patch: '2.1' })
 const name = ({ x, y, z }) => `${x},${y},${z}`
 for (const f of [bar, four]) for (const c of f.cells) sdk.group(`${c.id}:${name(c.position)}`, [c])";
         let (_dir, session) = open(&format!(
-            "import * as sdk from '@iridian/sdk'
-import {{ ledBar }} from '@iridian/fixtures-generic'
+            "import * as sdk from '@iridian-dmx/sdk'
+import {{ ledBar }} from '@iridian-dmx/fixtures-generic'
 const {{ fixture }} = sdk
 {code}"
         ));

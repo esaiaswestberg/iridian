@@ -4,8 +4,8 @@ A cue stack is the classic console model: an ordered list of looks that you step
 
 <!--
 ```ts
-import { effect, fixture, group, onChange, sine, surface } from '@iridian/sdk'
-import { MovingSpot, MovingWash } from '@iridian/fixtures-generic'
+import { effect, fixture, group, onChange, sine, surface } from '@iridian-dmx/sdk'
+import { MovingSpot, MovingWash } from '@iridian-dmx/fixtures-generic'
 
 const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
 const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.101', mode: '10ch' })])
@@ -18,7 +18,7 @@ const master = main.fader('Master', { at: [2, 0] })
 -->
 
 ```ts
-import { cueStack, cue } from '@iridian/sdk'
+import { cueStack, cue } from '@iridian-dmx/sdk'
 
 export const song1 = cueStack('Song 1', {
   layer: 'cues',

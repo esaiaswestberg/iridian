@@ -228,10 +228,10 @@ importers:
         specifier: ^0.187.0
         version: 0.187.0
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../packages/sdk
       '@tauri-apps/cli':
@@ -258,64 +258,64 @@ importers:
 
   benchmarks/256-universes:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/basic-rig:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/club-show:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/concert-stage:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/first-light:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/midi-controller:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
   examples/timecoded-show:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 
@@ -323,7 +323,7 @@ importers:
 
   packages/fixtures-generic:
     devDependencies:
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../sdk
 

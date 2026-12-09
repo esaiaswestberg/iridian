@@ -110,7 +110,7 @@ impl Rig {
 /// `moving` is set by a function that works.
 fn full(code: &str) -> String {
     format!(
-        "import {{ fixture, group, universe }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+        "import {{ fixture, group, universe }} from '@iridian-dmx/sdk'; import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'
 const [moving, bad, marker] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, universe: 1, address: n }}))
 moving.dimmer.set(({{ time }}) => time % 1)
 let n = 0

@@ -18,7 +18,8 @@ const CONFIG: &str = "tsconfig.json";
 /// It takes far less.
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
-/// `paths` makes the app's own typings win over those in `node_modules`.
+/// `paths` makes the app's own typings win over those in `node_modules`. The old names, `@iridian/...`, are
+/// there for projects written before the packages were renamed (see ADR-0025).
 const BASE_CONFIG_TEXT: &str = r#"// Iridian overwrites this file.
 {
   "compilerOptions": {
@@ -32,6 +33,9 @@ const BASE_CONFIG_TEXT: &str = r#"// Iridian overwrites this file.
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
+      "@iridian-dmx/sdk": ["./types/sdk/index.d.ts"],
+      "@iridian-dmx/sdk/stage": ["./types/sdk/stage.d.ts"],
+      "@iridian-dmx/fixtures-generic": ["./types/fixtures-generic/index.d.ts"],
       "@iridian/sdk": ["./types/sdk/index.d.ts"],
       "@iridian/sdk/stage": ["./types/sdk/stage.d.ts"],
       "@iridian/fixtures-generic": ["./types/fixtures-generic/index.d.ts"],

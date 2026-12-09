@@ -1,4 +1,4 @@
-import { transport } from '@iridian/sdk'
+import { transport } from '@iridian-dmx/sdk'
 import { song } from './looks'
 import * as surface from './surface'
 import './timeline'

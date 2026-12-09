@@ -1,4 +1,4 @@
-import { cue, cueStack } from '@iridian/sdk'
+import { cue, cueStack } from '@iridian-dmx/sdk'
 import { shimmer, sway, wave } from './effects'
 import { bars, pars, spots, washes } from './rig'
 

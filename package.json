@@ -12,7 +12,7 @@
     "typecheck": "pnpm -r typecheck && node scripts/check-guides.js",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
-    "tauri": "pnpm --filter @iridian/app tauri"
+    "tauri": "pnpm --filter @iridian-dmx/app tauri"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

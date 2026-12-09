@@ -76,7 +76,7 @@ const PAR: &str = r#"{
 #[test]
 fn imported_fixtures_are_typed() {
     let project = Project::new(
-        "import { fixture } from '@iridian/sdk'
+        "import { fixture } from '@iridian-dmx/sdk'
 import { Par1 } from '@fixtures/json/acme/par-1'
 const a = fixture(Par1, { id: 'a', patch: '1.1', mode: '2ch' })
 a.dimmer.set(1)
@@ -121,7 +121,7 @@ fn edits_are_not_overwritten_unseen() {
 fn no_code_gets_in() {
     let project = Project::new(
         "import * as all from '@fixtures/json/throw-new-error/throw-new-error'
-import { fixture } from '@iridian/sdk'
+import { fixture } from '@iridian-dmx/sdk'
 const [definition, ...more] = Object.values(all)
 if (!definition || more.length > 0) throw new Error('more than one export')
 const modes = Object.keys(definition.modes)

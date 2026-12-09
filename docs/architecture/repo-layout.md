@@ -23,9 +23,9 @@ iridian/
 │   ├── src-tauri/             # iridian-app crate (Tauri)
 │   └── src/                   # web UI
 ├── packages/
-│   ├── sdk/                   # @iridian/sdk
-│   ├── create/                # @iridian/create
-│   └── fixtures-generic/      # @iridian/fixtures-generic
+│   ├── sdk/                   # @iridian-dmx/sdk
+│   ├── create/                # @iridian-dmx/create
+│   └── fixtures-generic/      # @iridian-dmx/fixtures-generic
 ├── examples/                  # example show projects (also used as integration tests)
 ├── benchmarks/                # large projects, and how fast the engine is
 ├── docs/

@@ -65,9 +65,9 @@ TypeScript packages:
 
 | Package | Purpose |
 |---|---|
-| `@iridian/sdk` | User-facing API typings, plus the JS side of the runtime |
-| `@iridian/create` | Project scaffolding |
-| `@iridian/fixtures-generic` | Generic dimmer, RGB(W/A), and so on |
+| `@iridian-dmx/sdk` | User-facing API typings, plus the JS side of the runtime |
+| `@iridian-dmx/create` | Project scaffolding |
+| `@iridian-dmx/fixtures-generic` | Generic dimmer, RGB(W/A), and so on |
 | `app/` (private) | The web UI |
 
 ## Data flow for one frame

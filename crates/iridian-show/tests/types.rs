@@ -74,6 +74,34 @@ fn projects_get_what_editors_need() {
     assert_eq!(config, mine);
 }
 
+/// Projects written before the packages were renamed (ADR-0025) import `@iridian/...`.
+#[test]
+fn the_old_package_names_are_checked_too() {
+    let rig = Rig::new("a.dimmer.set(1)");
+    rig.save_file(
+        "src/old.ts",
+        "import { fixture } from '@iridian/sdk'
+import { truss } from '@iridian/sdk/stage'
+import { Dimmer } from '@iridian/fixtures-generic'
+export const ok = [fixture, truss, Dimmer]
+export const wrong: number = truss",
+    );
+    let session = rig.open_with(type_checked());
+    rig.wait("output", |values| values[0] == 255);
+    rig.wait("the mistake", |_| !rig.messages(LogLevel::Warn).is_empty());
+    let warnings = rig.messages(LogLevel::Warn);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("src/old.ts:5:14: Type '"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[0].contains("is not assignable to type 'number'"),
+        "{warnings:?}"
+    );
+    assert_eq!(session.type_errors().len(), 1);
+}
+
 #[test]
 fn checking_types_does_not_delay_the_output() {
     let rig = Rig::new("a.dimmer.set(1)");

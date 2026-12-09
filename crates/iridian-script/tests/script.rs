@@ -185,7 +185,7 @@ fn imports_are_found() {
         (
             "src/main.ts",
             "
-            import '@iridian/sdk'
+            import '@iridian-dmx/sdk'
             import { a } from './a'
             import { b } from './b.js'
             import { c } from './c'
@@ -235,10 +235,51 @@ fn imports_are_found() {
     assert!(project.logged()[0].ends_with("a b c d par main nested sub"));
 }
 
+/// Projects and packages written before the packages were renamed (ADR-0025) import `@iridian/...`.
+#[test]
+fn the_old_package_names_still_work() {
+    let project = Project::new(&[
+        (
+            "src/main.ts",
+            "import * as sdk from '@iridian/sdk'
+            import * as renamed from '@iridian-dmx/sdk'
+            import { Dimmer } from '@iridian/fixtures-generic'
+            import { Dimmer as Same } from '@iridian-dmx/fixtures-generic'
+            import { stage } from '@iridian/sdk/stage'
+            import { Spot } from '@acme/fixtures'
+            sdk.fixture(Dimmer, { id: 'a', patch: '1.1' })
+            renamed.fixture(Spot, { id: 'b', patch: '1.2', mode: '1ch' })
+            stage.floor({ width: 12, depth: 8 })
+            console.log(sdk === renamed, Dimmer === Same)",
+        ),
+        (
+            "node_modules/@acme/fixtures/package.json",
+            r#"{ "iridian": { "fixtures": "./index.js", "sdk": "*" } }"#,
+        ),
+        (
+            "node_modules/@acme/fixtures/index.js",
+            "import { defineFixture } from '@iridian/sdk'
+            export const Spot = defineFixture({
+                name: 'Spot', manufacturer: 'Acme', shape: 'par',
+                modes: { '1ch': [{ name: 'Dimmer', attribute: 'dimmer' }] },
+            })",
+        ),
+    ]);
+    let declarations = project.load().unwrap().declarations;
+    assert_eq!(project.log.lock().unwrap()[0].message, "true true");
+    let ids: Vec<_> = declarations
+        .fixtures
+        .iter()
+        .map(|f| f.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+    assert_eq!(declarations.stage.len(), 1);
+}
+
 /// A package with a fixture, and a project that uses it.
 fn package(manifest: &str, model: &str) -> Project {
     let code = format!(
-        "import {{ defineFixture }} from '@iridian/sdk'
+        "import {{ defineFixture }} from '@iridian-dmx/sdk'
         export const Spot = defineFixture({{
             name: 'Spot', manufacturer: 'Acme', shape: 'par', physical: {{ model: '{model}' }},
             modes: {{ '1ch': [{{ name: 'Dimmer', attribute: 'dimmer' }}] }},
@@ -247,7 +288,7 @@ fn package(manifest: &str, model: &str) -> Project {
     Project::new(&[
         (
             "src/main.ts",
-            "import { fixture } from '@iridian/sdk'
+            "import { fixture } from '@iridian-dmx/sdk'
             import { Spot } from '@acme/fixtures'
             fixture(Spot, { id: 'a', patch: '1.1', mode: '1ch' })",
         ),
@@ -369,7 +410,7 @@ fn all_kinds_of_errors_are_located() {
         ),
         ("await new Promise(() => {})", "never"),
         (
-            "import { nope } from '@iridian/sdk'\nnope()",
+            "import { nope } from '@iridian-dmx/sdk'\nnope()",
             "src/main.ts:1:10: SyntaxError: ",
         ),
         (
@@ -459,7 +500,7 @@ fn unchanged_files_are_not_transpiled_again() {
 #[test]
 fn the_sdk_declares_what_the_show_is() {
     let code = "
-import { output, universe } from '@iridian/sdk'
+import { output, universe } from '@iridian-dmx/sdk'
 universe(1).channel(2).set(100)
 universe(1).channel(2).set(128)
 universe(7).channel(512).set(999)
@@ -528,7 +569,7 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
         ),
     ] {
         let code = format!(
-            "import {{ fixture, universe }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'\n{code}"
+            "import {{ fixture, universe }} from '@iridian-dmx/sdk'; import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'\n{code}"
         );
         let error = error(&[("src/main.ts", &code)]);
         assert!(error.starts_with("src/main.ts:2:"), "{error}");
@@ -539,7 +580,7 @@ fn the_sdk_rejects_nonsense_where_it_was_written() {
 #[test]
 fn colours_can_be_written_in_several_ways() {
     let logged = run("
-        import { color, hsv, kelvin, mix, rgb, type Color } from '@iridian/sdk'
+        import { color, hsv, kelvin, mix, rgb, type Color } from '@iridian-dmx/sdk'
         const show = ({ red, green, blue }: Color) =>
             console.log([red, green, blue].map((x) => x.toFixed(2)).join(' '))
         show(color('red'))
@@ -595,7 +636,7 @@ fn colours_can_be_written_in_several_ways() {
             "There is no emitter 'beige'",
         ),
     ] {
-        let code = format!("import {{ color, rgb }} from '@iridian/sdk'\n{code}");
+        let code = format!("import {{ color, rgb }} from '@iridian-dmx/sdk'\n{code}");
         let error = error(&[("src/main.ts", &code)]);
         assert!(error.starts_with("src/main.ts:2:"), "{error}");
         assert!(error.contains(expected), "{error}");
@@ -605,9 +646,9 @@ fn colours_can_be_written_in_several_ways() {
 #[test]
 fn things_can_be_on_the_stage() {
     let code = "
-import { defineFixture, fixture } from '@iridian/sdk'
-import { Dimmer } from '@iridian/fixtures-generic'
-import { deck, model, screen, stage, truss } from '@iridian/sdk/stage'
+import { defineFixture, fixture } from '@iridian-dmx/sdk'
+import { Dimmer } from '@iridian-dmx/fixtures-generic'
+import { deck, model, screen, stage, truss } from '@iridian-dmx/sdk/stage'
 stage.floor({ width: 12, depth: 8 })
 deck({ name: 'Riser', position: [0, 0, -2], size: [4, 0.6, 2] })
 stage.box({ position: [5, 0, 0], rotation: [0, 45, 0], size: [1, 2, 1] })
@@ -716,9 +757,9 @@ fn mistakes_on_the_stage_are_explained() {
         ),
     ] {
         let code = format!(
-            "import {{ fixture }} from '@iridian/sdk'
-import {{ Dimmer }} from '@iridian/fixtures-generic'
-import {{ stage }} from '@iridian/sdk/stage'
+            "import {{ fixture }} from '@iridian-dmx/sdk'
+import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'
+import {{ stage }} from '@iridian-dmx/sdk/stage'
 const front = stage.truss({{ from: [0, 5, 0], to: [1, 5, 0] }})
 {code}"
         );
@@ -731,8 +772,8 @@ const front = stage.truss({{ from: [0, 5, 0], to: [1, 5, 0] }})
 #[test]
 fn fixtures_have_a_place_on_the_stage() {
     let code = "
-import { fixture, type Vector } from '@iridian/sdk'
-import { Dimmer } from '@iridian/fixtures-generic'
+import { fixture, type Vector } from '@iridian-dmx/sdk'
+import { Dimmer } from '@iridian-dmx/fixtures-generic'
 let n = 0
 const at = (position?: any, rotation?: any) =>
     fixture(Dimmer, { id: `f${++n}`, universe: n, address: 1, position, rotation })
@@ -793,7 +834,7 @@ console.log(named.name, named.tags, at().name, named.position)";
         ),
     ] {
         let code = format!(
-            "import {{ fixture }} from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+            "import {{ fixture }} from '@iridian-dmx/sdk'; import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'
 fixture(Dimmer, {{ id: 'a', patch: '1.1', {option} }} as any)"
         );
         let result = Project::new(&[("src/main.ts", &code)]).load();
@@ -804,7 +845,7 @@ fixture(Dimmer, {{ id: 'a', patch: '1.1', {option} }} as any)"
 
 #[test]
 fn fixture_definitions_are_checked_where_they_are_written() {
-    let code = "import { defineFixture } from '@iridian/sdk'
+    let code = "import { defineFixture } from '@iridian-dmx/sdk'
 
 const Par = defineFixture({
   name: 'Par',
@@ -837,7 +878,7 @@ fn the_examples_load() {
 #[test]
 fn attributes_can_be_set_and_read() {
     let code = "
-        import { color, defineFixture, fixture } from '@iridian/sdk'
+        import { color, defineFixture, fixture } from '@iridian-dmx/sdk'
         const Spot = defineFixture({
             name: 'Spot', manufacturer: 'Test', shape: 'moving-head',
             modes: { a: [
@@ -909,7 +950,7 @@ fn attributes_can_be_set_and_read() {
 fn turning_too_far_is_only_mentioned_once() {
     let project = Project::new(&[(
         "src/main.ts",
-        "import { defineFixture, fixture } from '@iridian/sdk'
+        "import { defineFixture, fixture } from '@iridian-dmx/sdk'
 const Head = defineFixture({
   name: 'Head', manufacturer: 'Test', shape: 'moving-head', physical: { panRange: 360 },
   modes: { a: [{ name: 'Pan', attribute: 'pan' }, { name: 'Tilt', attribute: 'tilt' }] },
@@ -940,7 +981,7 @@ head.pan.set(500)",
 #[test]
 fn cells_are_like_fixtures() {
     let code = "
-import { defineFixture, fixture } from '@iridian/sdk'
+import { defineFixture, fixture } from '@iridian-dmx/sdk'
 const cell = (cell: number) => [
   { name: `R${cell}`, attribute: 'color.red', cell },
   { name: `Iris ${cell}`, attribute: 'iris', cell },
@@ -1020,7 +1061,7 @@ try { first.raw(3) } catch (e) { console.log((e as Error).message) }
 /// Loads a script with three dimmers, and returns what it logs.
 fn with_rig(code: &str) -> std::result::Result<(Loaded, Vec<String>), String> {
     let code = format!(
-        "import {{ fixture, group, defineFixture }} from '@iridian/sdk'; import {{ Dimmer, RgbPar, ledBar }} from '@iridian/fixtures-generic'
+        "import {{ fixture, group, defineFixture }} from '@iridian-dmx/sdk'; import {{ Dimmer, RgbPar, ledBar }} from '@iridian-dmx/fixtures-generic'
 const [a, b, c] = ['a', 'b', 'c'].map((id, i) => fixture(Dimmer, {{ id, universe: 1, address: i + 1 }}))
 const par = fixture(RgbPar, {{ id: 'par', patch: '1.11', mode: '3ch' }})
 const ids = (group: any) => console.log([...group].map((f) => f.id).join(' '))
@@ -1124,7 +1165,7 @@ fn groups_that_make_no_sense_are_rejected() {
 #[test]
 fn fixtures_can_be_selected() {
     let (_, logged) = with_rig(
-        "import { select } from '@iridian/sdk'
+        "import { select } from '@iridian-dmx/sdk'
 const [d] = [1].map(() => fixture(Dimmer, { id: 'd', patch: '1.4', tags: ['x', 'y'], position: [1, 5, 0] }))
 fixture(RgbPar, { id: 'e', patch: '1.21', mode: '3ch', tags: ['x'], position: [-1, 3, 0] })
 const bar = fixture(ledBar(2), { id: 'bar', patch: '1.31', mode: 'rgb', tags: ['y'] })
@@ -1175,7 +1216,7 @@ for (const wrong of [{ tags: 'x' }, { has: 'colour' }, { tag: 5 }, { region: { x
 #[test]
 fn selections_include_what_is_added_later() {
     let (loaded, _) = with_rig(
-        "import { select } from '@iridian/sdk'
+        "import { select } from '@iridian-dmx/sdk'
 const tagged = select({ tag: 'x', has: 'dimmer' })
 tagged.dimmer.set(0.1)
 const some = group('some', [a, tagged])
@@ -1202,7 +1243,7 @@ select({ tag: 'x', has: 'dimmer' }).where((f) => f.id === 'd')",
 #[test]
 fn groups_can_be_put_in_order() {
     let (loaded, logged) = with_rig(
-        "import { select } from '@iridian/sdk'
+        "import { select } from '@iridian-dmx/sdk'
 const at = (id: string, address: number, x: number, y: number, z: number, universe = 2) =>
   fixture(Dimmer, { id, universe, address, position: [x, y, z] })
 const g = group('g', [at('p', 9, 1, 0, 0), at('q', 1, -2, 0, 3), at('r', 5, 0, 0, -1), at('s', 1, 3, 0, 1, 1)])
@@ -1264,7 +1305,7 @@ select({ has: 'pan' }).mirrored().pan.set(1)",
 fn surfaces_are_declared() {
     let files = [(
         "src/main.ts",
-        "import { surface } from '@iridian/sdk'
+        "import { surface } from '@iridian-dmx/sdk'
 const main = surface('Main', { grid: [4, 3], color: '#7a3cff' })
   main.label('Washes', { at: [1, 2], size: [2, 1] })
 surface('Plain')",
@@ -1292,7 +1333,7 @@ fn nonsense_surfaces_are_errors() {
         ("surface('')", "A surface's name must be a string, not \"\""),
         (
             "surface('A'); surface('A')",
-            "There is already a surface named 'A', at src/main.ts:1:41",
+            "There is already a surface named 'A', at src/main.ts:1:45",
         ),
         (
             "surface('A', { grid: [0, 1] })",
@@ -1323,7 +1364,7 @@ fn nonsense_surfaces_are_errors() {
             "A control on surface 'A' needs a label, not undefined",
         ),
     ] {
-        let code = format!("import {{ surface }} from '@iridian/sdk'; {code}");
+        let code = format!("import {{ surface }} from '@iridian-dmx/sdk'; {code}");
         let error = error(&[("src/main.ts", &code)]);
         assert!(error.contains(expected), "{error}");
     }

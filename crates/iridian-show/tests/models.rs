@@ -12,7 +12,7 @@ use iridian_show::{ModelState, Session, SessionOptions};
 
 const TRIANGLE: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 const TWO: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 3 2 1\n";
-const CODE: &str = "import { model } from '@iridian/sdk/stage'
+const CODE: &str = "import { model } from '@iridian-dmx/sdk/stage'
 model('venue.obj', { scale: 0.5, up: 'z' })
 a.dimmer.set(1)";
 
@@ -190,7 +190,7 @@ fn a_large_model_does_not_delay_the_output() {
 #[test]
 fn fixtures_can_have_models() {
     let rig = Rig::new(
-        "import { defineFixture, fixture } from '@iridian/sdk'
+        "import { defineFixture, fixture } from '@iridian-dmx/sdk'
 const Own = defineFixture({
   name: 'Own', manufacturer: 'Test', shape: 'par', physical: { model: './own.obj' },
   modes: { '1ch': [{ name: 'Dimmer', attribute: 'dimmer' }] },

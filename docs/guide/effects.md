@@ -9,8 +9,8 @@ Both write into **layers**, which the engine merges every frame. [club-show](htt
 
 <!--
 ```ts
-import { fixture, gen, group, surface } from '@iridian/sdk'
-import { ledBar, MovingWash } from '@iridian/fixtures-generic'
+import { fixture, gen, group, surface } from '@iridian-dmx/sdk'
+import { ledBar, MovingWash } from '@iridian-dmx/fixtures-generic'
 
 const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
 const bars = group('bars', [fixture(ledBar(8), { id: 'bar1', patch: '1.101', mode: 'rgb' })])
@@ -28,7 +28,7 @@ const tapButton = main.button('Tap', { at: [4, 0], mode: 'trigger' })
 A generator produces a value from `(time, beat, index, count)`:
 
 ```ts
-import { sine, square, saw, ramp, triangle, random, noise, steps } from '@iridian/sdk'
+import { sine, square, saw, ramp, triangle, random, noise, steps } from '@iridian-dmx/sdk'
 
 sine({ bpm: 120 })                         // 0..1, one cycle per beat
 sine({ beats: 4, from: 0.2, to: 1 })       // one cycle per 4 beats
@@ -85,7 +85,7 @@ Operators apply in the order that you write them. `sine().fan().reverse()` moves
 `effect()` wraps generators so they can be started, stopped, faded and controlled:
 
 ```ts
-import { effect } from '@iridian/sdk'
+import { effect } from '@iridian-dmx/sdk'
 
 const wave = effect('Wave', {
   target: washes.leftToRight(),
@@ -121,7 +121,7 @@ Iridian runs effects, so they carry on if your code hangs, and when you save it:
 There is one global tempo, `tempo`, which is a signal: its value is in beats per minute. It starts at 120. Generators use it unless they are given their own `bpm`.
 
 ```ts
-import { tempo } from '@iridian/sdk'
+import { tempo } from '@iridian-dmx/sdk'
 
 tempo.bpm = 128                    // or a signal, such as a fader
 tapButton.onPress(() => tempo.tap())
@@ -145,7 +145,7 @@ Effects can also have a tempo of their own, e.g. `bpm: speedFader`. At 0, they f
 Every write to an attribute goes into a layer. Layers are merged from lowest to highest priority.
 
 ```ts
-import { layer } from '@iridian/sdk'
+import { layer } from '@iridian-dmx/sdk'
 
 layer('fx', { blend: 'ltp' })
 const strobe = layer('strobe', { priority: 50, blend: 'override' })
@@ -191,7 +191,7 @@ dim.level = fader
 The **grand master** dims everything, after all layers:
 
 ```ts
-import { output } from '@iridian/sdk'
+import { output } from '@iridian-dmx/sdk'
 
 output.grandMaster = master
 ```

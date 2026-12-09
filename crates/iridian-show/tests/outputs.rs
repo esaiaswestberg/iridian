@@ -77,8 +77,8 @@ fn sacn(packet: &[u8]) -> Option<&[u8]> {
 }
 
 fn save(project: &Path, code: &str) {
-    let imports = "import { fixture } from '@iridian/sdk'
-import { Dimmer } from '@iridian/fixtures-generic'
+    let imports = "import { fixture } from '@iridian-dmx/sdk'
+import { Dimmer } from '@iridian-dmx/fixtures-generic'
 const front = fixture(Dimmer, { id: 'front', universe: 1, address: 1 })";
     let code = format!("{imports}\n{code}");
     fs::write(project.join("src/main.ts"), code).unwrap();
@@ -177,7 +177,7 @@ fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
     a.expect(level(128));
 
     // From code, only once it has loaded.
-    let code = "import { output } from '@iridian/sdk'\noutput.blackout()";
+    let code = "import { output } from '@iridian-dmx/sdk'\noutput.blackout()";
     save(project, &format!("{code}\nthrow 1"));
     assert!(a.count(level(128)) >= 30);
     assert!(!session.blackout());
@@ -185,7 +185,7 @@ fn blackout_sends_zeros_and_disabled_outputs_send_nothing() {
     a.expect(level(0));
     save(
         project,
-        "import { output } from '@iridian/sdk'\noutput.blackout(false)\nfront.dimmer.set(1)",
+        "import { output } from '@iridian-dmx/sdk'\noutput.blackout(false)\nfront.dimmer.set(1)",
     );
     a.expect(level(255));
 }
@@ -321,7 +321,7 @@ fn many_sacn_universes_are_announced() {
             {{ "type": "sacn", "universes": "1-2000", "host": "127.0.0.1", "port": {port} }} ] }}"#
     );
     fs::write(project.join("iridian.json"), manifest).unwrap();
-    let code = "import { universe } from '@iridian/sdk'
+    let code = "import { universe } from '@iridian-dmx/sdk'
 for (let i = 1; i <= 1000; i++) universe(i).channel(1).set(1)";
     fs::write(project.join("src/main.ts"), code).unwrap();
     settle();

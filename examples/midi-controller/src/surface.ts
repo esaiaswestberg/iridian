@@ -1,4 +1,4 @@
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 const main = surface('Main', { grid: [8, 5] })
 

@@ -1,4 +1,4 @@
-import { box, deck, model, screen, stage, truss } from '@iridian/sdk/stage'
+import { box, deck, model, screen, stage, truss } from '@iridian-dmx/sdk/stage'
 
 // Metres to the audience's right, up, and towards the audience. The front edge of the stage is at 0.
 stage.floor({ width: 14, depth: 8 })

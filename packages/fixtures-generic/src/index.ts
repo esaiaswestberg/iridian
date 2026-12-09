@@ -1,4 +1,4 @@
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 const dimmer = { name: 'Dimmer', attribute: 'dimmer' } as const
 const red = { name: 'Red', attribute: 'color.red' } as const

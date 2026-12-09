@@ -26,7 +26,7 @@ pub fn generate(definition: &FixtureDefinition, about: &[String]) -> Result<Stri
     if !about.is_empty() {
         code.push('\n');
     }
-    code.push_str("import { defineFixture } from '@iridian/sdk'\n\n");
+    code.push_str("import { defineFixture } from '@iridian-dmx/sdk'\n\n");
     let start = format!(
         "export const {} = defineFixture(",
         export_name(&definition.name)
@@ -306,7 +306,7 @@ mod tests {
         let code = generate(&spot, &about).unwrap();
         let expected = r#"// From somewhere.
 
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 export const Spot250 = defineFixture({
   name: 'Spot 250',

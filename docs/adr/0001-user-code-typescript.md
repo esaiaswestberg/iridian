@@ -9,7 +9,7 @@ Shows, fixtures, controls and effects are authored as code. The language must be
 
 ## Decision
 
-User code is **TypeScript**, executed as ES modules. The SDK is published as typed `@iridian/sdk`. Fixture libraries are distributed as TypeScript/npm packages.
+User code is **TypeScript**, executed as ES modules. The SDK is published as typed `@iridian-dmx/sdk` (its scope is chosen in [ADR-0025](0025-npm-scope.md)). Fixture libraries are distributed as TypeScript/npm packages.
 
 ## Consequences
 

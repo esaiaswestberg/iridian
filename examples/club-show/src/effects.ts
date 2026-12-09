@@ -1,4 +1,4 @@
-import { effect, layer, sine, square } from '@iridian/sdk'
+import { effect, layer, sine, square } from '@iridian-dmx/sdk'
 import { all, bars, washes } from './rig'
 import { fxLevel, speed } from './surface'
 

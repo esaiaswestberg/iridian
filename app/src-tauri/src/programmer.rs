@@ -357,7 +357,7 @@ fn code(show: &ShowGraph, programmed: &Programmed, parts: &[String]) -> String {
     lines.sort_by_key(|(attribute, ..)| *attribute);
     let uses_rgb = lines.iter().any(|(.., text, _)| text.starts_with("rgb("));
     let rgb = if uses_rgb { "rgb, " } else { "" };
-    let mut code = format!("import {{ {rgb}select }} from '@iridian/sdk'\n\n");
+    let mut code = format!("import {{ {rgb}select }} from '@iridian-dmx/sdk'\n\n");
     for (attribute, cells, text, names) in lines {
         let ids: Vec<_> = names.iter().map(|name| quote(name)).collect();
         let ids = match &ids[..] {
@@ -380,8 +380,8 @@ mod tests {
     use super::*;
     use crate::fixtures::tests::open;
 
-    const CODE: &str = "import { fixture } from '@iridian/sdk'
-import { ledBar, MovingSpot, RgbwPar } from '@iridian/fixtures-generic'
+    const CODE: &str = "import { fixture } from '@iridian-dmx/sdk'
+import { ledBar, MovingSpot, RgbwPar } from '@iridian-dmx/fixtures-generic'
 for (const n of [1, 2]) fixture(RgbwPar, { id: `par${n}`, patch: `1.${n * 10}`, mode: '5ch' })
 fixture(MovingSpot, { id: 'spot', patch: '2.11' })
 fixture(ledBar(2), { id: 'bar', patch: '1.101', mode: 'rgb' })";
@@ -423,7 +423,7 @@ fixture(ledBar(2), { id: 'bar', patch: '1.101', mode: 'rgb' })";
         let exported = code(&show, &programmed, &[]);
         assert_eq!(
             exported,
-            "import { rgb, select } from '@iridian/sdk'
+            "import { rgb, select } from '@iridian-dmx/sdk'
 
 select({ id: ['par1', 'par2', 'spot'], has: 'dimmer' }).dimmer.set(0.5)
 select({ id: 'bar.cells[1]', has: 'dimmer', cells: true }).dimmer.set(1)
@@ -435,7 +435,7 @@ select({ id: 'spot', has: 'gobo' }).gobo.set('Stars')
         );
         assert_eq!(
             code(&show, &programmed, &parts(&["par1"])),
-            "import { select } from '@iridian/sdk'
+            "import { select } from '@iridian-dmx/sdk'
 
 select({ id: 'par1', has: 'dimmer' }).dimmer.set(0.5)
 "

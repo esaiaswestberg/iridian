@@ -278,8 +278,8 @@ mod tests {
     #[test]
     fn frames_say_what_lights_do() {
         let (_dir, session) = open(
-            "import { color, fixture, output } from '@iridian/sdk'
-import { Hazer, ledBar, MovingSpot, MovingWash, RgbPar } from '@iridian/fixtures-generic'
+            "import { color, fixture, output } from '@iridian-dmx/sdk'
+import { Hazer, ledBar, MovingSpot, MovingWash, RgbPar } from '@iridian-dmx/fixtures-generic'
 const wash = fixture(MovingWash, { id: 'wash', patch: '1.1' })
 const bar = fixture(ledBar(2), { id: 'bar', patch: '1.101', mode: 'rgb' })
 const spot = fixture(MovingSpot, { id: 'spot', patch: '1.201' })
@@ -332,8 +332,8 @@ output.grandMaster = 0.5",
     #[test]
     fn raw_channels_show() {
         let (_dir, session) = open(
-            "import { fixture, universe } from '@iridian/sdk'
-import { ledBar, RgbPar } from '@iridian/fixtures-generic'
+            "import { fixture, universe } from '@iridian-dmx/sdk'
+import { ledBar, RgbPar } from '@iridian-dmx/fixtures-generic'
 const par = fixture(RgbPar, { id: 'par', patch: '1.1', mode: '4ch' })
 const bar = fixture(ledBar(2), { id: 'bar', patch: '1.11', mode: 'rgb' })
 const other = fixture(RgbPar, { id: 'other', patch: '2.1', mode: '4ch' })
@@ -356,7 +356,7 @@ universe(2).channel(5).set(255)",
     #[test]
     fn cells_share_what_their_fixture_has() {
         let (_dir, session) = open(
-            "import { defineFixture, fixture } from '@iridian/sdk'
+            "import { defineFixture, fixture } from '@iridian-dmx/sdk'
 const dimmers = [0, 1].map((cell) => ({ name: `D${cell}`, attribute: 'dimmer', cell }))
 const Blinder = defineFixture({ name: 'B', manufacturer: 'T', shape: 'blinder', cells: { columns: 2, spacing: 1 },
   modes: { a: [{ name: 'D', attribute: 'dimmer' }, { name: 'C', attribute: 'color.cyan' }, { name: 'M', attribute: 'color.magenta' }, { name: 'Y', attribute: 'color.yellow' }, ...dimmers] } } as any)

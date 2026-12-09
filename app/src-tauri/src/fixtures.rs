@@ -235,8 +235,8 @@ pub mod tests {
     #[test]
     fn fixtures_and_groups_are_listed_with_their_values() {
         let (_dir, session) = open(
-            "import { fixture, group } from '@iridian/sdk'
-import { ledBar, MovingSpot, RgbwPar } from '@iridian/fixtures-generic'
+            "import { fixture, group } from '@iridian-dmx/sdk'
+import { ledBar, MovingSpot, RgbwPar } from '@iridian-dmx/fixtures-generic'
 const par = fixture(RgbwPar, { id: 'par', patch: '1.1', mode: '5ch', tags: ['front'] })
 const spot = fixture(MovingSpot, { id: 'spot', patch: '2.11', position: [1, 5, 0] })
 const bar = fixture(ledBar(2), { id: 'bar', patch: '1.101', mode: 'rgb' })

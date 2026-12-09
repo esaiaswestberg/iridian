@@ -1,5 +1,5 @@
-import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
-import { fixture, group } from '@iridian/sdk'
+import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian-dmx/fixtures-generic'
+import { fixture, group } from '@iridian-dmx/sdk'
 
 // Four pars along the front, declared in the order of their cables rather than from left to right.
 export const pars = group(
