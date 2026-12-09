@@ -1,0 +1,68 @@
+name: Pick a runner
+
+# Called by the other workflows to choose where their macOS jobs run: on our own runners if the run is the
+# repository owner's own code and one of those runners is online, otherwise on GitHub's. Code from forks
+# never runs on our own runners, as the release job runs there with the signing keys. See docs/runners.md.
+
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: The label of our own runners for this job; empty for GitHub's
+        type: string
+        default: ''
+      fallback:
+        description: GitHub's runner to use otherwise
+        type: string
+        default: macos-latest
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        description: A token that may read the repository's runners (Administration, read-only)
+        required: false
+    outputs:
+      runner:
+        description: The runner to use
+        value: ${{ jobs.pick.outputs.runner }}
+
+permissions: {}
+
+jobs:
+  pick:
+    name: Pick a runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          LABEL: ${{ inputs.label }}
+          FALLBACK: ${{ inputs.fallback }}
+          # Pushed by the owner, and for a pull request from a branch of this repository, not of a fork:
+          # pushing to a fork's pull request makes the owner the actor, but its commits stay the fork's.
+          OWN: >-
+            ${{ github.actor == github.repository_owner && (github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name == github.repository) }}
+          TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        run: |
+          runner=$FALLBACK
+          if [ -z "$LABEL" ]; then
+            echo "No label is set for our own runners, so: $FALLBACK"
+          elif [ "$OWN" != true ]; then
+            echo "Not the owner's own code, so: $FALLBACK"
+          elif [ -z "$TOKEN" ]; then
+            echo "::warning::RUNNER_STATUS_TOKEN is not set, so our own runners cannot be checked: $FALLBACK"
+          elif ! online=$(curl -fsS --max-time 20 -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" |
+            jq --arg label "$LABEL" \
+              '[.runners[] | select(.status == "online" and any(.labels[]; .name == $label))] | length'); then
+            echo "::warning::Could not ask GitHub about our own runners, so: $FALLBACK"
+          elif [ "$online" -gt 0 ]; then
+            echo "$online of our own runners with the label $LABEL online, so: $LABEL"
+            runner=$LABEL
+          else
+            echo "None of our own runners with the label $LABEL is online, so: $FALLBACK"
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"

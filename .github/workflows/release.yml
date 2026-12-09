@@ -15,11 +15,18 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
+  # Our own runners when one is online, otherwise GitHub's (docs/runners.md).
+  runner:
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      label: ${{ vars.RELEASE_RUNNER }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   macos:
     name: macOS
-    # GitHub's runners, unless the repository variable RELEASE_RUNNER names the label of one of your own
-    # (see docs/releasing.md).
-    runs-on: ${{ vars.RELEASE_RUNNER || 'macos-latest' }}
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 180
     environment: release
     permissions:

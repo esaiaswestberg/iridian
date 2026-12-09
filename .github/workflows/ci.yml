@@ -13,9 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Our own runners for the owner's own code when one is online, otherwise GitHub's (docs/runners.md).
+  runner:
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      label: ${{ vars.CI_RUNNER }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   rust:
     name: Rust
-    runs-on: macos-latest
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +56,8 @@ jobs:
 
   typescript:
     name: TypeScript
-    runs-on: macos-latest
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
