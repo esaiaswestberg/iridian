@@ -81,7 +81,7 @@ GitHub's macOS runners are sometimes backed up for hours. The release workflow c
 - It runs as a standard macOS user of its own, hidden from the login window, which cannot read your home folder or your keychain.
 - It has only the label `iridian-release`, and none of the default ones (`self-hosted`, `macOS`, `ARM64`), so no other workflow, and no pull request that changes one, can pick it.
 - Workflows from pull requests by outside contributors only run once you approve them: Settings → Actions → General, or `gh api -X PUT repos/esaiaswestberg/iridian/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors`.
-- It is started by hand for a release, and stopped afterwards, rather than installed as a service.
+- It only runs the release job, which only runs for tags `v*`; otherwise it waits. Start it by hand for a release, or keep it running whenever the Mac is on (below). Stop it while measuring timing, such as during a soak test.
 
 ### Setting it up, once
 
@@ -145,7 +145,39 @@ Afterwards, stop it with Ctrl-C, and go back to GitHub's runners:
 gh variable delete RELEASE_RUNNER
 ```
 
-While the variable is set and the runner is not running, a release waits for it. To remove the runner altogether: `./config.sh remove` as `runner` (with a token from the same page), then `sudo sysadminctl -deleteUser runner`.
+While the variable is set and the runner is not running, a release waits for it.
+
+### Keeping it running
+
+Or let launchd run it whenever the Mac is on, as `runner`, without anyone logged in; it also starts it again if it stops. In this repository, as yourself:
+
+```bash
+sudo install -m 644 -o root -g wheel scripts/release-runner.plist /Library/LaunchDaemons/io.github.esaiaswestberg.iridian.release-runner.plist
+```
+
+```bash
+sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.esaiaswestberg.iridian.release-runner.plist
+```
+
+```bash
+gh variable set RELEASE_RUNNER --body iridian-release
+```
+
+Its output is in `/Users/runner/actions-runner/runner.log`, and GitHub shows it as Idle under Settings → Actions → Runners. To stop it for a while, such as during a soak test, and to start it again:
+
+```bash
+sudo launchctl bootout system/io.github.esaiaswestberg.iridian.release-runner
+```
+
+```bash
+sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.esaiaswestberg.iridian.release-runner.plist
+```
+
+To stop it for good, run the `bootout` command, then `sudo rm /Library/LaunchDaemons/io.github.esaiaswestberg.iridian.release-runner.plist` and `gh variable delete RELEASE_RUNNER`.
+
+### Removing it
+
+Stop it, then `./config.sh remove` as `runner` (with a token from the same page), then `sudo sysadminctl -deleteUser runner`.
 
 ## Building one on a Mac
 
