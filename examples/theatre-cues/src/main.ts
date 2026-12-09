@@ -1,4 +1,4 @@
-import { output } from '@iridian/sdk'
+import { output } from '@iridian-dmx/sdk'
 import { play } from './cues'
 import { house } from './rig'
 import * as surface from './surface'

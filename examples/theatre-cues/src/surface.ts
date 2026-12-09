@@ -1,4 +1,4 @@
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 /** What the operator uses. */
 export const desk = surface('Desk', { grid: [8, 4] })

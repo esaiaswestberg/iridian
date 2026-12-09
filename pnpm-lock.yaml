@@ -315,10 +315,10 @@ importers:
 
   examples/theatre-cues:
     devDependencies:
-      '@iridian/fixtures-generic':
+      '@iridian-dmx/fixtures-generic':
         specifier: workspace:*
         version: link:../../packages/fixtures-generic
-      '@iridian/sdk':
+      '@iridian-dmx/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
 

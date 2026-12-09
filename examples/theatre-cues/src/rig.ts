@@ -1,5 +1,5 @@
-import { Dimmer, Hazer, MovingSpot, RgbaPar, RgbwPar } from '@iridian/fixtures-generic'
-import { fixture, group } from '@iridian/sdk'
+import { Dimmer, Hazer, MovingSpot, RgbaPar, RgbwPar } from '@iridian-dmx/fixtures-generic'
+import { fixture, group } from '@iridian-dmx/sdk'
 
 // A small theatre. x is to the audience's right, y is up and z is towards the audience.
 
