@@ -26,6 +26,7 @@ use crate::{
     playback::PlaybackView,
     project::Open,
     recent::Recent,
+    recovery::{Keeper, Notice},
     scene::SceneView,
     status::{EngineView, Meter, ScriptView},
     surfaces,
@@ -40,6 +41,7 @@ pub struct State {
     pub log: Arc<Log>,
     pub open: Mutex<Option<Open>>,
     pub recent: Mutex<Recent>,
+    pub recovery: Keeper,
     /// Whether any output may send. Outlives projects, so that opening one does not turn it back on.
     pub outputs_enabled: AtomicBool,
     /// The blackout, output enable and Show Lock that the menu shows.
@@ -85,6 +87,8 @@ pub struct Snapshot {
     lock: LockView,
     /// Whether any may send.
     outputs_enabled: bool,
+    /// About Iridian having ended unexpectedly.
+    recovery: Option<Notice>,
     /// Those in use.
     universes: Vec<u32>,
 }
@@ -109,11 +113,12 @@ pub enum Event {
 }
 
 impl State {
-    pub fn new(recent: Recent, type_checker: Option<TypeChecker>) -> Self {
+    pub fn new(recent: Recent, type_checker: Option<TypeChecker>, recovery: Keeper) -> Self {
         Self {
             log: Arc::new(Log::new()),
             open: Mutex::new(None),
             recent: Mutex::new(recent),
+            recovery,
             outputs_enabled: AtomicBool::new(true),
             menu: Mutex::new((false, true, false)),
             meter: Mutex::default(),
@@ -153,7 +158,13 @@ impl State {
             },
             script: session.map(|session| session.script().into()),
             recent: self.recent.lock().unwrap().projects().to_vec(),
+            recovery: self.recovery.notice(),
         }
+    }
+
+    /// Whether any output may send.
+    pub fn outputs_enabled(&self) -> bool {
+        self.outputs_enabled.load(Relaxed)
     }
 
     pub fn blackout(&self) -> bool {

@@ -28,6 +28,12 @@ One project is open at a time. Opening another closes the first, so that the two
 
 While a project is open, macOS is told not to slow the app down (App Nap) or go to sleep.
 
+## Recovery
+
+While a project is open, `recovery.json` next to `layout.json` says how it is doing, once a second if that has changed. `recovery-code.json` has the code that is running, if Show Lock is on. Both are written on a thread of their own, and deleted when the project is closed or the app quits. If `recovery.json` is there at launch, and the process that wrote it is not, the app has crashed, and [carries on](../guide/show-lock.md#after-a-crash). If it makes no sense, it is moved out of the way. The engine restores effects, cue stacks and so on in a single frame, right after what the code does when it loads.
+
+Reports of crashes and of panics are in `crash-reports` in the same folder. Panics of the engine and of outputs are written by another thread, so reporting them delays nothing. Nothing is ever sent.
+
 ## Fixtures
 
 Lists the fixtures with their patch, mode, position, tags and the values they have right now, next to the groups. It can be sorted, filtered by text, and limited to a group. Clicking a fixture opens its code, and so does `</>` next to a group.
