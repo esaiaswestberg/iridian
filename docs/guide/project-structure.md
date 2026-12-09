@@ -6,17 +6,17 @@ A project is a plain folder. Everything that defines the show is text and belong
 my-show/
 ├── iridian.json          # manifest (committed)
 ├── package.json          # npm dependencies: SDK typings, fixture packages (committed)
-├── tsconfig.json         # generated, can be customised (committed)
+├── tsconfig.json         # made by Iridian or npx, can be customised (committed)
 ├── src/                  # show code (committed)
 ├── fixtures/             # imported/converted fixture definitions (committed)
 ├── assets/               # audio tracks, venue models (committed or LFS)
 └── .iridian/             # local, gitignored
     ├── types/            # the SDK's typings, for editors
-    ├── tsconfig.json     # settings for TypeScript, which your own extend
+    ├── tsconfig.json     # settings for TypeScript, which the tsconfig.json that Iridian makes extends
+    ├── local.json        # machine-specific overrides of iridian.json
     ├── state.json        # persisted control values
-    ├── sacn-cid          # identifies this machine's sACN streams
-    ├── cache/            # transpiled code
-    └── logs/
+    ├── stage.json        # saved cameras and view settings
+    └── sacn-cid          # identifies this machine's sACN streams
 ```
 
 ## `iridian.json`
@@ -24,15 +24,14 @@ my-show/
 | Key | Type | Description |
 |---|---|---|
 | `name` | string | Show name |
-| `sdk` | semver range | SDK version the project targets |
+| `sdk` | semver range | SDK version the project targets (for people: Iridian does not check it) |
 | `entry` | path | Entry module, default `src/main.ts` |
 | `frameRate` | number | Engine and output rate in Hz, default `44` |
 | `outputs` | array | Output configuration, see [Outputs](outputs.md) |
-| `inputs` | object | MIDI/OSC device aliases, see [Inputs](inputs.md) |
-| `fixtureLibraries` | array | Extra fixture library sources |
+| `inputs` | object | MIDI device aliases, the OSC port, timecode sources and the audio input, see [Inputs](inputs.md) |
 | `persistState` | boolean | Default `true`. Set to `false` for controls to start from their defaults whenever the project is opened |
 
-Machine-specific overrides (e.g. which USB device or which network interface) go in `.iridian/local.json` with the same shape. That file is merged on top of the manifest and is not committed. Objects are merged key by key, `null` removes a key, and lists such as `outputs` are replaced as a whole.
+Machine-specific overrides (e.g. which USB device or which network interface) go in `.iridian/local.json` with the same shape. That file is merged on top of the manifest when the project is opened, and is not committed. Objects are merged key by key, `null` removes a key, and lists such as `outputs` are replaced as a whole.
 
 For autocomplete and error checking in your editor, add this to `iridian.json`:
 

@@ -46,7 +46,7 @@ noise({ hz: 0.5 })
 | `ramp()` | Goes from `from` to `to`, then starts again |
 | `saw()` | Goes from `to` to `from`, then starts again |
 | `square()` | Is `to` for the first half, or for as much as `duty` says, then `from` |
-| `random()` | Is one random value, another for every fixture |
+| `random()` | Is one random value each cycle, another for every fixture |
 | `noise()` | Moves from one random value to the next, differently for every fixture |
 | `steps()` | Is each of its values in turn. `beats` is how long each lasts |
 
@@ -125,7 +125,7 @@ import { tempo } from '@iridian-dmx/sdk'
 
 tempo.bpm = 128                    // or a signal, such as a fader
 tapButton.onPress(() => tempo.tap())
-tempo.onBeat((b) => console.log(b.beat, b.bar, b.phase))   // b.beat is 1 to 4, b.bar counts from 1
+tempo.onBeat((b) => console.log(b.beat, b.bar, b.phase))   // b.beat is 1 to tempo.beatsPerBar (4), b.bar counts from 1
 tempo.onBar(() => console.log('one'))
 tempo.beat                         // how many beats there have been, also in functions: ({ beat }) => ...
 ```
@@ -188,7 +188,7 @@ Layers have their own `level` (`0..1`, can be a signal) for fading the whole lay
 dim.level = fader
 ```
 
-The **grand master** dims everything, after all layers:
+The **grand master** scales every fixture's dimmer, after all layers. Raw channels are not dimmed by it, but blackout sets them to 0 too:
 
 ```ts
 import { output } from '@iridian-dmx/sdk'

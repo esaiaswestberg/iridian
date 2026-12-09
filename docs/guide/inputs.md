@@ -56,7 +56,7 @@ const pan = main.encoder('Pan', { at: [3, 0], range: null })
 apc.cc(1, 16).bind(pan, { relative: 'twos-complement' })   // or 'sign-bit' or 'offset-64'
 ```
 
-Each step of the knob turns the control by its own `step`. The control doesn't need a range.
+Each step of the knob turns the control by its own `step`. The control doesn't need a range, unless the binding has `feedback`.
 
 With `feedback`, the device also shows where the control is:
 
@@ -67,7 +67,7 @@ A device that is connected later is told everything then. Without `feedback`, an
 
 ### Good to know
 
-Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127. Clock ticks and timecode are left out.
+Channels are numbered from 1, and notes and controllers from 0. Signals are from 0 to 1, and a pitch wheel is 0.5 in the middle. Messages are as MIDI has them, so values there are from 0 to 127, and pitch bend from 0 to 16383 (8192 in the middle), but channels still count from 1. Clock ticks and timecode are left out.
 
 Iridian supports hot-plugging. A device that is disconnected and reconnected resumes its bindings. Keys that are held when it is disconnected are let go of. Everything else stays where it was, also when the code changes: a light that is set to a knob does not move when you save. `apc.connected` is a signal, too.
 
@@ -92,7 +92,7 @@ Iridian supports hot-plugging. A device that is disconnected and reconnected res
 ```ts
 import { osc } from '@iridian-dmx/sdk'
 
-osc('/main/master')                    // signal from the first float argument
+osc('/main/master')                    // signal from the first number, or true/false
 osc('/main/master').bind(master)
 osc.on('/cue/*/go', (message) => console.log(message.args))   // wildcard
 osc.send('192.168.1.20:53000', '/go', [])   // e.g. to QLab
