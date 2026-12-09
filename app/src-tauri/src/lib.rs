@@ -22,6 +22,8 @@ mod rdm;
 mod recent;
 mod recovery;
 mod scene;
+mod settings;
+mod shortcuts;
 mod stage;
 mod state;
 mod status;
@@ -32,9 +34,11 @@ mod visual;
 use std::{path::PathBuf, sync::Arc};
 
 use crash::Reports;
+use iridian_script::LogLevel;
 use iridian_show::TypeChecker;
 use recent::Recent;
 use recovery::Keeper;
+use settings::Store;
 use state::State;
 use tauri::{Manager, RunEvent};
 
@@ -42,6 +46,14 @@ use tauri::{Manager, RunEvent};
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_web_content_process_terminate(|webview| {
+            // What the window shows has crashed. The show has not.
+            let state = webview.state::<State>();
+            let message = "The window crashed, and was loaded again";
+            state.log.write(LogLevel::Error, message);
+            let _ = webview.reload();
+        })
         .invoke_handler(tauri::generate_handler![
             code::project_files,
             code::read_file,
@@ -86,6 +98,8 @@ pub fn run() {
             recovery::report_crash,
             recovery::restore,
             recovery::show_crash_report,
+            shortcuts::choose_shortcut,
+            shortcuts::set_shortcut,
             stage::load_stage,
             stage::save_stage,
             state::connect,
@@ -103,9 +117,10 @@ pub fn run() {
             reports.watch();
             let wanted = std::env::args_os().nth(1).map(PathBuf::from);
             let (keeper, crashed) = Keeper::start(folder.clone(), &reports, wanted.as_deref());
+            let settings = Store::load(folder.join("settings.json"));
             let recent = Recent::load(folder.join("recent.json"));
             let type_checker = TypeChecker::find(&app.path().resource_dir()?);
-            app.manage(State::new(recent, type_checker, keeper));
+            app.manage(State::new(recent, type_checker, keeper, settings));
             let app = app.handle();
             menu::update(app);
             state::start_updates(app.clone());

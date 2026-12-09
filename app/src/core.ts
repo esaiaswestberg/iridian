@@ -55,7 +55,15 @@ export interface CoreState {
     paused: boolean
     report: string | null
   } | null
+  settings: {
+    /** The keys for each, such as `Control+Alt+Super+KeyB`. */
+    shortcuts: Record<ShortcutAction, string | null>
+  }
+  /** Why shortcuts do not work, for those that do not. */
+  shortcutProblems: [ShortcutAction, string][]
 }
+
+export type ShortcutAction = 'blackout' | 'releaseAll' | 'outputEnabled'
 
 export interface Output {
   name: string
@@ -585,6 +593,16 @@ export function setOutputEnabled(index: number, old: OutputConfig, enabled: bool
 }
 
 /** Turns Show Lock on or off. Asks the user first if that loads changes. */
+/** Fails if the keys cannot be used. */
+export function setShortcut(action: ShortcutAction, keys: string | null) {
+  return invoke<void>('set_shortcut', { action, keys })
+}
+
+/** Shortcuts do nothing while the user chooses other keys. */
+export function chooseShortcut(choosing: boolean) {
+  void invoke('choose_shortcut', { choosing })
+}
+
 export function dismissRecovery() {
   void invoke('dismiss_recovery')
 }

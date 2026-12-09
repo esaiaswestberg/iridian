@@ -85,8 +85,12 @@ Shows mode (Programming or Show Lock), engine fps and late frames, script load (
 
 ## Panic controls
 
-These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck:
+These are always visible. They are in the menu bar too, with shortcuts that work even if the UI is stuck. While a project is open, other shortcuts also work while another app is in front:
 
-- **Blackout** (toggle, ⌘B)
-- **Release all** (stops effects, releases cue stacks, clears the programmer, ⇧⌘R). It is done at once, by the engine, so it also works if the code hangs. What code sets in layers stays.
-- **Output enable** (stop sending, ⇧⌘E)
+- **Blackout** (toggle, ⌘B, or ⌃⌥⌘B anywhere)
+- **Release all** (stops effects, releases cue stacks, clears the programmer, ⇧⌘R, or ⌃⌥⌘R anywhere). It is done at once, by the engine, so it also works if the code hangs. What code sets in layers stays.
+- **Output enable** (stop sending, ⇧⌘E, or ⌃⌥⌘E anywhere)
+
+The ones that work anywhere can be changed or turned off in the settings (⌘,). They need at least two of ⌃, ⌥ and ⌘, so that they do not take over what other apps use. `settings.json` next to `layout.json` has them.
+
+They do not go through the window, which runs in a process of its own, and take no locks, so they also work while a project is being opened or closed. If the window's process crashes, it is loaded again, and the show carries on.
