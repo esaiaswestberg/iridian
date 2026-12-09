@@ -7,7 +7,9 @@
   Error.stackTraceLimit = 30
 
   /** The place in the project that called Iridian, as [url, line, column]. */
-  const caller = () => locate(new Error().stack)
+  const caller = () => place ?? locate(new Error().stack)
+  /** That place, if it is already known. Finding out takes longer than most of what is called. */
+  let place
   const locate = (stack) => {
     const match =
       typeof stack === 'string' && /\(?(file:\/\/\/[^\n]*?):(\d+):(\d+)\)?(?:\n|$)/.exec(stack)
@@ -144,6 +146,18 @@
     declareOsc: (address) => ops.op_declare_osc(address),
     takeInputs: () => ops.op_take_inputs(),
     target: (target) => ops.op_target(target, ...caller()),
+    owner: (owner) => ops.op_owner(owner),
+    attributeTarget: (owner, fixture, cell, attribute) =>
+      ops.op_attribute_target(owner, fixture, cell, attribute, ...caller()),
+    fromHere: (run) => {
+      const before = place
+      place = caller()
+      try {
+        run()
+      } finally {
+        place = before
+      }
+    },
     setValue: (target, a, b = NaN) => ops.op_set_value(target, a, b),
     setColor: (target, r, g, b) => ops.op_set_color(target, r, g, b),
     setEmitter: (target, emitter, level) => ops.op_set_emitter(target, emitter, level),
@@ -156,7 +170,11 @@
     setFunction: (target) => ops.op_set_function(target, ...caller()),
     callback: (what) => ops.op_callback(what, ...caller()),
     forget: (callback) => ops.op_forget(callback),
-    begin: (target) => ops.op_begin(target),
+    begin: (target) => {
+      // It is still known if what was running had to be stopped.
+      place = undefined
+      ops.op_begin(target)
+    },
     functionFailed: (target, error) => {
       let [message, stack] = ['Something was thrown that cannot be shown', '']
       try {

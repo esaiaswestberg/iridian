@@ -297,3 +297,50 @@ fn outputs_disabled_by_hand_stay_so_until_the_manifest_says_otherwise() {
     a.expect(|p| artnet(p).is_some());
     s.expect(|p| sacn(p).is_some());
 }
+
+/// The page, the last page and the universes of an sACN universe discovery packet.
+fn discovery(packet: &[u8]) -> Option<(u8, u8, Vec<u16>)> {
+    let vectors = packet.len() >= 120 && packet[18..22] == [0, 0, 0, 8];
+    (vectors && packet[40..44] == [0, 0, 0, 2]).then(|| {
+        let (universes, _) = packet[120..].as_chunks();
+        let universes = universes.iter().copied().map(u16::from_be_bytes);
+        (packet[118], packet[119], universes.collect())
+    })
+}
+
+#[test]
+fn many_sacn_universes_are_announced() {
+    let s = Receiver::new();
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path();
+    fs::create_dir(project.join("src")).unwrap();
+    let port = s.port();
+    // Slow enough for the receiver to keep up. Half of the universes are not used.
+    let manifest = format!(
+        r#"{{ "name": "Test", "frameRate": 2, "outputs": [
+            {{ "type": "sacn", "universes": "1-2000", "host": "127.0.0.1", "port": {port} }} ] }}"#
+    );
+    fs::write(project.join("iridian.json"), manifest).unwrap();
+    let code = "import { universe } from '@iridian/sdk'
+for (let i = 1; i <= 1000; i++) universe(i).channel(1).set(1)";
+    fs::write(project.join("src/main.ts"), code).unwrap();
+    settle();
+    let session = Session::open(project, Arc::new(Log::new())).unwrap();
+
+    let expect = |page| {
+        let packet = s.expect(|p| discovery(p).is_some_and(|(p, _, _)| p == page));
+        discovery(&packet).unwrap()
+    };
+    assert_eq!(expect(0), (0, 1, (1..=512).collect()));
+    assert_eq!(expect(1), (1, 1, (513..=1000).collect()));
+
+    // Off, so there is nothing to announce, also when it would be time to.
+    session.set_outputs_enabled(false);
+    s.expect_silence(|_| true);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(11) {
+        assert_eq!(s.packet(), None);
+    }
+    session.set_outputs_enabled(true);
+    assert_eq!(expect(0), (0, 1, (1..=512).collect()));
+}

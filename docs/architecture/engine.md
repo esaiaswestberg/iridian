@@ -25,7 +25,24 @@ This settles the timing question that [ADR-0003](../adr/0003-v8-deno-core.md#eng
 - Universes are stored sparsely in a map keyed by universe number. Memory is only allocated for universes that are patched or written to.
 - A universe that has been used stays in use until the project closes. If the code stops patching it, it goes to zero, because otherwise its fixtures would hold their last look.
 - A frame produces an immutable `Arc<[u8; 512]>` per dirty universe. Unchanged universes share theirs with the previous frame. Output threads receive only the universes they are configured for.
-- Target scale: **256+ universes** at 44 Hz on an Apple Silicon laptop, with headroom. This is tracked by a benchmark in CI.
+- Target scale: **256+ universes** at 44 Hz on an Apple Silicon laptop, with headroom.
+
+### Scale
+
+[`benchmarks/256-universes`](../../benchmarks/256-universes/) fills 256 universes with 13,760 fixtures, all of which move, change colour or sparkle, under a running cue stack. Its output goes to 127.0.0.1. `iridian-show`'s example `run` opens a project like the app does and says how long the engine takes for each frame. The example `sacn_receiver` says what arrives, and how evenly:
+
+```sh
+cargo run --release -p iridian-io-dmx --example sacn_receiver -- 60
+cargo run --release -p iridian-show --example run -- benchmarks/256-universes 50
+```
+
+In CI, [`scripts/benchmark.js`](../../scripts/benchmark.js) counts the instructions that the engine needs to load the same show and to compute a frame of it. Unlike the time it takes, that hardly varies, so CI can fail if it goes up by more than 5 %. If that is worth it, update `benchmarks/engine.json` to what the job printed.
+
+Things that keep it fast:
+
+- Whatever a frame needs to look up is found when the show is loaded, such as which values are for which attribute, so a frame only goes through lists.
+- The script only publishes what has been set since the code was loaded. The rest is a part of the show.
+- The last frame's memory is used again.
 
 ## Attribute values
 

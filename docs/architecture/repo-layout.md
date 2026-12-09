@@ -27,6 +27,7 @@ iridian/
 │   ├── create/                # @iridian/create
 │   └── fixtures-generic/      # @iridian/fixtures-generic
 ├── examples/                  # example show projects (also used as integration tests)
+├── benchmarks/                # large projects, and how fast the engine is
 ├── docs/
 └── .github/
 ```
@@ -35,4 +36,4 @@ iridian/
 
 - Rust stable, `cargo fmt`, `clippy -D warnings`, `cargo nextest`.
 - Node LTS, pnpm, TypeScript strict, ESLint (typescript-eslint) and Prettier. TypeScript stays on 6.0 until typescript-eslint supports 7.
-- CI (GitHub Actions, macOS runners): build, test, lint, run engine benchmarks, and type-check the examples.
+- CI (GitHub Actions, macOS runners): build, test, lint, and type-check the examples. A Linux runner checks that the engine has not become [slower](engine.md#scale).

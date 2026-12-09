@@ -1,7 +1,7 @@
 //! A show that has been checked, ready for the engine.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt, iter,
     sync::{
         Arc,
@@ -155,6 +155,10 @@ pub struct ShowGraph {
     /// Whether there is code for it, and not just nothing yet.
     pub from_code: bool,
     pub fixtures: Vec<Fixture>,
+    /// The positions of fixtures, by their ids.
+    by_id: HashMap<String, usize>,
+    /// The position of the fixture that each part belongs to.
+    fixture_of_part: Vec<usize>,
     /// How many parts all fixtures have.
     pub parts: usize,
     pub groups: Vec<GroupDeclaration>,
@@ -190,10 +194,16 @@ impl ShowGraph {
         let mut problems = Vec::new();
         let mut fixtures: Vec<Fixture> = Vec::new();
         let mut parts = 0;
+        let mut by_id = HashMap::new();
+        let mut by_universe: HashMap<UniverseId, Vec<usize>> = HashMap::new();
+        let mut fixture_of_part = Vec::new();
         for declaration in &declarations.fixtures {
             match check_fixture(declaration) {
                 Ok(mut fixture) => {
-                    if let Some(message) = conflict(&fixture, &fixtures) {
+                    let same_id = by_id.get(&fixture.id).map(|i| &fixtures[*i]);
+                    let nearby = by_universe.entry(fixture.universe).or_default();
+                    let others = nearby.iter().map(|i| &fixtures[*i]);
+                    if let Some(message) = conflict(&fixture, same_id, others) {
                         problems.push(Problem {
                             message,
                             location: fixture.declared_at.clone(),
@@ -201,6 +211,10 @@ impl ShowGraph {
                     }
                     fixture.first_part = parts;
                     parts += fixture.parts.len();
+                    let position = fixtures.len();
+                    nearby.push(position);
+                    by_id.entry(fixture.id.clone()).or_insert(position);
+                    fixture_of_part.resize(parts, position);
                     fixtures.push(fixture);
                 }
                 Err(message) => problems.push(Problem {
@@ -240,6 +254,8 @@ impl ShowGraph {
             stage: declarations.stage.clone(),
             surfaces: Arc::new(declarations.surfaces.clone()),
             fixtures,
+            by_id,
+            fixture_of_part,
         };
         // Otherwise there would be follow-on errors about fixtures that could not be created.
         if problems.is_empty() {
@@ -277,8 +293,7 @@ impl ShowGraph {
 
     /// A part of a fixture, by its position among those of all.
     pub fn part(&self, index: usize) -> &Part {
-        let after = self.fixtures.partition_point(|f| f.first_part <= index);
-        let fixture = &self.fixtures[after - 1];
+        let fixture = &self.fixtures[self.fixture_of_part[index]];
         &fixture.parts[index - fixture.first_part]
     }
 
@@ -665,22 +680,23 @@ fn find_layer(layers: &[Layer], name: &str) -> Result<usize, String> {
     position.ok_or_else(|| format!("There is no layer '{name}'. Make one with layer('{name}')"))
 }
 
-/// Describes why a fixture cannot exist along with the others.
-fn conflict(fixture: &Fixture, others: &[Fixture]) -> Option<String> {
+/// Why a fixture cannot be there. `others` are those in its universe.
+fn conflict<'a>(
+    fixture: &Fixture,
+    same_id: Option<&Fixture>,
+    mut others: impl Iterator<Item = &'a Fixture>,
+) -> Option<String> {
     let at = |other: &Fixture| match &other.declared_at {
         Some(location) => format!(", at {location}"),
         None => String::new(),
     };
     let id = &fixture.id;
-    if let Some(other) = others.iter().find(|other| other.id == *id) {
+    if let Some(other) = same_id {
         let at = at(other);
         return Some(format!("There is already a fixture with the id '{id}'{at}"));
     }
-    let other = others.iter().find(|other| {
-        other.universe == fixture.universe
-            && other.address <= fixture.end()
-            && fixture.address <= other.end()
-    })?;
+    let other =
+        others.find(|other| other.address <= fixture.end() && fixture.address <= other.end())?;
     let channels = |fixture: &Fixture| match (fixture.address, fixture.end()) {
         (first, last) if first == last => format!("channel {first}"),
         (first, last) => format!("channels {first}–{last}"),
@@ -699,7 +715,7 @@ impl ShowGraph {
     /// Finds what a target stands for.
     pub fn resolve(&self, target: &Target) -> Result<Place, String> {
         let find = |id: &String| {
-            let position = self.fixtures.iter().position(|fixture| fixture.id == *id);
+            let position = self.by_id.get(id).copied();
             position.ok_or_else(|| format!("There is no fixture with the id '{id}'"))
         };
         let (universe, channel) = match target {
@@ -741,14 +757,14 @@ impl ShowGraph {
                 }
                 let found = &self.fixtures[find(fixture)?];
                 let part = found.parts.iter().position(|part| part.cell == *cell);
-                let has = attributes(&found.channels, *cell).contains(attribute);
-                return match part {
-                    Some(part) if has => Ok(Place::Attribute {
+                let has = |part: &usize| found.parts[*part].initial.get(*attribute).is_some();
+                return match part.filter(has) {
+                    Some(part) => Ok(Place::Attribute {
                         owner: source,
                         part: found.first_part + part,
                         attribute: *attribute,
                     }),
-                    _ => Err(format!(
+                    None => Err(format!(
                         "Fixture '{}' has no {attribute}",
                         part_name(fixture, *cell)
                     )),

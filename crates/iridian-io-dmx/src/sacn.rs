@@ -1,9 +1,17 @@
 //! sACN output (ANSI E1.31-2018).
 
+mod discovery;
+
 use std::{
     io,
     net::{Ipv4Addr, SocketAddrV4, UdpSocket},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
+
+pub use discovery::Announcer;
 
 use iridian_core::{Frame, Slots, UniverseId};
 use socket2::SockRef;
@@ -22,7 +30,7 @@ const STREAM_TERMINATED: u8 = 0x40;
 /// Receivers that stop getting synchronisation packets carry on without.
 const FORCE_SYNCHRONIZATION: u8 = 0x20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SacnTarget {
     /// The multicast address of each universe, through the network interface with this address, or
     /// the system's default interface.
@@ -49,16 +57,17 @@ pub struct SacnConfig {
 
 pub struct SacnOutput {
     socket: UdpSocket,
-    config: SacnConfig,
-    streams: Vec<Stream>,
+    streams: Arc<Streams>,
+    /// For each universe.
+    sequences: Vec<u8>,
     sync_sequence: u8,
 }
 
-/// What is remembered about a universe.
-#[derive(Clone, Copy, Default)]
-struct Stream {
-    sequence: u8,
-    started: bool,
+/// What is sent, which the announcer reads.
+struct Streams {
+    config: SacnConfig,
+    /// For each universe, whether it is being sent.
+    started: Vec<AtomicBool>,
 }
 
 impl SacnOutput {
@@ -70,59 +79,50 @@ impl SacnOutput {
         if config.priority > MAX_PRIORITY {
             return Err(invalid("sACN priorities go up to 200"));
         }
-        let socket = udp::open(0)?;
-        if let SacnTarget::Multicast {
-            interface: Some(interface),
-        } = config.target
-        {
-            SockRef::from(&socket).set_multicast_if_v4(&interface)?;
-        }
+        let count = config.universes.len();
         Ok(Self {
-            socket,
-            streams: vec![Stream::default(); config.universes.len()],
-            config,
+            socket: open(config.target)?,
+            streams: Arc::new(Streams {
+                started: (0..count).map(|_| AtomicBool::new(false)).collect(),
+                config,
+            }),
+            sequences: vec![0; count],
             sync_sequence: 0,
         })
     }
 
     fn send_packet(&self, universe: u16, packet: &[u8]) -> io::Result<()> {
-        let ip = match self.config.target {
-            SacnTarget::Multicast { .. } => {
-                let [high, low] = universe.to_be_bytes();
-                Ipv4Addr::new(239, 255, high, low)
-            }
-            SacnTarget::Unicast(ip) => ip,
-        };
-        let sent = self
-            .socket
-            .send_to(packet, SocketAddrV4::new(ip, self.config.port));
-        sent.map(|_| ())
+        let config = &self.streams.config;
+        let to = SocketAddrV4::new(address(config.target, universe), config.port);
+        self.socket.send_to(packet, to).map(|_| ())
     }
 
     fn send_universe(&mut self, index: usize, slots: &Slots, options: u8) -> io::Result<()> {
+        let config = &self.streams.config;
         // Checked to be at most 63999.
-        let universe = self.config.universes[index].get() as u16;
-        let options = match self.config.sync_universe {
+        let universe = config.universes[index].get() as u16;
+        let options = match config.sync_universe {
             Some(_) => options | FORCE_SYNCHRONIZATION,
             None => options,
         };
-        let sequence = self.streams[index].sequence;
-        self.streams[index].sequence = sequence.wrapping_add(1);
-        let packet = data_packet(&self.config, universe, sequence, options, slots);
+        let sequence = self.sequences[index];
+        self.sequences[index] = sequence.wrapping_add(1);
+        let packet = data_packet(config, universe, sequence, options, slots);
         self.send_packet(universe, &packet)
     }
 
     fn send_frame(&mut self, frame: &Frame) -> io::Result<()> {
         let mut result = Ok(());
-        for index in 0..self.streams.len() {
-            if let Some(universe) = frame.universe(self.config.universes[index]) {
-                self.streams[index].started = true;
+        let streams = self.streams.clone();
+        for (index, id) in streams.config.universes.iter().enumerate() {
+            if let Some(universe) = frame.universe(*id) {
+                streams.started[index].store(true, Relaxed);
                 // One failure does not keep the other universes from being sent.
                 result = result.and(self.send_universe(index, &universe.slots, 0));
             }
         }
-        if let Some(universe) = self.config.sync_universe {
-            let packet = sync_packet(&self.config.cid, universe, self.sync_sequence);
+        if let Some(universe) = streams.config.sync_universe {
+            let packet = sync_packet(&streams.config.cid, universe, self.sync_sequence);
             self.sync_sequence = self.sync_sequence.wrapping_add(1);
             result = result.and(self.send_packet(universe, &packet));
         }
@@ -132,7 +132,7 @@ impl SacnOutput {
 
 impl OutputDriver for SacnOutput {
     fn universes(&self) -> &[UniverseId] {
-        &self.config.universes
+        &self.streams.config.universes
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), OutputError> {
@@ -141,13 +141,36 @@ impl OutputDriver for SacnOutput {
 
     /// Ends the streams, so that receivers need not wait for a timeout to look for another source.
     fn stop(&mut self) {
-        for index in 0..self.streams.len() {
-            if std::mem::take(&mut self.streams[index].started) {
+        let streams = self.streams.clone();
+        for (index, started) in streams.started.iter().enumerate() {
+            if started.swap(false, Relaxed) {
                 for _ in 0..3 {
                     let _ = self.send_universe(index, &[0; 512], STREAM_TERMINATED);
                 }
             }
         }
+    }
+}
+
+fn open(target: SacnTarget) -> io::Result<UdpSocket> {
+    let socket = udp::open(0)?;
+    if let SacnTarget::Multicast {
+        interface: Some(interface),
+    } = target
+    {
+        SockRef::from(&socket).set_multicast_if_v4(&interface)?;
+    }
+    Ok(socket)
+}
+
+/// Where the packets of a universe go.
+fn address(target: SacnTarget, universe: u16) -> Ipv4Addr {
+    match target {
+        SacnTarget::Multicast { .. } => {
+            let [high, low] = universe.to_be_bytes();
+            Ipv4Addr::new(239, 255, high, low)
+        }
+        SacnTarget::Unicast(ip) => ip,
     }
 }
 
@@ -165,6 +188,11 @@ fn layer_length(packet: &mut [u8], start: usize) {
     packet[start..start + 2].copy_from_slice(&length.to_be_bytes());
 }
 
+fn write_source_name(packet: &mut [u8], name: &str) {
+    let name = &name[..name.floor_char_boundary(MAX_SOURCE_NAME)];
+    packet[44..44 + name.len()].copy_from_slice(name.as_bytes());
+}
+
 fn data_packet(
     config: &SacnConfig,
     universe: u16,
@@ -177,9 +205,7 @@ fn data_packet(
 
     layer_length(&mut packet, 38);
     packet[40..44].copy_from_slice(&2u32.to_be_bytes());
-    let name = &config.source_name;
-    let name = &name[..name.floor_char_boundary(MAX_SOURCE_NAME)];
-    packet[44..44 + name.len()].copy_from_slice(name.as_bytes());
+    write_source_name(&mut packet, &config.source_name);
     packet[108] = config.priority;
     packet[109..111].copy_from_slice(&config.sync_universe.unwrap_or(0).to_be_bytes());
     packet[111] = sequence;

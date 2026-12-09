@@ -15,16 +15,50 @@ pub struct Color {
 }
 
 /// The levels of some emitters, from 0 to 1.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct EmitterLevels([Option<f32>; EmitterKind::ALL.len()]);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmitterLevels([f32; EmitterKind::ALL.len()]);
+
+/// Stands for no level. An `Option` for each would make colours almost twice as large, and large shows
+/// slower.
+const NO_LEVEL: f32 = -1.0;
+
+impl Default for EmitterLevels {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// As an `Option` for each, so that what is saved does not depend on how it is stored.
+impl Serialize for EmitterLevels {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let levels: [Option<f32>; EmitterKind::ALL.len()] = EmitterKind::ALL.map(|e| self.get(e));
+        levels.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for EmitterLevels {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let levels = <[Option<f32>; EmitterKind::ALL.len()]>::deserialize(deserializer)?;
+        let mut result = Self::NONE;
+        for (emitter, level) in EmitterKind::ALL.into_iter().zip(levels) {
+            if let Some(level) = level {
+                result.set(emitter, level);
+            }
+        }
+        Ok(result)
+    }
+}
 
 impl EmitterLevels {
+    const NONE: Self = Self([NO_LEVEL; EmitterKind::ALL.len()]);
+
     pub fn get(&self, emitter: EmitterKind) -> Option<f32> {
-        self.0[emitter as usize]
+        let level = self.0[emitter as usize];
+        (level != NO_LEVEL).then_some(level)
     }
 
     pub fn set(&mut self, emitter: EmitterKind, level: f32) {
-        self.0[emitter as usize] = Some(level.clamp(0.0, 1.0));
+        self.0[emitter as usize] = level.clamp(0.0, 1.0);
     }
 }
 
@@ -35,7 +69,7 @@ impl Color {
     pub const fn new(rgb: [f32; 3]) -> Self {
         Self {
             rgb,
-            emitters: EmitterLevels([None; EmitterKind::ALL.len()]),
+            emitters: EmitterLevels::NONE,
         }
     }
 
@@ -134,15 +168,13 @@ impl Color {
         let hue = (h1 + turn * t).to_radians();
         let mut mixed = Self::from_oklab([l, c * hue.cos(), c * hue.sin()]);
         for (i, level) in mixed.emitters.0.iter_mut().enumerate() {
-            *level = match (self.emitters.0[i], other.emitters.0[i]) {
-                (Some(a), Some(b)) => Some(a + (b - a) * t),
-                (a, b) => {
-                    if t < 0.5 {
-                        a
-                    } else {
-                        b
-                    }
-                }
+            let (a, b) = (self.emitters.0[i], other.emitters.0[i]);
+            *level = if a != NO_LEVEL && b != NO_LEVEL {
+                a + (b - a) * t
+            } else if t < 0.5 {
+                a
+            } else {
+                b
             };
         }
         mixed

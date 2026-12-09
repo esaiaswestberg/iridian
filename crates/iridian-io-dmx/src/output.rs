@@ -101,6 +101,8 @@ pub struct Outputs {
     /// Held while changing `running`.
     changing: Mutex<()>,
     enabled: Arc<AtomicBool>,
+    /// What each thread does first.
+    prepare: fn(),
 }
 
 impl Default for Outputs {
@@ -109,6 +111,7 @@ impl Default for Outputs {
             running: Default::default(),
             changing: Default::default(),
             enabled: Arc::new(AtomicBool::new(true)),
+            prepare: || {},
         }
     }
 }
@@ -116,6 +119,14 @@ impl Default for Outputs {
 impl Outputs {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Calls `prepare` on the thread of each output, to have the system run it on time.
+    pub fn with_threads(prepare: fn()) -> Self {
+        Self {
+            prepare,
+            ..Self::default()
+        }
     }
 
     /// Starts sending frames with `driver`, until the returned output is dropped.
@@ -135,7 +146,12 @@ impl Outputs {
             .name(format!("output {name}"))
             .spawn({
                 let shared = shared.clone();
-                move || run(&shared, driver)
+                let prepare = self.prepare;
+                move || {
+                    raise_thread_priority();
+                    prepare();
+                    run(&shared, driver)
+                }
             })?;
         let _changing = self.changing.lock().unwrap();
         let mut running = self.live();
@@ -172,7 +188,6 @@ impl Outputs {
 }
 
 fn run(shared: &Shared, mut driver: impl OutputDriver) {
-    raise_thread_priority();
     let mut status = OutputStatus::default();
     let mut sending = false;
     let (mut sent, mut counting_since) = (0u32, Instant::now());
