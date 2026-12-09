@@ -7,6 +7,7 @@
 // sacn_receiver alongside to see what Iridian sends. Everything stays on this computer.
 
 import console from 'node:console'
+import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
