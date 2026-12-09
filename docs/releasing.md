@@ -78,7 +78,7 @@ Delete the `.p12` afterwards.
 
 GitHub's macOS runners are sometimes backed up for hours. The release workflow can run on a Mac of your own instead, with GitHub's [self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners). As the repository is public, keep it to the release job, keep it away from your own files, and only run it while releasing:
 
-- It runs as a standard macOS user of its own, hidden from the login window, which cannot read your home folder or your keychain.
+- It runs as a standard macOS user of its own, hidden from the login window, which cannot use your keychain. Every local user is in the group `staff`, which can usually open your home folder and read much of it, so close it: `chmod 700 ~`.
 - It has only the label `iridian-release`, and none of the default ones (`self-hosted`, `macOS`, `ARM64`), so no other workflow, and no pull request that changes one, can pick it.
 - Workflows from pull requests by outside contributors only run once you approve them: Settings → Actions → General, or `gh api -X PUT repos/esaiaswestberg/iridian/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors`.
 - It only runs the release job, which only runs for tags `v*`; otherwise it waits. Start it by hand for a release, or keep it running whenever the Mac is on (below). Stop it while measuring timing, such as during a soak test.
@@ -115,7 +115,7 @@ Give it Rust, from the rustup that Homebrew installed:
 echo 'export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"' >> ~/.zprofile && source ~/.zprofile && rustup default stable
 ```
 
-Then on GitHub, under Settings → Actions → Runners → **New self-hosted runner**, choose macOS and ARM64, and run its **Download** commands (`mkdir actions-runner && cd actions-runner`, `curl`, the `shasum` check and `tar`). From its **Configure** command, use only the token, in place of `TOKEN` (it is valid for an hour):
+Then on GitHub, under Settings → Actions → Runners → **New self-hosted runner**, choose macOS and ARM64, and run its **Download** commands, but in `~/runners/iridian` rather than in `actions-runner`: `mkdir -p ~/runners/iridian && cd ~/runners/iridian`, then the `curl`, the `shasum` check and `tar`. Other runners can go next to it in `~/runners`. Not in Desktop, Documents or Downloads: macOS keeps a service from opening those. From its **Configure** command, use only the token, in place of `TOKEN` (it is valid for an hour):
 
 ```bash
 ./config.sh --url https://github.com/esaiaswestberg/iridian --token TOKEN --name "$(scutil --get LocalHostName)" --labels iridian-release --no-default-labels --unattended
@@ -130,7 +130,7 @@ sudo -iu runner
 ```
 
 ```bash
-cd ~/actions-runner && ./run.sh
+cd ~/runners/iridian && ./run.sh
 ```
 
 Then tell the workflow to use it:
@@ -163,7 +163,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.esaiaswestberg.
 gh variable set RELEASE_RUNNER --body iridian-release
 ```
 
-Its output is in `/Users/runner/actions-runner/runner.log`, and GitHub shows it as Idle under Settings → Actions → Runners. To stop it for a while, such as during a soak test, and to start it again:
+Its output is in `/Users/runner/runners/iridian/runner.log`, and GitHub shows it as Idle under Settings → Actions → Runners. To stop it for a while, such as during a soak test, and to start it again:
 
 ```bash
 sudo launchctl bootout system/io.github.esaiaswestberg.iridian.release-runner
