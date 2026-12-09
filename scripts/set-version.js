@@ -4,7 +4,7 @@
 //   node scripts/set-version.js 1.0.0
 
 import console from 'node:console'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { argv, exit } from 'node:process'
 
@@ -23,6 +23,22 @@ if (!workspace.test(manifest)) {
   exit(1)
 }
 writeFileSync(cargo, manifest.replace(workspace, `$1${version}$2`))
+
+// The crates name the versions of each other that they need, which have to move along.
+const internal = /(iridian-[a-z-]+ = \{ version = ")[^"]*(", path = )/g
+for (const folder of ['crates', 'app']) {
+  for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+    const path = join(root, folder, entry.name, 'Cargo.toml')
+    if (!entry.isDirectory()) continue
+    let text
+    try {
+      text = readFileSync(path, 'utf8')
+    } catch {
+      continue
+    }
+    writeFileSync(path, text.replace(internal, `$1${version}$2`))
+  }
+}
 
 for (const name of ['sdk', 'fixtures-generic', 'create']) {
   const path = join(root, 'packages', name, 'package.json')
