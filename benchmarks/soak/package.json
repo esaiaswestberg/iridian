@@ -1,0 +1,12 @@
+{
+  "name": "soak",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@iridian-dmx/fixtures-generic": "workspace:*",
+    "@iridian-dmx/sdk": "workspace:*"
+  }
+}
