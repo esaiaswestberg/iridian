@@ -191,8 +191,8 @@ mod tests {
     #[test]
     fn what_is_on_the_timeline_is_listed() {
         let (_dir, session) = open(
-            "import { at, between, fixture, tempo, track, transport } from '@iridian/sdk'
-import { RgbPar } from '@iridian/fixtures-generic'
+            "import { at, between, fixture, tempo, track, transport } from '@iridian-dmx/sdk'
+import { RgbPar } from '@iridian-dmx/fixtures-generic'
 const par = fixture(RgbPar, { id: 'par', patch: '1.1', mode: '3ch' })
 transport.frameRate = 30
 transport.marker('chorus', 8)

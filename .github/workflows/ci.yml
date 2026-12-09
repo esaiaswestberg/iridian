@@ -38,7 +38,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter "@iridian/app^..." build
+      - run: pnpm --filter "@iridian-dmx/app^..." build
       - run: node app/scripts/bundle-resources.js
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -62,6 +62,8 @@ jobs:
       - run: pnpm -r build
       - run: pnpm typecheck
       - run: pnpm lint
+      # The API reference is made from the typings, and fails on a broken link.
+      - run: pnpm api
 
   benchmark:
     name: Benchmark

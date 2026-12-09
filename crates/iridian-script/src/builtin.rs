@@ -27,12 +27,13 @@ const FILES: &[(&str, &str)] = files! {
     "fixtures-generic": "index.ts";
 };
 
-/// The built-in module that a package name stands for.
+/// The built-in module that a package name stands for. Projects written before the packages were renamed
+/// (see ADR-0025) import them as `@iridian/...`, which still works.
 pub fn package(name: &str) -> Option<ModuleSpecifier> {
     let url = match name {
-        "@iridian/sdk" => SDK,
-        "@iridian/sdk/stage" => STAGE,
-        "@iridian/fixtures-generic" => FIXTURES_GENERIC,
+        "@iridian-dmx/sdk" | "@iridian/sdk" => SDK,
+        "@iridian-dmx/sdk/stage" | "@iridian/sdk/stage" => STAGE,
+        "@iridian-dmx/fixtures-generic" | "@iridian/fixtures-generic" => FIXTURES_GENERIC,
         _ => return None,
     };
     Some(ModuleSpecifier::parse(url).expect("a valid URL"))

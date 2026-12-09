@@ -1,4 +1,4 @@
-import { cue, cueStack, kelvin } from '@iridian/sdk'
+import { cue, cueStack, kelvin } from '@iridian-dmx/sdk'
 import { back, cyc, front, hazer, house, spot, stage } from './rig'
 
 /**

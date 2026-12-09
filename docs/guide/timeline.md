@@ -2,8 +2,8 @@
 
 <!--
 ```ts
-import { cue, cueStack, effect, fixture, group, sine } from '@iridian/sdk'
-import { MovingWash } from '@iridian/fixtures-generic'
+import { cue, cueStack, effect, fixture, group, sine } from '@iridian-dmx/sdk'
+import { MovingWash } from '@iridian-dmx/fixtures-generic'
 
 const strobes = group('strobes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
 const song1 = cueStack('Song 1', { cues: [cue('Intro', () => strobes.dimmer.set(1))] })
@@ -16,7 +16,7 @@ const wave = effect('Wave', { target: strobes, attributes: { dimmer: sine() } })
 The show has one **transport**: a time position plus a play state. Its **clock source** decides where time comes from.
 
 ```ts
-import { transport } from '@iridian/sdk'
+import { transport } from '@iridian-dmx/sdk'
 
 transport.source = 'internal'   // 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
 transport.frameRate = 25        // 24 | 25 | '29.97df' | 30, used for display and timecode parsing
@@ -58,7 +58,7 @@ The transport carries on when you save. `play()`, `pause()` and `seek()` **while
 Iridian can play audio itself and use it as the clock:
 
 ```ts
-import { track } from '@iridian/sdk'
+import { track } from '@iridian-dmx/sdk'
 
 track('assets/song1.wav')
 track('assets/song2.mp3', { start: '00:04:00:00' })
@@ -74,7 +74,7 @@ The audio device is the one chosen in the system settings, unless you name one: 
 ## Scheduling with `at()`
 
 ```ts
-import { at, between } from '@iridian/sdk'
+import { at, between } from '@iridian-dmx/sdk'
 
 at('00:00:12:00', () => song1.go())
 at('00:00:30:10', () => wave.start())

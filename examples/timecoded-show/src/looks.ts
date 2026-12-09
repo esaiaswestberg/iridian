@@ -1,4 +1,4 @@
-import { cue, cueStack, effect, sine } from '@iridian/sdk'
+import { cue, cueStack, effect, sine } from '@iridian-dmx/sdk'
 import { pars, washes } from './rig'
 
 /** The parts of the song. The timeline goes from one to the next. */

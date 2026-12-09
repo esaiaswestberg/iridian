@@ -57,8 +57,8 @@ impl Project {
 }
 
 fn code(main: &str) -> String {
-    let sdk = "import { defineFixture, fixture, universe } from '@iridian/sdk'";
-    let fixtures = "import { Dimmer } from '@iridian/fixtures-generic'";
+    let sdk = "import { defineFixture, fixture, universe } from '@iridian-dmx/sdk'";
+    let fixtures = "import { Dimmer } from '@iridian-dmx/fixtures-generic'";
     format!("{sdk}; {fixtures}\n{main}")
 }
 
@@ -360,8 +360,8 @@ fn raw_channels_must_exist() {
 #[test]
 fn a_mixed_rig_of_generic_fixtures_is_output() {
     let project = Project::new(
-        "import { Hazer, ledBar, MovingSpot, MovingWash, RgbaPar, RgbPar, RgbwauvPar, RgbwPar, SmokeMachine } from '@iridian/fixtures-generic'
-import { color } from '@iridian/sdk'
+        "import { Hazer, ledBar, MovingSpot, MovingWash, RgbaPar, RgbPar, RgbwauvPar, RgbwPar, SmokeMachine } from '@iridian-dmx/fixtures-generic'
+import { color } from '@iridian-dmx/sdk'
 const par = fixture(RgbwPar, { id: 'par', patch: '1.1', mode: '5ch' })
 par.dimmer.set(0.5)
 par.color.set('#ff0000')

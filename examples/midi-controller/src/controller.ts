@@ -1,4 +1,4 @@
-import { midi, osc } from '@iridian/sdk'
+import { midi, osc } from '@iridian-dmx/sdk'
 import { aim, blinder, master, move, next, parLevel, speed, washLevel } from './surface'
 
 // A Korg nanoKONTROL2, as it comes from the factory. `iridian.json` says which device 'Controller'

@@ -124,14 +124,14 @@ fn report(log: &Log, before: &[Problem], found: &[Problem]) {
         let message = format!("There are {} more type errors", new.len() - MOST_REPORTED);
         log.write(LogLevel::Warn, message);
     }
-    if found
-        .iter()
-        .any(|p| p.message.contains("module '@iridian/sdk'"))
-        && !new.is_empty()
+    if found.iter().any(|p| {
+        p.message.contains("module '@iridian-dmx/sdk'")
+            || p.message.contains("module '@iridian/sdk'")
+    }) && !new.is_empty()
     {
         log.write(
             LogLevel::Warn,
-            "tsconfig.json does not say where @iridian/sdk is. Add \"extends\": \"./.iridian/tsconfig.json\" to it, and remove \"paths\"",
+            "tsconfig.json does not say where @iridian-dmx/sdk is. Add \"extends\": \"./.iridian/tsconfig.json\" to it, and remove \"paths\"",
         );
     }
     if found.is_empty() && !before.is_empty() {

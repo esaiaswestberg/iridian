@@ -1,5 +1,5 @@
-import { Hazer, ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
-import { fixture, group } from '@iridian/sdk'
+import { Hazer, ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian-dmx/fixtures-generic'
+import { fixture, group } from '@iridian-dmx/sdk'
 import { backTruss, frontTruss, towers } from './stage'
 
 /** They light the band from the front. */

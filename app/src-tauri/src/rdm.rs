@@ -297,11 +297,11 @@ mod tests {
         }
     }
 
-    pub const CODE: &str = "import { fixture } from '@iridian/sdk'
+    pub const CODE: &str = "import { fixture } from '@iridian-dmx/sdk'
 import {
   MovingWash,
   RgbwPar as Par,
-} from '@iridian/fixtures-generic'
+} from '@iridian-dmx/fixtures-generic'
 export const wash = fixture(MovingWash, { id: 'wash', patch: '1.1' })
 export const par1 = fixture(Par, { id: 'par1', patch: '1.101', mode: '4ch' })
 const pars = [2, 3].map((i) =>

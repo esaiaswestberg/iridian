@@ -21,7 +21,7 @@ pub fn generate(
     read: impl Fn(&str) -> Option<String>,
 ) -> String {
     let sdk = BTreeSet::from(["fixture".to_owned()]);
-    let mut imports = BTreeMap::from([("@iridian/sdk".to_owned(), sdk)]);
+    let mut imports = BTreeMap::from([("@iridian-dmx/sdk".to_owned(), sdk)]);
     let mut notes: Vec<String> = Vec::new();
     let mut lines = String::new();
     let mut ids: HashSet<String> = fixtures.iter().map(|f| f.id.clone()).collect();
@@ -298,8 +298,8 @@ mod tests {
         let code = check(&mut devices);
         let lines: Vec<_> = code.lines().collect();
         let expected = [
-            "import { MovingWash, RgbwPar as Par } from '@iridian/fixtures-generic'",
-            "import { fixture } from '@iridian/sdk'",
+            "import { MovingWash, RgbwPar as Par } from '@iridian-dmx/fixtures-generic'",
+            "import { fixture } from '@iridian-dmx/sdk'",
             "",
             "export const rgbwPar1 = fixture(Par, { id: 'rgbwPar1', patch: '2.1', mode: '5ch' })",
             "export const rgbwPar2 = fixture(Par, { id: 'rgbwPar2', patch: '2.11', mode: '4ch' })",
@@ -320,7 +320,7 @@ mod tests {
         let code = check(&mut devices);
         let lines: Vec<_> = code.lines().collect();
         let expected = [
-            "import { fixture } from '@iridian/sdk'",
+            "import { fixture } from '@iridian-dmx/sdk'",
             "// TODO: Import the definition of the Generic Strobe 3000 as Strobe3000. The Library panel may have it.",
             "// Its modes may have other names than on the device.",
             "",

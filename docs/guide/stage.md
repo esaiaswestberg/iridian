@@ -22,9 +22,9 @@ This is a right-handed, Y-up system, the same as glTF and three.js.
 ## Stage geometry in code
 
 ```ts
-import { fixture } from '@iridian/sdk'
-import { MovingWash } from '@iridian/fixtures-generic'
-import { stage, truss, deck, box, screen, model } from '@iridian/sdk/stage'
+import { fixture } from '@iridian-dmx/sdk'
+import { MovingWash } from '@iridian-dmx/fixtures-generic'
+import { stage, truss, deck, box, screen, model } from '@iridian-dmx/sdk/stage'
 
 stage.floor({ width: 12, depth: 8 })
 deck({ position: [0, 0, -2], size: [4, 0.6, 2], name: 'Drum riser' })

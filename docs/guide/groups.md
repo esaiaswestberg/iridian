@@ -2,8 +2,8 @@
 
 <!--
 ```ts
-import { fixture } from '@iridian/sdk'
-import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
+import { fixture } from '@iridian-dmx/sdk'
+import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian-dmx/fixtures-generic'
 
 const wash = (n: number) =>
   fixture(MovingWash, { id: `wash${n}`, universe: 1, address: 1 + n * 11, mode: '11ch' })
@@ -17,7 +17,7 @@ const bars = group('bars', [fixture(ledBar(8), { id: 'bar1', patch: '2.1', mode:
 ## Static groups
 
 ```ts
-import { group } from '@iridian/sdk'
+import { group } from '@iridian-dmx/sdk'
 
 export const washes = group('washes', [wash1, wash2, wash3, wash4])
 export const all    = group('all', [washes, spots, pars])   // groups can nest; result is flattened
@@ -35,7 +35,7 @@ Setting an attribute that only some members have is a type error on the group. U
 ## Queries
 
 ```ts
-import { select } from '@iridian/sdk'
+import { select } from '@iridian-dmx/sdk'
 
 select({ tag: 'upstage' })
 select({ tag: 'upstage', has: 'dimmer' }).dimmer.set(0.5)

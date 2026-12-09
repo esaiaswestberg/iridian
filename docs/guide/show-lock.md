@@ -38,7 +38,7 @@ A banner says what happened. **Show report** shows the crash report, which stays
 
 <!--
 ```ts
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 const main = surface('Main')
 ```

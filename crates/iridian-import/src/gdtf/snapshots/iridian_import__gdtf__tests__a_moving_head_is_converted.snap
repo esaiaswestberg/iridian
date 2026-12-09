@@ -15,7 +15,7 @@ expression: import.code().unwrap()
 // - Its 3D model: Lost: it is missing
 // - These have no attribute, so set them with raw(): Gobo 1 Pos, Dimmer finer
 
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 export const MovingSpot300 = defineFixture({
   name: 'Moving Spot 300',

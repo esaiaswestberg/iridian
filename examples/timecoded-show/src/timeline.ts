@@ -1,4 +1,4 @@
-import { at, between, tempo, track, transport } from '@iridian/sdk'
+import { at, between, tempo, track, transport } from '@iridian-dmx/sdk'
 import { song, sway } from './looks'
 import { pars, washes } from './rig'
 

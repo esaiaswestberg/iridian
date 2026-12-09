@@ -43,7 +43,7 @@ impl Show {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("src")).unwrap();
         let code = format!(
-            "import * as sdk from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'
+            "import * as sdk from '@iridian-dmx/sdk'; import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'
 const {{ computed, fixture, group, onChange, signal, surface }} = sdk
 const front = fixture(Dimmer, {{ id: 'front', universe: 1, address: 1 }})
 {code}"

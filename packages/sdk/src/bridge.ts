@@ -408,7 +408,7 @@ const iridian = (globalThis as { __iridian?: Bridge }).__iridian
 export const insideIridian = iridian !== undefined
 
 export function bridge(): Bridge {
-  if (!iridian) throw new Error('@iridian/sdk only works inside Iridian')
+  if (!iridian) throw new Error('@iridian-dmx/sdk only works inside Iridian')
   return iridian
 }
 

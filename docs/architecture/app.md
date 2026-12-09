@@ -7,7 +7,7 @@
 ## Frontend
 
 - Framework: **React** ([ADR-0011](../adr/0011-react.md)). It handles 300 controls updating at 44 Hz at a steady 60 fps.
-- Editor: **Monaco**, connected to the bundled TypeScript language server ([ADR-0013](../adr/0013-typescript-native-sidecar.md)) with the `@iridian/sdk` typings and the project's own files, so autocomplete matches what VS Code shows.
+- Editor: **Monaco**, connected to the bundled TypeScript language server ([ADR-0013](../adr/0013-typescript-native-sidecar.md)) with the `@iridian-dmx/sdk` typings and the project's own files, so autocomplete matches what VS Code shows.
 - Panels, docked with **dockview**. The layout is saved per user, as `layout.json` in the app's config directory (`~/Library/Application Support/io.github.esaiaswestberg.iridian/` on macOS):
   - Surfaces (tabs)
   - Editor

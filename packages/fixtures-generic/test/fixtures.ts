@@ -1,7 +1,7 @@
 // Never run. `pnpm typecheck` fails if any of this has the wrong type, or if a line that should be
 // an error is not.
 
-import { fixture } from '@iridian/sdk'
+import { fixture } from '@iridian-dmx/sdk'
 
 import {
   Dimmer,

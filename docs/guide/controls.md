@@ -4,8 +4,8 @@ Surfaces and their controls are **declared in code**. The UI renders them and le
 
 <!--
 ```ts
-import { fixture, group } from '@iridian/sdk'
-import { MovingSpot, MovingWash } from '@iridian/fixtures-generic'
+import { fixture, group } from '@iridian-dmx/sdk'
+import { MovingSpot, MovingWash } from '@iridian-dmx/fixtures-generic'
 
 const washes = group('washes', [fixture(MovingWash, { id: 'wash1', patch: '1.1', mode: '11ch' })])
 const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.101', mode: '10ch' })])
@@ -15,7 +15,7 @@ const spots = group('spots', [fixture(MovingSpot, { id: 'spot1', patch: '1.101',
 ## Surfaces
 
 ```ts
-import { surface } from '@iridian/sdk'
+import { surface } from '@iridian-dmx/sdk'
 
 const main = surface('Main', { grid: [12, 8] })      // 12 columns × 8 rows
 const fx   = surface('Effects', { grid: [8, 4], color: '#7a3cff' })
@@ -84,7 +84,7 @@ spots.tilt.set(() => pos.value.y)
 [Effects](effects.md) and layers take signals as well, and buttons can run effects:
 
 ```ts
-import { effect, sine } from '@iridian/sdk'
+import { effect, sine } from '@iridian-dmx/sdk'
 
 const chase = effect('Chase', { target: washes, attributes: { dimmer: sine().fan() } })
 chase.bpm = speed
@@ -94,7 +94,7 @@ strobe.bind(chase)                     // runs while the button is held
 Make signals of your own, or derive them from others:
 
 ```ts
-import { computed, signal } from '@iridian/sdk'
+import { computed, signal } from '@iridian-dmx/sdk'
 
 const song = signal(1)
 song.value += 1
@@ -106,7 +106,7 @@ A computed signal only depends on the signals that it reads, so don't use the ti
 Call a function when something changes:
 
 ```ts
-import { onChange } from '@iridian/sdk'
+import { onChange } from '@iridian-dmx/sdk'
 
 master.onChange((value, previous) => console.log(previous, value))
 onChange(() => master.value > 0.5, (loud) => console.log(loud))   // anything made of signals
@@ -123,7 +123,7 @@ Controls can also be set from code, e.g. `master.value = 0`, and the UI updates 
 ## Binding external inputs
 
 ```ts
-import { midi, osc } from '@iridian/sdk'
+import { midi, osc } from '@iridian-dmx/sdk'
 
 midi('APC40').cc(1, 48).bind(master)                  // channel 1, CC 48
 midi('APC40').note(1, 53).bind(strobe, { feedback: true })   // light the pad's LED

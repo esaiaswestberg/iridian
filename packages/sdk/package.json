@@ -1,9 +1,14 @@
 {
-  "name": "@iridian/sdk",
+  "name": "@iridian-dmx/sdk",
   "version": "0.0.0",
-  "private": true,
   "description": "User-facing API typings and the JS side of the Iridian runtime",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esaiaswestberg/iridian.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://esaiaswestberg.github.io/iridian/",
   "type": "module",
   "exports": {
     ".": {
@@ -22,5 +27,9 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit && tsc -p test"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

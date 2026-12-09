@@ -3,8 +3,8 @@
 ## Declaring a fixture
 
 ```ts
-import { fixture } from '@iridian/sdk'
-import { MovingWash } from '@iridian/fixtures-generic'
+import { fixture } from '@iridian-dmx/sdk'
+import { MovingWash } from '@iridian-dmx/fixtures-generic'
 
 export const wash1 = fixture(MovingWash, {
   id: 'wash1',              // unique, stable id (used in state, UI and logs)
@@ -47,7 +47,7 @@ How an attribute maps to channels depends on the definition. Colour is mapped to
 ### Colours
 
 ```ts
-import { color, hsv, kelvin, mix, rgb } from '@iridian/sdk'
+import { color, hsv, kelvin, mix, rgb } from '@iridian-dmx/sdk'
 
 color('red')            // white, red, orange, amber, yellow, lime, green, cyan, blue, violet, magenta, pink, …
 color('#ff8800')        // as in CSS
@@ -110,7 +110,7 @@ wash1.raw('Strobe').set(40)      // by channel name from the definition
 ## Multi-cell fixtures
 
 ```ts
-import { ledBar } from '@iridian/fixtures-generic'
+import { ledBar } from '@iridian-dmx/fixtures-generic'
 
 const bar = fixture(ledBar(16), { id: 'bar', patch: '2.1', mode: 'rgb' })
 bar.cells             // one per pixel, each with its own color and dimmer
@@ -125,7 +125,7 @@ Cells have positions derived from the definition's physical layout, so spatial e
 ## Defining your own fixture type
 
 ```ts
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 export const MyPar = defineFixture({
   name: 'My RGBW Par',

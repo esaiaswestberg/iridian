@@ -33,8 +33,8 @@ A project is a folder with two files in it. Create a folder named `my-show`, and
 and `src/main.ts`:
 
 ```ts
-import { fixture } from '@iridian/sdk'
-import { Dimmer } from '@iridian/fixtures-generic'
+import { fixture } from '@iridian-dmx/sdk'
+import { Dimmer } from '@iridian-dmx/fixtures-generic'
 
 const front = fixture(Dimmer, { id: 'front', universe: 1, address: 1 })
 

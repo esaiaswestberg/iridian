@@ -1,4 +1,4 @@
-import { output, tempo } from '@iridian/sdk'
+import { output, tempo } from '@iridian-dmx/sdk'
 import { song } from './cues'
 import { shimmer, strobe, sway, wave } from './effects'
 import { all, pars } from './rig'

@@ -47,9 +47,11 @@ Iridian evaluates `entry`, and everything it imports, as one module graph. Decla
 Imports can use:
 
 - relative paths (`./rig`),
-- `@iridian/sdk` and `@iridian/fixtures-generic` (provided by the app; `package.json` is only for typings),
-- fixture packages installed into `node_modules` (`@iridian/fixtures-*` or any package following the [package format](fixture-libraries.md#iridian-fixture-packages)),
+- `@iridian-dmx/sdk` and `@iridian-dmx/fixtures-generic` (provided by the app; `package.json` is only for typings),
+- fixture packages installed into `node_modules` (`@iridian-dmx/fixtures-*` or any package following the [package format](fixture-libraries.md#iridian-fixture-packages)),
 - definitions in `fixtures/` via `@fixtures/...`.
+
+Iridian's npm packages are `@iridian-dmx/sdk` (with `@iridian-dmx/sdk/stage`), `@iridian-dmx/fixtures-generic` and `@iridian-dmx/create`. Projects written for earlier versions, which import `@iridian/sdk` and the like, keep working unchanged.
 
 Arbitrary npm packages are allowed if they are pure JavaScript with no Node built-ins. The runtime does not provide `fs`, `net` or other Node APIs. See [Scripting runtime](../architecture/scripting-runtime.md).
 

@@ -37,7 +37,7 @@ for (const name of ['sdk', 'fixtures-generic']) {
   const dist = join(app, '../packages', name, 'dist')
   const src = join(app, '../packages', name, 'src')
   if (!existsSync(join(dist, 'index.d.ts'))) {
-    throw new Error(`@iridian/${name} has not been built. Run \`pnpm -r build\` first`)
+    throw new Error(`@iridian-dmx/${name} has not been built. Run \`pnpm -r build\` first`)
   }
   // There may be files of earlier builds.
   copy(

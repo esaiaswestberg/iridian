@@ -1,6 +1,6 @@
 // As much as anybody is likely to have: 256 universes that are full, where everything moves.
 
-import { ledBar, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
+import { ledBar, MovingWash, RgbwPar } from '@iridian-dmx/fixtures-generic'
 import {
   cue,
   cueStack,
@@ -14,7 +14,7 @@ import {
   steps,
   surface,
   triangle,
-} from '@iridian/sdk'
+} from '@iridian-dmx/sdk'
 
 /** Calls a function for each place in some universes where a fixture with this many channels fits. */
 function fill<T>(

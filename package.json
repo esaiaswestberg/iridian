@@ -12,7 +12,8 @@
     "typecheck": "pnpm -r typecheck && node scripts/check-guides.js",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
-    "tauri": "pnpm --filter @iridian/app tauri"
+    "tauri": "pnpm --filter @iridian-dmx/app tauri",
+    "api": "typedoc"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -20,6 +21,7 @@
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.2",
+    "typedoc": "^0.28.20",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0"
   }

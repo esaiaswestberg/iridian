@@ -4,7 +4,7 @@ A fixture definition can come from five sources. All of them become the same int
 
 ## Generic fixtures
 
-`@iridian/fixtures-generic` comes with Iridian. Its fixtures are like many real ones, but check the channels in your fixture's manual.
+`@iridian-dmx/fixtures-generic` comes with Iridian. Its fixtures are like many real ones, but check the channels in your fixture's manual.
 
 | Fixture | Modes |
 |---|---|
@@ -49,11 +49,11 @@ Import `.qxf` files, from QLC+'s bundled library or your own, in the same way. T
 Native packages are installed with npm or from git:
 
 ```sh
-npm install @iridian/fixtures-martin
+npm install @iridian-dmx/fixtures-martin
 ```
 
 ```ts
-import { MacAura, MacQuantumWash } from '@iridian/fixtures-martin'
+import { MacAura, MacQuantumWash } from '@iridian-dmx/fixtures-martin'
 ```
 
 Reload the show after installing one: Iridian doesn't watch `node_modules`.
@@ -65,7 +65,7 @@ A package is an npm package of ES modules whose `package.json` contains:
 ```
 
 - `fixtures` is the module to import. It exports definitions built with `defineFixture()`.
-- `sdk` is the range of versions of `@iridian/sdk` that the package works with, as npm writes them. If Iridian's isn't in it, importing the package is an error that says so.
+- `sdk` is the range of versions of `@iridian-dmx/sdk` that the package works with, as npm writes them. If Iridian's isn't in it, importing the package is an error that says so.
 - `types` (or `exports`) is for TypeScript, as in any package. With it, the editor completes and checks the package's modes.
 
 A package may include glTF models. A definition's `physical.model` that starts with `./` or `../` is relative to the module that calls `defineFixture()`, and has to be in the same package:

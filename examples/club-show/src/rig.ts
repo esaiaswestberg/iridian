@@ -1,5 +1,5 @@
-import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian/fixtures-generic'
-import { fixture, group } from '@iridian/sdk'
+import { ledBar, MovingSpot, MovingWash, RgbwPar } from '@iridian-dmx/fixtures-generic'
+import { fixture, group } from '@iridian-dmx/sdk'
 
 export const pars = group(
   'pars',

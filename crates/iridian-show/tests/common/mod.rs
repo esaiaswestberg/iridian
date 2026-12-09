@@ -77,7 +77,7 @@ impl Rig {
     /// The code starts in line 3.
     pub fn save(&self, code: &str) {
         let code = format!(
-            "import * as sdk from '@iridian/sdk'; import {{ Dimmer }} from '@iridian/fixtures-generic'; const {{ fixture, surface, signal, onChange }} = sdk
+            "import * as sdk from '@iridian-dmx/sdk'; import {{ Dimmer }} from '@iridian-dmx/fixtures-generic'; const {{ fixture, surface, signal, onChange }} = sdk
 const [a, b, c] = [1, 2, 3].map((n) => fixture(Dimmer, {{ id: `f${{n}}`, universe: 1, address: n }})) as any[]
 {code}"
         );

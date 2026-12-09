@@ -7,8 +7,8 @@
 Iridian is a DMX lighting design and playback application in which your show is code. Fixtures, groups, faders, buttons, effects, cues and timecode tracks are all written in TypeScript. The app runs that code in real time and drives your lights over Art-Net, sACN or USB-DMX. A 3D visualizer shows the result.
 
 ```ts
-import { fixture, group, surface, sine } from '@iridian/sdk'
-import { MacAura } from '@iridian/fixtures-martin'
+import { fixture, group, surface, sine } from '@iridian-dmx/sdk'
+import { MacAura } from '@iridian-dmx/fixtures-martin'
 
 export const washes = group('washes', [1, 2, 3, 4].map(i =>
   fixture(MacAura, {
@@ -53,4 +53,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[GPL-3.0](LICENSE), except for [`@iridian/sdk`](packages/sdk) and [fixture packages](packages/fixtures-generic), which are MIT so that your shows can use any licence.
+[GPL-3.0](LICENSE), except for [`@iridian-dmx/sdk`](packages/sdk) and [fixture packages](packages/fixtures-generic), which are MIT so that your shows can use any licence.

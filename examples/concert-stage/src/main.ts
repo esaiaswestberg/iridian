@@ -1,4 +1,4 @@
-import { cue, cueStack, effect, sine, surface, tempo } from '@iridian/sdk'
+import { cue, cueStack, effect, sine, surface, tempo } from '@iridian-dmx/sdk'
 import { bars, front, hazer, sides, spots, washes } from './rig'
 
 tempo.bpm = 120

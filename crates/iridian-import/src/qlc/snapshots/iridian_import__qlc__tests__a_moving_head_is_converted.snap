@@ -11,7 +11,7 @@ expression: head.code().unwrap()
 // - Shutter: what `strobe` does not cover, which is Random
 // - These have no attribute, so set them with raw(): Speed
 
-import { defineFixture } from '@iridian/sdk'
+import { defineFixture } from '@iridian-dmx/sdk'
 
 export const MovingSpot200 = defineFixture({
   name: 'Moving Spot 200',
