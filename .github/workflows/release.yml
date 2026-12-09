@@ -17,7 +17,9 @@ concurrency:
 jobs:
   macos:
     name: macOS
-    runs-on: macos-latest
+    # GitHub's runners, unless the repository variable RELEASE_RUNNER names the label of one of your own
+    # (see docs/releasing.md).
+    runs-on: ${{ vars.RELEASE_RUNNER || 'macos-latest' }}
     timeout-minutes: 180
     environment: release
     permissions:
