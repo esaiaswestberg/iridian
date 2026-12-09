@@ -8,14 +8,14 @@ Iridian is a DMX lighting design and playback application in which your show is 
 
 ```ts
 import { fixture, group, surface, sine } from '@iridian-dmx/sdk'
-import { MacAura } from '@iridian-dmx/fixtures-martin'
+import { MovingWash } from '@iridian-dmx/fixtures-generic'
 
 export const washes = group('washes', [1, 2, 3, 4].map(i =>
-  fixture(MacAura, {
+  fixture(MovingWash, {
     id: `wash${i}`,
     universe: 1,
-    address: 1 + (i - 1) * 14,
-    mode: 'Extended',
+    address: 1 + (i - 1) * 11,
+    mode: '11ch',
     position: [-3.75 + i * 1.5, 6, 0],
     rotation: [0, 0, 180],
   })
@@ -29,15 +29,15 @@ washes.dimmer.set(() => master.value)
 washes.color.set(sine({ bpm: speed, from: 'red', to: 'blue' }).fan(washes.leftToRight()))
 ```
 
-> **Status:** pre-alpha. So far, Iridian can control fixtures from TypeScript over Art-Net and sACN, with faders, buttons, MIDI and OSC: see [Getting started](docs/guide/getting-started.md). The documents in [`docs/`](docs/) describe what we are building, and the plan lives in [GitHub milestones and issues](https://github.com/esaiaswestberg/iridian/milestones).
+> **Iridian 1.0** runs on macOS 14 or later, works offline and needs no account. [Download it](https://github.com/esaiaswestberg/iridian/releases/latest), then follow [Getting started](docs/guide/getting-started.md). What comes next is planned in [GitHub milestones and issues](https://github.com/esaiaswestberg/iridian/milestones).
 
-## Highlights (planned for v1)
+## Highlights
 
 - **Code-first:** fixtures, groups, control surfaces, effects and cues are TypeScript in a plain project folder. You can use git, your own editor, or the built-in one.
 - **Live reload while programming,** and a **Show Lock** mode for performances.
 - **Real fixture libraries:** import from the Open Fixture Library, GDTF and QLC+, or install Iridian fixture packages.
 - **Abstract attributes:** write `dimmer`, `color`, `pan` and `tilt`, and Iridian maps them to each fixture's channels.
-- **Outputs:** Art-Net, sACN, Enttec USB Pro and Open DMX, and other USB-DMX interfaces, with RDM.
+- **Outputs:** Art-Net, sACN, Enttec USB Pro and Open DMX, DMXking, uDMX and Eurolite USB-DMX interfaces, with RDM.
 - **Inputs:** MIDI, OSC, Ableton Link, MIDI clock and audio analysis.
 - **Time:** MTC, LTC, Art-Net Timecode, or Iridian's own clock with audio playback.
 - **3D visualizer** with beams, stage geometry written in code, and venue model import.

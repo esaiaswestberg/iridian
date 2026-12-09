@@ -24,7 +24,7 @@ Outputs are configured in `iridian.json` (or in the **Outputs & devices** panel,
 
 All outputs also accept a `name`, and `"enabled": false` to leave one out. Network outputs accept a `port`, if it is not the standard one, and the `interface` to broadcast or multicast on: a name such as `en0`, or its IP address. If left out, macOS chooses.
 
-Changes to the manifest take effect when it is saved, without restarting the show. Outputs that stay the same are not interrupted.
+Changes to `iridian.json` take effect when it is saved, without restarting the show. Changes to `.iridian/local.json` take effect when the project is opened again. Outputs that stay the same are not interrupted.
 
 `universes` is a list such as `[1, 2, 5]` or a string such as `"1-4, 7"`.
 
@@ -57,7 +57,7 @@ Every 10 seconds, Iridian announces which universes it is sending (universe disc
 
 ### USB interfaces
 
-USB interfaces need no drivers. Set `device` to the serial number of the interface, which is usually printed on it, or to the path of its serial port, such as `/dev/cu.usbserial-EN123456`. If it is `"auto"` or left out, Iridian uses the only interface of that type, and asks for a serial number if there are several.
+USB interfaces need no drivers. Set `device` to the serial number of the interface, which is usually printed on it, or to the path of its serial port, such as `/dev/cu.usbserial-EN123456` (a uDMX only by its serial number). If it is `"auto"` or left out, Iridian uses the only interface of that type, and asks for a serial number if there are several.
 
 An interface can be unplugged and plugged in again at any time. Many interfaces keep sending the last values they got by themselves, even after the output is disabled.
 

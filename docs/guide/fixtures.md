@@ -105,7 +105,7 @@ wash1.raw(11).set(255)           // channel 11 of this fixture's mode (1-based)
 wash1.raw('Strobe').set(40)      // by channel name from the definition
 ```
 
-`universe(1).channel(100).set(128)` writes outside any fixture. Values are 0–255. Raw writes also go through the layer system. Within a layer, a raw value wins over an attribute that sets the same channel.
+`universe(1).channel(100).set(128)` writes outside any fixture. Values are 0–255. Raw writes are not in a layer: they are applied after all layers are merged, so a raw value wins over anything that sets the same channel.
 
 ## Multi-cell fixtures
 

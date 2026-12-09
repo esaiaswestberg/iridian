@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/@iridian-dmx/sdk/iridian.schema.json",
+  "$schema": "https://raw.githubusercontent.com/esaiaswestberg/iridian/main/packages/sdk/iridian.schema.json",
   "name": "{{name}}",
   "outputs": [
     { "type": "artnet", "universe": 1, "host": "127.0.0.1" },

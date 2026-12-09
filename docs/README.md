@@ -1,6 +1,6 @@
 # Iridian documentation
 
-Iridian is pre-alpha. These documents are a **specification written ahead of the code**: they describe what we intend to build, and they change as decisions are made. [Getting started](guide/getting-started.md) shows what works today. Where a document and the code disagree once code exists, open an issue.
+These documents describe Iridian 1.0. The user guide's code samples are checked in CI, and the [API reference](https://esaiaswestberg.github.io/iridian/) is made from the SDK's typings. Where a document and the app disagree, [open an issue](https://github.com/esaiaswestberg/iridian/issues).
 
 ## Start here
 
@@ -11,7 +11,7 @@ Iridian is pre-alpha. These documents are a **specification written ahead of the
 | [Lighting primer](guide/lighting-primer.md) | For developers new to DMX lighting |
 | [Code primer](guide/code-primer.md) | For lighting designers new to TypeScript |
 
-## User guide (API specification)
+## User guide
 
 | Document | Covers |
 |---|---|

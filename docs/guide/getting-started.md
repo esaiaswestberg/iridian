@@ -22,7 +22,7 @@ A project is a folder. The important files are `iridian.json`, which says where 
 
 ```json
 {
-  "$schema": "./node_modules/@iridian-dmx/sdk/iridian.schema.json",
+  "$schema": "https://raw.githubusercontent.com/esaiaswestberg/iridian/main/packages/sdk/iridian.schema.json",
   "name": "My Show",
   "outputs": [
     { "type": "artnet", "universe": 1, "host": "127.0.0.1" },
@@ -60,7 +60,7 @@ Now make a mistake, such as `front.dimer.set(1)`, and save. The **Log** panel sh
 
 ![The log shows a TypeError at src/main.ts:6 and that the last version that worked is still running](images/error.jpg)
 
-Click the place to open it in your editor. Fix it and save, and the show carries on from there.
+Click the place to see it in Iridian's **Editor** panel, which can also open the file in your own editor. Fix it and save, and the show carries on from there.
 
 Editors such as Visual Studio Code complete and check the code as you type, with the typings that Iridian puts in the project's `.iridian` folder when it opens it, or that `npx` installed.
 

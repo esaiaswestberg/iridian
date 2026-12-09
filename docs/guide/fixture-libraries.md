@@ -15,7 +15,7 @@ A fixture definition can come from five sources. All of them become the same int
 | `MovingWash` | `11ch`: pan and tilt (16-bit), dimmer, strobe, RGBW, zoom |
 | `MovingSpot` | `10ch`: pan and tilt (16-bit), colour wheel, gobo, shutter, dimmer, focus, control |
 | `Hazer`, `SmokeMachine` | `1ch`, or `2ch` with a fan |
-| `ledBar(16)`, for any number of cells | `rgb` or `rgbw` |
+| `ledBar(16)`, for 1 to 128 cells | `rgb` or `rgbw` |
 
 ## Open Fixture Library (OFL)
 
@@ -46,17 +46,26 @@ Import `.qxf` files, from QLC+'s bundled library or your own, in the same way. T
 
 ## Iridian fixture packages
 
-Native packages are installed with npm or from git:
+Native packages are installed with npm or from git. For a package named `@example/fixtures-martin`:
 
 ```sh
-npm install @iridian-dmx/fixtures-martin
+npm install @example/fixtures-martin
 ```
+
+<!--
+```ts
+// node_modules/@example/fixtures-martin/index.d.ts
+import type { FixtureDefinition } from '@iridian-dmx/sdk'
+export declare const MacAura: FixtureDefinition
+export declare const MacQuantumWash: FixtureDefinition
+```
+-->
 
 ```ts
-import { MacAura, MacQuantumWash } from '@iridian-dmx/fixtures-martin'
+import { MacAura, MacQuantumWash } from '@example/fixtures-martin'
 ```
 
-Reload the show after installing one: Iridian doesn't watch `node_modules`.
+After installing one, save a file of the show or open the project again: Iridian doesn't watch `node_modules`.
 
 A package is an npm package of ES modules whose `package.json` contains:
 
@@ -89,4 +98,4 @@ Converted definitions are committed with the project, so a show never depends on
 
 Iridian's own starting values are used where it has them, so imported fixtures are dark until their dimmer is set, whatever the library says.
 
-The code says where a definition comes from and what could not be converted. From a terminal, `iridian import <file> --project <folder>` does the same as the app. It shows what would change in a file that is there already, and replaces it only with `--overwrite`.
+The code says where a definition comes from and what could not be converted. If you build Iridian from source, `cargo run -p iridian-cli -- import <file> --project <folder>` does the same as the app, from a terminal. It shows what would change in a file that is there already, and replaces it only with `--overwrite`.

@@ -28,7 +28,7 @@ A moving head might use 20 slots, covering pan, tilt, fine pan and fine tilt, di
 - Some are **ranges**: on a colour wheel, 0–9 might be white, 10–19 red, 20–29 blue, and 128–255 "spin the wheel".
 - Some features use two slots for precision, e.g. **pan** and **pan fine** (16-bit).
 
-This is why Iridian uses **attributes**. You write `fixture.color = 'red'` and the fixture definition knows whether that means mixing RGB, setting CMY flags, or picking the nearest slot on a colour wheel.
+This is why Iridian uses **attributes**. You write `fixture.color.set('red')` and the fixture definition knows whether that means mixing RGB, setting CMY flags, or picking the nearest slot on a colour wheel.
 
 ## How DMX gets to the lights
 

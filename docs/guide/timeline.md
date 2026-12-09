@@ -39,7 +39,7 @@ Where timecode comes from:
   }
   ```
 
-  `port` listens on another port than 6454, and `host` only on the network with that address, such as `127.0.0.1` for this computer.
+  `port` listens on another port than 6454. On another port, `host` listens only on the network with that address, such as `127.0.0.1` for this computer. On 6454, which Art-Net output uses too, `host` is ignored.
 
 - `'ltc'`: an audio input. Unless `iridian.json` says which, it is the first channel of the input that is chosen in the system settings:
 
