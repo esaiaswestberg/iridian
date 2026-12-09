@@ -101,7 +101,7 @@ xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" target/rel
 `@iridian-dmx/sdk`, `@iridian-dmx/fixtures-generic` and `@iridian-dmx/create` are published by the **npm** workflow, which npm trusts by itself ([trusted publishing](https://docs.npmjs.com/trusted-publishers)), so there is no npm token to keep. Once, before the first release:
 
 1. On npmjs.com, create the organisation `iridian-dmx`.
-2. Publish each package once by hand from your own Mac, as trusted publishing can only be set up for a package that exists: `pnpm -r build`, then in each of `packages/sdk`, `packages/fixtures-generic` and `packages/create`, `pnpm pack` and `npm publish <the .tgz> --access public`.
+2. Publish each package once by hand from your own Mac, as trusted publishing can only be set up for a package that exists: `pnpm -r build`, then in each of `packages/sdk`, `packages/fixtures-generic` and `packages/create`, `pnpm pack` and `npm publish <the .tgz> --access public --provenance=false` (provenance can only be made in CI).
 3. For each package, under **Settings → Trusted publishing** on npmjs.com, add GitHub Actions with the repository `esaiaswestberg/iridian`, the workflow `npm.yml` and the environment `npm`.
 4. Create the environment: `gh api -X PUT repos/esaiaswestberg/iridian/environments/npm`. Add yourself as a required reviewer in its settings if every publish should wait for your approval.
 
