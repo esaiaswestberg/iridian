@@ -105,13 +105,34 @@ impl Pacer {
     }
 }
 
-#[derive(Default)]
+/// How precisely the 99th percentile of the time per frame is known.
+const STEP: Duration = Duration::from_micros(100);
+
 struct Counters {
     frames: AtomicU64,
     late: AtomicU64,
     skipped: AtomicU64,
     panics: AtomicU64,
     worst_lateness: AtomicU64,
+    work: AtomicU64,
+    worst_work: AtomicU64,
+    /// How many frames took how many steps. The last one has all that took longer.
+    steps: [AtomicU64; 512],
+}
+
+impl Default for Counters {
+    fn default() -> Self {
+        Self {
+            frames: AtomicU64::default(),
+            late: AtomicU64::default(),
+            skipped: AtomicU64::default(),
+            panics: AtomicU64::default(),
+            worst_lateness: AtomicU64::default(),
+            work: AtomicU64::default(),
+            worst_work: AtomicU64::default(),
+            steps: [const { AtomicU64::new(0) }; 512],
+        }
+    }
 }
 
 /// What the loop has done since it started.
@@ -125,16 +146,41 @@ pub struct LoopStats {
     /// Frames that panicked. The loop carries on regardless.
     pub panics: u64,
     pub worst_lateness: Duration,
+    /// How long computing a frame takes.
+    pub average_work: Duration,
+    /// All but one frame in a hundred take at most this long, to a tenth of a millisecond.
+    pub p99_work: Duration,
+    pub worst_work: Duration,
 }
 
 impl Counters {
+    fn worked(&self, time: Duration) {
+        let nanos = time.as_nanos() as u64;
+        self.work.fetch_add(nanos, Relaxed);
+        self.worst_work.fetch_max(nanos, Relaxed);
+        let step = (time.as_nanos() / STEP.as_nanos()) as usize;
+        self.steps[step.min(self.steps.len() - 1)].fetch_add(1, Relaxed);
+        self.frames.fetch_add(1, Relaxed);
+    }
+
     fn read(&self) -> LoopStats {
+        let frames = self.frames.load(Relaxed);
+        let worst_work = Duration::from_nanos(self.worst_work.load(Relaxed));
+        let mut slower = frames;
+        let step = self.steps.iter().position(|count| {
+            slower = slower.saturating_sub(count.load(Relaxed));
+            slower <= frames / 100
+        });
+        let p99 = step.map_or(worst_work, |step| STEP * (step as u32 + 1));
         LoopStats {
-            frames: self.frames.load(Relaxed),
+            frames,
             late: self.late.load(Relaxed),
             skipped: self.skipped.load(Relaxed),
             panics: self.panics.load(Relaxed),
             worst_lateness: Duration::from_nanos(self.worst_lateness.load(Relaxed)),
+            average_work: Duration::from_nanos(self.work.load(Relaxed) / frames.max(1)),
+            p99_work: p99.min(worst_work),
+            worst_work,
         }
     }
 }
@@ -186,7 +232,8 @@ impl Shared {
                 return;
             }
             let counters = &self.counters;
-            let lateness = clock.now().saturating_sub(deadline);
+            let started = clock.now();
+            let lateness = started.saturating_sub(deadline);
             if lateness > rate.period() / 10 {
                 counters.late.fetch_add(1, Relaxed);
             }
@@ -203,7 +250,7 @@ impl Shared {
             if catch_unwind(AssertUnwindSafe(|| on_frame(tick))).is_err() {
                 counters.panics.fetch_add(1, Relaxed);
             }
-            counters.frames.fetch_add(1, Relaxed);
+            counters.worked(clock.now().saturating_sub(started));
         }
     }
 }
@@ -320,6 +367,17 @@ mod tests {
         let (_, stats) = run(&clock, 44.0, 10, |_, _| {});
         assert_eq!((stats.late, stats.skipped), (10, 0));
         assert_eq!(stats.worst_lateness, 3 * MS);
+    }
+
+    #[test]
+    fn the_time_that_frames_take_is_measured() {
+        let clock = FakeClock::new();
+        let (_, stats) = run(&clock, 44.0, 200, |_, tick| {
+            clock.advance(if tick.number % 100 == 7 { 11 } else { 1 } * MS);
+        });
+        assert_eq!(stats.average_work, Duration::from_micros(1100));
+        assert_eq!(stats.p99_work, Duration::from_micros(1100));
+        assert_eq!(stats.worst_work, 11 * MS);
     }
 
     #[test]

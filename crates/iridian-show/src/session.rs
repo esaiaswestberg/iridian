@@ -20,7 +20,7 @@ use iridian_core::{
     playback::{Applied, Moment, PlaybackCommand, SavedPlayback},
     show::Command,
 };
-use iridian_engine::{Engine, FrameRate, LoopStats, Sent};
+use iridian_engine::{Engine, FrameRate, LoopStats, Sent, make_current_thread_realtime};
 use iridian_import::model::Model;
 use iridian_io_dmx::{
     Outputs,
@@ -244,7 +244,7 @@ impl Session {
             Some(manifest) => manifest,
             None => Manifest::load(&project)?,
         };
-        let outputs = Arc::new(Outputs::new());
+        let outputs = Arc::new(Outputs::with_threads(hurry));
         outputs.set_enabled(options.outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
@@ -617,6 +617,13 @@ fn locked_manifest(recovery: &Recovery) -> Option<Manifest> {
     let files = &recovery.code.as_ref()?.files;
     files.contains_key(MANIFEST_FILE).then_some(())?;
     Manifest::from_texts(|file| files.get(file).map(String::as_str)).ok()
+}
+
+/// Has the system run the current thread, which is an output's, as soon as there is a frame for it. Frames
+/// that are computed on time are of no use if they are sent late.
+fn hurry() {
+    // Without it, it still works, only less punctually.
+    let _ = make_current_thread_realtime(FrameRate::default().period());
 }
 
 fn frame_rate(manifest: &Manifest) -> FrameRate {

@@ -258,7 +258,7 @@ export class Selection {
         settable.setAt(source, inGroup, owner)
       }
     }
-    apply()
+    bridge().fromHere(apply)
     if (this.live) onFixtureAdded(apply)
   }
 

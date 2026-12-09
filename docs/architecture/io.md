@@ -13,17 +13,19 @@ trait OutputDriver: Send {
 }
 ```
 
-Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
+Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. Like the engine's, the thread has macOS time-constraint scheduling, because otherwise a busy computer sends frames late that were computed on time: with 20 busy threads, up to 30 ms apart instead of 26. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
 
 | Driver | Transport | Notes |
 |---|---|---|
 | Art-Net | UDP 6454 | ArtDmx, ArtSync, ArtPoll/ArtPollReply discovery, ArtRdm, ArtTimeCode (input) |
-| sACN | UDP 5568 | Multicast `239.255.<hi>.<lo>`, priority, sync universe, source termination |
+| sACN | UDP 5568 | Multicast `239.255.<hi>.<lo>`, priority, sync universe, source termination, universe discovery |
 | Enttec DMX USB Pro | USB serial (FTDI VCP) | Label-framed messages. Not the second port of the Mk2, which needs an API key from Enttec |
 | Open DMX | USB serial (FTDI VCP) | Break/MAB timed in software, best-effort |
 | DMXking | USB serial | Pro-compatible protocol |
 | uDMX | USB control transfers (`nusb`) | |
 | Eurolite USB-DMX512 PRO | USB serial | Pro-compatible variant |
+
+Universe discovery for all sACN outputs is sent by one more thread, with sockets of its own, so it never holds up frames. Outputs that send to the same place are announced together, as they are one source to receivers, which keep only its latest list.
 
 ### RDM
 

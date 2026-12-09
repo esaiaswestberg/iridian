@@ -18,8 +18,8 @@ use iridian_core::{
     playback::{Moment, PlaybackCommand},
     show::{
         Command, CueDeclaration, CueStackDeclaration, CueTiming, Declarations, EffectDeclaration,
-        FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration, Release, Setting,
-        Target, Value, Write,
+        FixtureDeclaration, FixturePatch, GroupDeclaration, MidiDeclaration, Owner, Release,
+        Setting, Target, Value, Write,
     },
     timeline::{EventActions, EventDeclaration},
     transport::{
@@ -78,9 +78,31 @@ struct Context {
     commands: Vec<Command>,
     /// With the position of each in `values`.
     targets: HashMap<Target, u32>,
+    /// What sets attributes, by the number that it has.
+    owners: Vec<Owner>,
+    /// The file that something was last in, with its URL.
+    last_file: Option<(String, Location)>,
     values: Vec<TargetValue>,
+    /// The numbers of those that have been set since the show was declared. In large shows, that is only a
+    /// small part.
+    dynamic: Vec<usize>,
     sent: Arc<SentValues>,
     now: Moment,
+}
+
+impl Context {
+    /// Like the function. It is mostly the same file again.
+    fn locate(&mut self, url: &str, line: u32, column: u32) -> Option<Location> {
+        if let Some((last, location)) = &self.last_file
+            && last == url
+        {
+            let file = location.file.clone();
+            return Some(Location { file, line, column });
+        }
+        let location = locate(&self.project, url, line.into(), column.into())?;
+        self.last_file = Some((url.into(), location.clone()));
+        Some(location)
+    }
 }
 
 /// Finds what a target was last sent with, by its number. Nothing until the show runs.
@@ -111,7 +133,7 @@ struct TargetValue {
     released: Option<Release>,
     /// The value when the engine was last told.
     sent: Option<Value>,
-    /// Whether it has been set since the show was declared.
+    /// Whether it has been set or released since the show was declared.
     dynamic: bool,
     first_used_at: Option<Location>,
 }
@@ -162,7 +184,10 @@ pub fn set_up(
         last_message: 0,
         commands: Vec::new(),
         targets: HashMap::new(),
+        owners: Vec::new(),
+        last_file: None,
         values: Vec::new(),
+        dynamic: Vec::new(),
         sent,
         now,
     });
@@ -189,10 +214,11 @@ pub fn targets(state: &OpState) -> Vec<Target> {
 pub fn take_update(state: &mut OpState, known: &mut usize, duration: Duration) -> FrameUpdate {
     let context = state.borrow_mut::<Context>();
     let mut values = Vec::new();
-    for (i, value) in context.values.iter_mut().enumerate() {
-        if value.dynamic
-            && let Some(current) = &value.value
-        {
+    // What was set first goes first, so that the same code always does the same.
+    context.dynamic.sort_unstable();
+    for i in context.dynamic.iter().copied() {
+        let value = &mut context.values[i];
+        if let Some(current) = &value.value {
             value.sent.clone_from(&value.value);
             let setting = Setting {
                 value: current.clone(),
@@ -759,10 +785,15 @@ fn op_target(
     #[smi] line: u32,
     #[smi] column: u32,
 ) -> u32 {
+    add_target(state, target, url, line, column)
+}
+
+fn add_target(state: &mut OpState, target: Target, url: &str, line: u32, column: u32) -> u32 {
     let context = state.borrow_mut::<Context>();
     if let Some(index) = context.targets.get(&target) {
         return *index;
     }
+    let first_used_at = context.locate(url, line, column);
     let index = context.values.len() as u32;
     context.targets.insert(target.clone(), index);
     context.values.push(TargetValue {
@@ -771,9 +802,49 @@ fn op_target(
         released: None,
         sent: None,
         dynamic: false,
-        first_used_at: locate(&context.project, url, line.into(), column.into()),
+        first_used_at,
     });
     index
+}
+
+/// Returns a number for what sets attributes. It is the same for those that are equal.
+#[op2]
+#[smi]
+fn op_owner(state: &mut OpState, #[serde] owner: Owner) -> u32 {
+    let owners = &mut state.borrow_mut::<Context>().owners;
+    let position = owners.iter().position(|other| *other == owner);
+    position.unwrap_or_else(|| {
+        owners.push(owner);
+        owners.len() - 1
+    }) as u32
+}
+
+/// Like `op_target`, but faster, for an attribute. `cell` is negative if it is one of the whole fixture.
+#[allow(clippy::too_many_arguments)]
+#[op2(fast)]
+#[smi]
+fn op_attribute_target(
+    state: &mut OpState,
+    #[smi] owner: u32,
+    #[string] fixture: String,
+    #[smi] cell: i32,
+    #[string] attribute: &str,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<u32, JsErrorBox> {
+    let owner = state
+        .borrow::<Context>()
+        .owners
+        .get(owner as usize)
+        .cloned();
+    let target = Target::Attribute {
+        owner: owner.unwrap_or_default(),
+        fixture,
+        cell: usize::try_from(cell).ok(),
+        attribute: attribute.parse().map_err(JsErrorBox::generic)?,
+    };
+    Ok(add_target(state, target, url, line, column))
 }
 
 /// Sets a target to a number. What it means depends on the target, and so does whether there is a
@@ -878,7 +949,9 @@ fn set(state: &mut OpState, target: u32, value: impl FnOnce(&Target) -> Value) {
     if let Some(slot) = context.values.get_mut(target as usize) {
         slot.value = Some(value(&slot.target));
         slot.released = None;
-        slot.dynamic |= context.loaded;
+        if context.loaded && !std::mem::replace(&mut slot.dynamic, true) {
+            context.dynamic.push(target as usize);
+        }
     }
 }
 
@@ -893,7 +966,9 @@ fn op_release(state: &mut OpState, #[smi] target: u32, at: f64, fade: f64) {
             false => slot.value = None,
             true => {
                 slot.released.get_or_insert(Release { at, fade });
-                slot.dynamic = true;
+                if !std::mem::replace(&mut slot.dynamic, true) {
+                    context.dynamic.push(target as usize);
+                }
             }
         }
     }
@@ -951,12 +1026,13 @@ fn op_set_function(
     #[smi] column: u32,
 ) {
     let context = state.borrow_mut::<Context>();
+    let location = context.locate(url, line, column);
     let Some(value) = context.values.get(target as usize) else {
         return;
     };
     let info = FunctionInfo {
         kind: FunctionKind::Sets(value.target.to_string()),
-        location: locate(&context.project, url, line.into(), column.into()),
+        location,
     };
     context.watch.add_function(target, info);
 }
@@ -1135,6 +1211,8 @@ deno_core::extension!(
         op_hear_audio,
         op_take_inputs,
         op_target,
+        op_owner,
+        op_attribute_target,
         op_set_value,
         op_set_color,
         op_set_emitter,
