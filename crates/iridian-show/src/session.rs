@@ -5,7 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
         mpsc::{self, Receiver, Sender},
     },
@@ -17,7 +17,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use iridian_core::{
     ControlKey, Frame, Place, Problem, ShowGraph, UniverseId,
     control::{ControlInput, ControlValue},
-    playback::{Applied, Moment, PlaybackCommand},
+    playback::{Applied, Moment, PlaybackCommand, SavedPlayback},
     show::Command,
 };
 use iridian_engine::{Engine, FrameRate, LoopStats, Sent, make_current_thread_realtime};
@@ -27,7 +27,7 @@ use iridian_io_dmx::{
     artnet::Node,
     rdm::{Setting, Uid},
 };
-use iridian_project::{Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
+use iridian_project::{MANIFEST_FILE, Manifest, ManifestError, STATE_FILE, SavedState, Watcher};
 use iridian_script::{
     Code, FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, Loaded, LogLevel, MidiState, OscState, Script,
     ScriptError, ScriptOptions, Ticker, TranspileCache,
@@ -36,7 +36,7 @@ use iridian_script::{
 use serde_json::Value;
 
 use crate::{
-    ControlChanges, Log, OutputInfo, RdmInfo, TypeChecker,
+    ControlChanges, LockedCode, Log, OutputInfo, RdmInfo, Recovery, TypeChecker,
     checks::Checks,
     controls::{Controls, start_value},
     frames::Places,
@@ -93,6 +93,8 @@ pub struct SessionOptions {
     pub restart_after: Duration,
     /// What checks types. Nothing if they are not to be checked.
     pub type_checker: Option<TypeChecker>,
+    /// How the show was doing, if it is to carry on from there.
+    pub recovery: Option<Arc<Recovery>>,
 }
 
 impl Default for SessionOptions {
@@ -101,6 +103,7 @@ impl Default for SessionOptions {
             outputs_enabled: true,
             restart_after: Duration::from_secs(10),
             type_checker: None,
+            recovery: None,
         }
     }
 }
@@ -142,6 +145,8 @@ enum Message {
 struct Lock {
     status: LockStatus,
     changes: Vec<FileChange>,
+    /// What is running, if Show Lock is on.
+    code: Option<Arc<LockedCode>>,
 }
 
 struct Shared {
@@ -149,6 +154,8 @@ struct Shared {
     name: String,
     engine: Engine,
     outputs: Mutex<OutputManager>,
+    /// The same, for when there is no time to wait.
+    switch: Arc<Outputs>,
     log: Arc<Log>,
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
@@ -160,6 +167,8 @@ struct Shared {
     persist_state: Arc<AtomicBool>,
     /// How often the code has been loaded from disk.
     loads: AtomicU64,
+    /// What is to be carried on from, once some code runs.
+    recovery: Mutex<Option<Arc<Recovery>>>,
 }
 
 /// How many reasons why changes were not applied are logged.
@@ -203,6 +212,40 @@ fn moment_for(generation: u64, mut moment: Moment) -> Moment {
     moment
 }
 
+/// What must work whatever else is going on, also while the project is being closed. It never waits for
+/// anything, and does nothing once the project is closed.
+#[derive(Clone)]
+pub struct PanicControls(Weak<Shared>);
+
+impl PanicControls {
+    pub fn blackout(&self) -> bool {
+        let shared = self.0.upgrade();
+        shared.is_some_and(|shared| shared.engine.blackout())
+    }
+
+    /// As for the session.
+    pub fn set_blackout(&self, on: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.engine.set_blackout(on);
+        }
+    }
+
+    /// Likewise.
+    pub fn release_all(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            let command = PlaybackCommand::ReleaseAll { fade: 0.0 };
+            shared.engine.commands().send(command, None);
+        }
+    }
+
+    /// Likewise.
+    pub fn set_outputs_enabled(&self, enabled: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.switch.set_enabled(enabled);
+        }
+    }
+}
+
 /// An open project. Closes when dropped.
 pub struct Session {
     shared: Arc<Shared>,
@@ -232,12 +275,17 @@ impl Session {
         let project = project
             .canonicalize()
             .map_err(|e| OpenError::Folder(project.into(), e))?;
-        let manifest = Manifest::load(&project)?;
+        let recovery = options.recovery.clone();
+        let manifest = match recovery.as_deref().and_then(locked_manifest) {
+            Some(manifest) => manifest,
+            None => Manifest::load(&project)?,
+        };
         let outputs = Arc::new(Outputs::with_threads(hurry));
         outputs.set_enabled(options.outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
         let frames = Arc::new(Frames::default());
+        let switch = outputs.clone();
         let publish = {
             let frames = frames.clone();
             move |frame, _, next| {
@@ -252,6 +300,7 @@ impl Session {
             hearing: Arc::new(Hearing::new(engine.commands())),
             engine,
             outputs: Mutex::new(manager),
+            switch,
             inputs: Inputs::new(log.clone()),
             log,
             script: Mutex::default(),
@@ -260,7 +309,11 @@ impl Session {
             lock: Mutex::default(),
             persist_state: Arc::new(manifest.persist_state.into()),
             loads: AtomicU64::new(0),
+            recovery: Mutex::new(recovery.clone()),
         });
+        shared
+            .engine
+            .set_blackout(recovery.as_ref().is_some_and(|recovery| recovery.blackout));
         let saved = match manifest.persist_state {
             true => SavedState::load(&shared.project).unwrap_or_else(|error| {
                 let message = format!(
@@ -272,6 +325,9 @@ impl Session {
             false => SavedState::default(),
         };
         shared.controls.restore(&saved);
+        if let Some(recovery) = &recovery {
+            shared.controls.restore(&recovery.controls);
+        }
         let saver = Saver::start(
             &shared.project,
             shared.controls.clone(),
@@ -303,6 +359,8 @@ impl Session {
             outdated: false,
             loading: None,
             running: None,
+            recovered: recovery.as_ref().and_then(|recovery| recovery.code.clone()),
+            lock_next: recovery.is_some_and(|recovery| recovery.locked),
         };
         let thread = std::thread::Builder::new()
             .name("session".into())
@@ -420,6 +478,24 @@ impl Session {
         self.shared.lock.lock().unwrap().status.clone()
     }
 
+    /// What is needed to carry on from here if Iridian ends unexpectedly.
+    pub fn recovery(&self) -> Recovery {
+        // Until it has been carried on from, nothing better is known.
+        if let Some(recovery) = &*self.shared.recovery.lock().unwrap() {
+            return Recovery::clone(recovery);
+        }
+        let lock = self.shared.lock.lock().unwrap();
+        let (locked, code) = (lock.status.locked, lock.code.clone());
+        drop(lock);
+        Recovery {
+            playback: SavedPlayback::from(&*self.playback()),
+            controls: self.shared.controls.to_save(),
+            blackout: self.blackout(),
+            locked,
+            code,
+        }
+    }
+
     /// The changes that Show Lock has not applied.
     pub fn pending_changes(&self) -> Vec<FileChange> {
         self.shared.lock.lock().unwrap().changes.clone()
@@ -473,6 +549,10 @@ impl Session {
     /// once.
     pub fn release_all(&self) {
         self.play(PlaybackCommand::ReleaseAll { fade: 0.0 });
+    }
+
+    pub fn panic_controls(&self) -> PanicControls {
+        PanicControls(Arc::downgrade(&self.shared))
     }
 
     /// Moves a control, or presses a button.
@@ -562,6 +642,11 @@ impl Session {
     pub fn engine_stats(&self) -> LoopStats {
         self.shared.engine.stats()
     }
+
+    /// How long the engine has for each frame.
+    pub fn frame_period(&self) -> Duration {
+        self.shared.engine.rate().period()
+    }
 }
 
 impl Drop for Session {
@@ -572,6 +657,13 @@ impl Drop for Session {
             let _ = thread.join();
         }
     }
+}
+
+/// The manifest that was used, if Show Lock was on.
+fn locked_manifest(recovery: &Recovery) -> Option<Manifest> {
+    let files = &recovery.code.as_ref()?.files;
+    files.contains_key(MANIFEST_FILE).then_some(())?;
+    Manifest::from_texts(|file| files.get(file).map(String::as_str)).ok()
 }
 
 /// Has the system run the current thread, which is an output's, as soon as there is a frame for it. Frames
@@ -621,6 +713,10 @@ struct Controller {
     loading: Option<Loading>,
     /// The version of the code that the show is from.
     running: Option<Running>,
+    /// What ran with Show Lock on before Iridian ended unexpectedly, until it is loaded.
+    recovered: Option<Arc<LockedCode>>,
+    /// Whether to turn Show Lock on once some code runs.
+    lock_next: bool,
 }
 
 struct Locked {
@@ -652,6 +748,8 @@ struct Loading {
     inputs: u64,
     /// Whether this is the code that was running before, and not that on disk.
     restart: bool,
+    /// Whether this is what ran before Iridian ended unexpectedly.
+    recovered: bool,
     /// The changes that this is meant to apply, if Show Lock is on.
     apply: Option<Staged>,
 }
@@ -695,6 +793,11 @@ impl Controller {
     }
 
     fn reload(&mut self) {
+        if let Some(code) = self.recovered.take()
+            && self.recover(&code)
+        {
+            return;
+        }
         // If one is still loading, it is out of date.
         self.loading = None;
         self.generation += 1;
@@ -712,9 +815,62 @@ impl Controller {
             changes,
             inputs,
             restart: false,
+            recovered: false,
             apply: None,
         });
         self.shared.script.lock().unwrap().state = ScriptState::Loading;
+    }
+
+    /// Starts what ran with Show Lock on before Iridian ended unexpectedly. Returns whether it does.
+    fn recover(&mut self, saved: &Arc<LockedCode>) -> bool {
+        self.generation += 1;
+        (self.check_types)();
+        let recovery = self.shared.recovery.lock().unwrap().clone();
+        if let Some(manifest) = recovery.as_deref().and_then(locked_manifest) {
+            self.apply(&manifest);
+        }
+        let (known, changes, inputs) = self.known();
+        let code = Arc::new(saved.code.clone());
+        let Ok(script) = self.start(saved.entry.clone(), Some(code), known) else {
+            return false;
+        };
+        self.entry = Some(saved.entry.clone());
+        self.locked = Some(Locked {
+            files: saved.files.clone(),
+            attempt: 0,
+            checking: None,
+        });
+        let mut lock = self.shared.lock.lock().unwrap();
+        lock.status.locked = true;
+        lock.code = Some(saved.clone());
+        drop(lock);
+        self.lock_next = false;
+        self.loading = Some(Loading {
+            script,
+            entry: saved.entry.clone(),
+            started: Instant::now(),
+            changes,
+            inputs,
+            restart: false,
+            recovered: true,
+            apply: None,
+        });
+        self.shared.script.lock().unwrap().state = ScriptState::Loading;
+        self.update_pending();
+        true
+    }
+
+    /// What ran before does not work any more, for example because it is from another version of Iridian. What
+    /// is on disk may.
+    fn not_recovered(&mut self, error: &str) {
+        let message = format!(
+            "What was running with Show Lock on could not be loaded, so what is on disk is loaded instead: {error}"
+        );
+        self.shared.log.write(LogLevel::Error, message);
+        self.locked = None;
+        *self.shared.lock.lock().unwrap() = Lock::default();
+        self.lock_next = true;
+        self.reload();
     }
 
     /// Starts the code that was running again, if it has stopped by itself. Returns whether it does.
@@ -741,6 +897,7 @@ impl Controller {
             changes,
             inputs,
             restart: true,
+            recovered: false,
             apply: None,
         });
         true
@@ -842,6 +999,7 @@ impl Controller {
         };
         let restart = loading.restart;
         let applying = loading.apply.is_some();
+        let recovered = loading.recovered;
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(error) if applying => {
@@ -851,12 +1009,17 @@ impl Controller {
                 };
                 return self.not_applied(vec![problem]);
             }
+            Err(error) if recovered => return self.not_recovered(&error.message),
             Err(error) if restart => return self.restart_failed(&error),
             Err(error) => return self.failed(&error),
         };
         let show = match ShowGraph::build(&loaded.declarations) {
             Ok(show) => show,
             Err(problems) if applying => return self.not_applied(problems),
+            Err(problems) if recovered => {
+                let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
+                return self.not_recovered(&problems.join(". "));
+            }
             Err(problems) => {
                 for problem in problems {
                     self.shared.log.problem(problem);
@@ -916,10 +1079,21 @@ impl Controller {
             since: Instant::now(),
             stopped: false,
         });
+        if applying {
+            self.save_locked();
+        }
         // What it did when it was first loaded may have been undone on purpose.
         if !restart {
             self.shared.loads.fetch_add(1, SeqCst);
             self.execute(&loaded.declarations.commands);
+        }
+        // After that, as it is about what came later.
+        let recovery = self.shared.recovery.lock().unwrap().clone();
+        if let Some(recovery) = recovery {
+            let playback = Arc::new(recovery.playback.clone());
+            let commands = self.shared.engine.commands();
+            commands.send(PlaybackCommand::Restore(playback), None);
+            self.shared.engine.set_blackout(recovery.blackout);
         }
 
         let load_time = loading.started.elapsed();
@@ -945,6 +1119,10 @@ impl Controller {
             drop(lock);
             self.update_pending();
         }
+        if std::mem::take(&mut self.lock_next) {
+            self.set_locked(true);
+        }
+        *self.shared.recovery.lock().unwrap() = None;
     }
 
     fn set_locked(&mut self, locked: bool) {
@@ -994,8 +1172,21 @@ impl Controller {
         drop(script);
         self.outdated = false;
         self.shared.lock.lock().unwrap().status.locked = true;
+        self.save_locked();
         log.write(LogLevel::Info, "Show Lock is on");
         self.update_pending();
+    }
+
+    /// Makes known what is running, in case Iridian ends unexpectedly.
+    fn save_locked(&self) {
+        if let (Some(locked), Some(running)) = (&self.locked, &self.running) {
+            let code = LockedCode {
+                files: locked.files.clone(),
+                entry: running.entry.clone(),
+                code: Code::clone(&running.code),
+            };
+            self.shared.lock.lock().unwrap().code = Some(Arc::new(code));
+        }
     }
 
     /// Finds out what has changed since Show Lock was turned on.
@@ -1084,6 +1275,7 @@ impl Controller {
             changes,
             inputs,
             restart: false,
+            recovered: false,
             apply: Some(Staged { files, manifest }),
         });
     }

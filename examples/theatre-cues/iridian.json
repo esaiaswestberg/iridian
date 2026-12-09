@@ -1,0 +1,5 @@
+{
+  "$schema": "../../packages/sdk/iridian.schema.json",
+  "name": "Theatre Cues",
+  "outputs": [{ "type": "artnet", "universes": [1], "host": "127.0.0.1" }]
+}

@@ -77,7 +77,19 @@ pub struct ManifestError {
 impl Manifest {
     /// Reads a project's manifest, with its local overrides applied.
     pub fn load(project: &Path) -> Result<Self, ManifestError> {
-        let mut value = match read(project, MANIFEST_FILE)? {
+        Self::from_files(|file| read_text(project, file))
+    }
+
+    /// Likewise, if the text of each file is known.
+    pub fn from_texts<'a>(text: impl Fn(&str) -> Option<&'a str>) -> Result<Self, ManifestError> {
+        Self::from_files(|file| Ok(text(file).map(Into::into)))
+    }
+
+    fn from_files(
+        read: impl Fn(&'static str) -> Result<Option<String>, ManifestError>,
+    ) -> Result<Self, ManifestError> {
+        let read = |file| read(file)?.map(|text| parse(file, &text)).transpose();
+        let mut value = match read(MANIFEST_FILE)? {
             Some(value) => value,
             None => {
                 return Err(error(
@@ -87,7 +99,7 @@ impl Manifest {
             }
         };
         let manifest = Self::from_value(&value, MANIFEST_FILE)?;
-        match read(project, LOCAL_FILE)? {
+        match read(LOCAL_FILE)? {
             Some(local) => {
                 let outputs_overridden = local.get("outputs").is_some();
                 merge(&mut value, local);
@@ -113,8 +125,9 @@ impl Manifest {
         if Self::load(project)?.outputs_overridden {
             return Err(error(LOCAL_FILE, "overrides the outputs. Edit it instead"));
         }
-        let mut value =
-            read(project, MANIFEST_FILE)?.ok_or_else(|| error(MANIFEST_FILE, "not found"))?;
+        let text = read_text(project, MANIFEST_FILE)?;
+        let text = text.ok_or_else(|| error(MANIFEST_FILE, "not found"))?;
+        let mut value = parse(MANIFEST_FILE, &text)?;
         let outputs = value
             .as_object_mut()
             .expect("checked when read")
@@ -177,19 +190,23 @@ fn error(file: &'static str, message: impl ToString) -> ManifestError {
     ManifestError { file, message }
 }
 
-/// Reads a JSON object, if the file exists.
-fn read(project: &Path, file: &'static str) -> Result<Option<Value>, ManifestError> {
-    let text = match fs::read_to_string(project.join(file)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(error(file, format!("could not be read: {e}"))),
-    };
+/// Reads a file, if it exists.
+fn read_text(project: &Path, file: &'static str) -> Result<Option<String>, ManifestError> {
+    match fs::read_to_string(project.join(file)) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(error(file, format!("could not be read: {e}"))),
+    }
+}
+
+/// Reads a JSON object.
+fn parse(file: &'static str, text: &str) -> Result<Value, ManifestError> {
     // The message says which line and column.
-    let value: Value = serde_json::from_str(&text).map_err(|e| error(file, e))?;
+    let value: Value = serde_json::from_str(text).map_err(|e| error(file, e))?;
     if !value.is_object() {
         return Err(error(file, "must contain an object, in curly braces"));
     }
-    Ok(Some(value))
+    Ok(value)
 }
 
 /// Replaces a file by renaming, so that nobody reads it half-written.

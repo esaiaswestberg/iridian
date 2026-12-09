@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- With the hardened runtime, which notarisation requires. See docs/adr/0024-packaging.md. -->
+<plist version="1.0">
+<dict>
+  <!-- V8 compiles the show's code to machine code. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Timecode and music from audio inputs. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

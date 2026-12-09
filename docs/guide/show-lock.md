@@ -20,7 +20,19 @@ Turn it on with **Show Lock** in the toolbar, or ⌘L. An orange banner indicate
 - The manual programmer still works, because you need it for emergencies, but it is visually marked as live.
 - The panic actions (blackout, release all, output disable) are always available.
 
-Turning Show Lock off loads all changes at once, as in Programming mode, so Iridian asks first if there are any. It is off whenever a project is opened.
+Turning Show Lock off loads all changes at once, as in Programming mode, so Iridian asks first if there are any. It is off whenever a project is opened, except after a [crash](#after-a-crash).
+
+## After a crash
+
+If Iridian quits unexpectedly, start it again. It opens the project that was open and carries on from where it was, to the second: the values of controls, the effects that were running, the cues that stacks were at, what was set by hand, the tempo, the transport, blackout and whether output is enabled. Fades and the cues' actions are not repeated.
+
+If Show Lock was on, it still is, and **what was running runs again**, not what is on disk. Changes that were not applied still wait.
+
+If the transport was playing audio, it is paused where it was, so that no sound starts by itself.
+
+If a show that was restored crashes again within half a minute, Iridian starts without it, and asks whether to restore it.
+
+A banner says what happened. **Show report** shows the crash report, which stays on your computer. **Report on GitHub** opens a page in your browser where you can tell us about it and attach the report, if you want to.
 
 ## Choosing what persists through a reload
 

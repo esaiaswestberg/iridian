@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use iridian_core::{
     ShowGraph,
     graph::GraphId,
-    playback::PlaybackCommand,
+    playback::{PlaybackCommand, SavedPlayback},
     transport::{
         AudioSample, ClockSample, ClockSignal, ClockSource, TimeMap, TransportConfig,
         TransportStatus,
@@ -138,6 +138,19 @@ impl Transport {
             _ => return false,
         }
         true
+    }
+
+    /// Is where it was. If it plays audio, it stays paused, as sound must not start by itself.
+    pub fn restore(&mut self, saved: &SavedPlayback, time: f64) {
+        self.set_source(saved.source);
+        if saved.source.is_external() || !saved.position.is_finite() {
+            return;
+        }
+        self.advance(time);
+        self.position = saved.position.max(0.0);
+        self.moved = Some(self.position);
+        self.playing = saved.playing && saved.source != ClockSource::Audio;
+        self.change(time);
     }
 
     /// It starts, stops or goes somewhere else.
