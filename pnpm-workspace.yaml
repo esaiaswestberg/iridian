@@ -3,3 +3,8 @@ packages:
   - benchmarks/*
   - examples/*
   - packages/*
+
+# The app for Intel Macs as well bundles TypeScript's compiler for both.
+supportedArchitectures:
+  os: [current, darwin]
+  cpu: [current, arm64, x64]

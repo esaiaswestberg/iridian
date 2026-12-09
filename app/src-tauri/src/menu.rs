@@ -3,14 +3,14 @@
 use std::sync::atomic::Ordering::Relaxed;
 
 use tauri::{
-    AppHandle, Manager, Wry,
+    AppHandle, Emitter, Manager, Wry,
     menu::{
         AboutMetadata, CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder,
         SubmenuBuilder,
     },
 };
 
-use crate::{lock, panic, project, state::State};
+use crate::{appearance, lock, panic, project, state::State};
 
 const RECENT: &str = "recent:";
 
@@ -38,6 +38,12 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let app_menu = SubmenuBuilder::new(app, "Iridian")
         .about(Some(AboutMetadata::default()))
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("settings", "Settings…")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?,
+        )
         .separator()
         .services()
         .separator()
@@ -100,6 +106,36 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 .enabled(is_open)
                 .build(app)?,
         )
+        .item(
+            &MenuItemBuilder::with_id("apply", "Apply Changes")
+                .accelerator("CmdOrCtrl+Shift+L")
+                .enabled(state.locked())
+                .build(app)?,
+        )
+        .build()?;
+    let low_light = state.settings.get().theme == appearance::Theme::LowLight;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(
+            &CheckMenuItemBuilder::with_id("low-light", "Low-Light Theme")
+                .checked(low_light)
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("zoom-reset", "Actual Size")
+                .accelerator("CmdOrCtrl+0")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("zoom-in", "Larger")
+                .accelerator("CmdOrCtrl+=")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("zoom-out", "Smaller")
+                .accelerator("CmdOrCtrl+-")
+                .build(app)?,
+        )
         .build()?;
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
@@ -107,24 +143,21 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .fullscreen()
         .build()?;
     MenuBuilder::new(app)
-        .items(&[&app_menu, &file, &edit, &show, &output, &window])
+        .items(&[&app_menu, &file, &edit, &view, &show, &output, &window])
         .build()
 }
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "open" => project::choose(app),
+        "settings" => drop(app.emit("settings", ())),
         "close" => project::close(app),
         "blackout" => {
-            let state = app.state::<State>();
-            let on = !state.blackout();
-            panic::set_blackout(state, on);
+            panic::toggle_blackout(&app.state::<State>());
         }
         "release-all" => panic::release_all(app.state::<State>()),
         "outputs-enabled" => {
-            let state = app.state::<State>();
-            let enabled = !state.outputs_enabled.load(Relaxed);
-            panic::set_outputs_enabled(state, enabled);
+            panic::toggle_outputs(&app.state::<State>());
         }
         "lock" => {
             let locked = app.state::<State>().locked();
@@ -132,6 +165,11 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
             // The system has ticked it, but it may not be locked yet, or stay so.
             update(app);
         }
+        "apply" => lock::apply_changes(app.state::<State>()),
+        "low-light" => appearance::toggle_low_light(app),
+        "zoom-in" => appearance::zoom(app, true),
+        "zoom-out" => appearance::zoom(app, false),
+        "zoom-reset" => appearance::reset_zoom(app),
         "clear-recent" => project::clear_recent(app),
         id => {
             let index = id

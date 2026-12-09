@@ -16,6 +16,7 @@ use deno_core::{
 use deno_error::JsErrorBox;
 
 use iridian_core::Location;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
     ScriptError, builtin,
@@ -35,12 +36,29 @@ struct Transpiled {
 
 /// All code that a script consists of, as it was when it was loaded. It can be loaded again even if
 /// the files have changed since.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
     /// The source of each module of the project, by URL.
     modules: HashMap<String, String>,
     /// What imports refer to, by the module that they are in.
+    #[serde(with = "pairs")]
     imports: HashMap<(String, String), String>,
+}
+
+/// JSON can only have text as keys.
+mod pairs {
+    use super::*;
+
+    type Imports = HashMap<(String, String), String>;
+
+    pub fn serialize<S: Serializer>(imports: &Imports, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(imports)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Imports, D::Error> {
+        let pairs = Vec::<((String, String), String)>::deserialize(deserializer)?;
+        Ok(pairs.into_iter().collect())
+    }
 }
 
 impl Code {

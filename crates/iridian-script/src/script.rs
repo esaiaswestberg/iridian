@@ -29,6 +29,7 @@ use tokio::sync::Notify;
 
 use crate::{
     Code, Inbox, LogEntry, LogLevel, ScriptError, TranspileCache, builtin,
+    cpu_time::ThreadClock,
     loader::Loader,
     memory,
     ops::{self, HeardAudio, KeptValues, KnownMidi, KnownOsc, SentValues},
@@ -49,6 +50,8 @@ const BUDGET_INTERVAL: Duration = Duration::from_secs(10);
 /// How often the app's memory is looked at.
 const MEMORY_INTERVAL: Duration = Duration::from_millis(250);
 /// How long a function may take to stop, once it has been told to.
+/// How many times the load limit loading may take while the machine is busy.
+const LOAD_BACKSTOP: u32 = 12;
 const STOP_LIMIT: Duration = Duration::from_secs(2);
 /// How often errors that are not from any one function are reported.
 const REPORT_INTERVAL: Duration = Duration::from_secs(5);
@@ -138,6 +141,8 @@ struct Shared {
     watch: Arc<Watch>,
     inbox: Inbox,
     sent: Arc<SentValues>,
+    /// The script thread's, once it has started.
+    clock: Mutex<Option<ThreadClock>>,
 }
 
 /// Makes a script compute its values for a frame.
@@ -212,6 +217,7 @@ impl Script {
             watch: Arc::new(Watch::new()),
             inbox: Inbox::default(),
             sent: Arc::default(),
+            clock: Mutex::default(),
         });
         let script = Self {
             shared: shared.clone(),
@@ -225,6 +231,7 @@ impl Script {
             .spawn({
                 let shared = shared.clone();
                 move || {
+                    *shared.clock.lock().unwrap() = ThreadClock::current();
                     let result = catch_unwind(AssertUnwindSafe(|| run(&shared, options)));
                     shared.isolate.lock().unwrap().take();
                     if result.is_err() {
@@ -238,7 +245,13 @@ impl Script {
         std::thread::Builder::new()
             .name("script watchdog".into())
             .spawn(move || {
-                let deadline = Instant::now() + limit;
+                let started = Instant::now();
+                // Loading is limited by how long the script computes or waits for something, as an
+                // endless loop or a lock that is never let go of does. While the machine is busy, it
+                // waits for its turn, which takes longer but is not the script's doing. The backstop is
+                // for where that cannot be told.
+                let backstop = (limit * LOAD_BACKSTOP).max(Duration::from_secs(60));
+                let mut spent = Spent::new(started);
                 let mut memory = MemoryGuard::new();
                 let waiting = || shared.on_loaded.lock().unwrap().is_some();
                 while waiting() && !shared.stopped.load(SeqCst) && !thread.is_finished() {
@@ -247,9 +260,12 @@ impl Script {
                         shared.terminate();
                         return;
                     }
-                    if Instant::now() >= deadline {
+                    let clock = *shared.clock.lock().unwrap();
+                    let used = spent.update(clock);
+                    if used >= limit || started.elapsed() >= backstop {
                         // Reported before the script has stopped, which can take a while.
-                        let seconds = limit.as_secs_f64();
+                        let over = if used >= limit { limit } else { backstop };
+                        let seconds = over.as_secs_f64();
                         shared.report(Err(ScriptError::new(
                             format!(
                                 "Loading took more than {seconds} s. Is there an endless loop?"
@@ -289,6 +305,42 @@ impl Script {
         *self.shared.on_frame.lock().unwrap() = Some(Box::new(on_frame));
         *self.shared.on_stopped.lock().unwrap() = Some(Box::new(on_stopped));
         Ticker(self.shared.clone())
+    }
+}
+
+/// How long a thread has computed or waited for something, as opposed to for its turn.
+struct Spent {
+    blocked: Duration,
+    computed: Duration,
+    checked: Instant,
+}
+
+impl Spent {
+    fn new(now: Instant) -> Self {
+        Self {
+            blocked: Duration::ZERO,
+            computed: Duration::ZERO,
+            checked: now,
+        }
+    }
+
+    /// Where the thread cannot be watched, or once it has ended, all of the time since it started.
+    fn update(&mut self, clock: Option<ThreadClock>) -> Duration {
+        let now = Instant::now();
+        let since = now - self.checked;
+        self.checked = now;
+        match clock.and_then(|clock| clock.sample()) {
+            Some(sample) => {
+                self.computed = sample.computed;
+                if sample.waiting {
+                    self.blocked += since;
+                }
+            }
+            // It has not started yet.
+            None if clock.is_none() && cfg!(target_os = "macos") => {}
+            None => self.blocked += since,
+        }
+        self.blocked + self.computed
     }
 }
 
