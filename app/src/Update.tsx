@@ -51,7 +51,8 @@ export function UpdateBanner() {
           </button>
         </>
       )}
-      {error && <span className="error">{error}</span>}
+      {/* A failed update says why itself. */}
+      {error && update.state !== 'failed' && <span className="error">{error}</span>}
     </section>
   )
 }
