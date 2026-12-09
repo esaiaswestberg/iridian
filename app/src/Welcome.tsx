@@ -1,4 +1,4 @@
-import { chooseProject, openProject, useCore } from './core'
+import { chooseProject, newProject, openProject, useCore } from './core'
 
 /** Shown while no project is open. */
 export function Welcome() {
@@ -6,9 +6,14 @@ export function Welcome() {
   return (
     <div className="welcome">
       <h1>Iridian</h1>
-      <button type="button" className="primary" onClick={chooseProject}>
-        Open project…
-      </button>
+      <div className="actions">
+        <button type="button" className="primary" onClick={newProject}>
+          New project…
+        </button>
+        <button type="button" onClick={chooseProject}>
+          Open project…
+        </button>
+      </div>
       {recent.length > 0 && (
         <section>
           <h2>Recent</h2>

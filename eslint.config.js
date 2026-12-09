@@ -12,6 +12,8 @@ export default defineConfig(
     '**/src-tauri/resources/',
     '**/.iridian/',
     'spikes/',
+    // Its packages are only there once it is a project. Its test checks its types.
+    'packages/create/template/',
   ]),
   js.configs.recommended,
   {

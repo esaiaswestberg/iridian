@@ -1,27 +1,28 @@
 # Getting started
 
-> This is what works today. Iridian is pre-alpha: you build it yourself, and it has [fixtures](fixtures.md), [groups](groups.md), [controls](controls.md), [MIDI and OSC](inputs.md), [Show Lock](show-lock.md) and [outputs](outputs.md). The rest of the guide describes what is planned.
+You need a Mac with macOS 14 or later. Lights are optional. Iridian works offline and needs no account.
 
-You need a Mac. Lights are optional.
+## 1. Install Iridian
 
-## 1. Build Iridian
-
-Install what is listed under [Building](../../CONTRIBUTING.md#building), then:
-
-```sh
-git clone https://github.com/esaiaswestberg/iridian.git
-cd iridian
-pnpm install
-pnpm tauri build
-open target/release/bundle/macos/Iridian.app
-```
+Download `Iridian_1.0.0_universal.dmg` from the [releases](https://github.com/esaiaswestberg/iridian/releases/latest), open it, and drag **Iridian** to **Applications**. To build it yourself instead, see [Building](../../CONTRIBUTING.md#building).
 
 ## 2. Create a project
 
-A project is a folder with two files in it. Create a folder named `my-show`, and in it `iridian.json`:
+In Iridian, choose **File → New Project…**, name it `my-show` and click **Save**. Iridian makes the project and opens it.
+
+Or, in Terminal, if you have [Node.js](https://nodejs.org):
+
+```sh
+npx @iridian-dmx/create my-show
+```
+
+and then choose **File → Open Project…** in Iridian and select `my-show`.
+
+A project is a folder. The important files are `iridian.json`, which says where the light goes:
 
 ```json
 {
+  "$schema": "./node_modules/@iridian-dmx/sdk/iridian.schema.json",
   "name": "My Show",
   "outputs": [
     { "type": "artnet", "universe": 1, "host": "127.0.0.1" },
@@ -30,11 +31,11 @@ A project is a folder with two files in it. Create a folder named `my-show`, and
 }
 ```
 
-and `src/main.ts`:
+and `src/main.ts`, the show:
 
 ```ts
-import { fixture } from '@iridian-dmx/sdk'
 import { Dimmer } from '@iridian-dmx/fixtures-generic'
+import { fixture } from '@iridian-dmx/sdk'
 
 const front = fixture(Dimmer, { id: 'front', universe: 1, address: 1 })
 
@@ -43,9 +44,9 @@ front.dimmer.set(0.5)
 
 This patches a dimmer at channel 1 of universe 1 and sets it to 50%. Both outputs send to `127.0.0.1`, which is your own Mac, so nothing reaches your lights yet.
 
-## 3. Open it
+## 3. Look at it
 
-In Iridian, choose **File → Open Project…** and select `my-show`. Open the **DMX monitor** and **Outputs & devices** panels. Channel 1 is at 128, and both outputs are sending:
+Open the **DMX monitor** and **Outputs & devices** panels. Channel 1 is at 128, and both outputs are sending:
 
 ![The DMX monitor shows 128 in channel 1, and the outputs panel shows Art-Net and sACN sending at 44 fps](images/first-light.jpg)
 
@@ -61,7 +62,7 @@ Now make a mistake, such as `front.dimer.set(1)`, and save. The **Log** panel sh
 
 Click the place to open it in your editor. Fix it and save, and the show carries on from there.
 
-For autocompletion in your editor, use [`examples/first-light`](../../examples/first-light) in this repository instead. The packages are not on npm yet.
+Editors such as Visual Studio Code complete and check the code as you type, with the typings that Iridian puts in the project's `.iridian` folder when it opens it, or that `npx` installed.
 
 ## 5. Light a light
 
@@ -74,6 +75,8 @@ If nothing happens, check that the node outputs the same universe. Art-Net count
 - **Blackout** (⌘B) sends zeros on every channel.
 - **Release all** (⇧⌘R) stops effects, releases cue stacks and clears the programmer.
 - **Output** (⇧⌘E) stops sending.
+
+If Iridian's window is stuck, ⌃⌥⌘B, ⌃⌥⌘R and ⌃⌥⌘E do the same from any app. They can be changed in **Iridian → Settings**.
 
 ## Next
 

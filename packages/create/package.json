@@ -1,21 +1,27 @@
 {
   "name": "@iridian-dmx/create",
   "version": "0.0.0",
-  "private": true,
-  "description": "Project scaffolding for Iridian",
-  "license": "GPL-3.0-only",
+  "description": "Makes a new Iridian project: npx @iridian-dmx/create my-show",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esaiaswestberg/iridian.git",
+    "directory": "packages/create"
+  },
+  "homepage": "https://github.com/esaiaswestberg/iridian/blob/main/docs/guide/getting-started.md",
   "type": "module",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
+  "bin": {
+    "create-iridian": "bin/create.js"
   },
   "files": [
-    "dist"
+    "bin",
+    "template"
   ],
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "test": "node --test test/"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

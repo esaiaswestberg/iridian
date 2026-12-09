@@ -61,6 +61,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: pnpm typecheck
+      - run: pnpm test
       - run: pnpm lint
       # The API reference is made from the typings, and fails on a broken link.
       - run: pnpm api

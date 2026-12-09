@@ -1,0 +1,13 @@
+{
+  "name": "{{package}}",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@iridian-dmx/fixtures-generic": "^{{version}}",
+    "@iridian-dmx/sdk": "^{{version}}",
+    "typescript": "~6.0.3"
+  }
+}
