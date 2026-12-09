@@ -5,7 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
         mpsc::{self, Receiver, Sender},
     },
@@ -154,6 +154,8 @@ struct Shared {
     name: String,
     engine: Engine,
     outputs: Mutex<OutputManager>,
+    /// The same, for when there is no time to wait.
+    switch: Arc<Outputs>,
     log: Arc<Log>,
     script: Mutex<ScriptStatus>,
     frames: Arc<Frames>,
@@ -210,6 +212,40 @@ fn moment_for(generation: u64, mut moment: Moment) -> Moment {
     moment
 }
 
+/// What must work whatever else is going on, also while the project is being closed. It never waits for
+/// anything, and does nothing once the project is closed.
+#[derive(Clone)]
+pub struct PanicControls(Weak<Shared>);
+
+impl PanicControls {
+    pub fn blackout(&self) -> bool {
+        let shared = self.0.upgrade();
+        shared.is_some_and(|shared| shared.engine.blackout())
+    }
+
+    /// As for the session.
+    pub fn set_blackout(&self, on: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.engine.set_blackout(on);
+        }
+    }
+
+    /// Likewise.
+    pub fn release_all(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            let command = PlaybackCommand::ReleaseAll { fade: 0.0 };
+            shared.engine.commands().send(command, None);
+        }
+    }
+
+    /// Likewise.
+    pub fn set_outputs_enabled(&self, enabled: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.switch.set_enabled(enabled);
+        }
+    }
+}
+
 /// An open project. Closes when dropped.
 pub struct Session {
     shared: Arc<Shared>,
@@ -249,6 +285,7 @@ impl Session {
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
         let frames = Arc::new(Frames::default());
+        let switch = outputs.clone();
         let publish = {
             let frames = frames.clone();
             move |frame, _, next| {
@@ -263,6 +300,7 @@ impl Session {
             hearing: Arc::new(Hearing::new(engine.commands())),
             engine,
             outputs: Mutex::new(manager),
+            switch,
             inputs: Inputs::new(log.clone()),
             log,
             script: Mutex::default(),
@@ -511,6 +549,10 @@ impl Session {
     /// once.
     pub fn release_all(&self) {
         self.play(PlaybackCommand::ReleaseAll { fade: 0.0 });
+    }
+
+    pub fn panic_controls(&self) -> PanicControls {
+        PanicControls(Arc::downgrade(&self.shared))
     }
 
     /// Moves a control, or presses a button.

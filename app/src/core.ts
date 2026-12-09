@@ -57,7 +57,33 @@ export interface CoreState {
     paused: boolean
     report: string | null
   } | null
+  settings: {
+    /** The keys for each, such as `Control+Alt+Super+KeyB`. */
+    shortcuts: Record<ShortcutAction, string | null>
+    theme: Theme
+    /** How large everything is, in percent. */
+    scale: number
+    /** Whether to look for updates. */
+    checkUpdates: boolean
+  }
+  update: UpdateState
+  /** Whether this build can be updated: whether it knows whose signature to check. */
+  canUpdate: boolean
+  /** Why shortcuts do not work, for those that do not. */
+  shortcutProblems: [ShortcutAction, string][]
 }
+
+/** Matches `UpdateView` in src-tauri/src/updates.rs. */
+export type UpdateState =
+  | { state: 'none' }
+  | { state: 'available'; version: string; notes: string | null }
+  /** From 0 to 1, if the size is known. */
+  | { state: 'downloading'; progress: number | null }
+  | { state: 'failed'; version: string; message: string }
+
+export type Theme = 'dark' | 'lowLight'
+
+export type ShortcutAction = 'blackout' | 'releaseAll' | 'outputEnabled'
 
 export interface Output {
   name: string
@@ -501,7 +527,24 @@ export function usePlayback<T>(select: (playback: Playback) => T): T {
   return useSyncExternalStore(subscribe, () => select(playback))
 }
 
+/** The cue stack that was operated last. */
+let lastStack: string | undefined
+
+/** The one that shortcuts operate: the last one that was, or else the first. */
+export function selectStack({ stacks }: Playback) {
+  return stacks.find(({ name }) => name === lastStack) ?? stacks[0]
+}
+
+/** The cue stack that shortcuts operate. */
+export function currentStack() {
+  return selectStack(playback)
+}
+
 export function play(command: PlaybackCommand) {
+  if ('stack' in command && command.stack !== lastStack) {
+    lastStack = command.stack
+    for (const listener of listeners) listener()
+  }
   void invoke('play', { command })
 }
 
@@ -586,7 +629,37 @@ export function setOutputEnabled(index: number, old: OutputConfig, enabled: bool
   void invoke('set_output_enabled', { index, old, enabled })
 }
 
-/** Turns Show Lock on or off. Asks the user first if that loads changes. */
+/** Fails if the keys cannot be used. */
+export function setShortcut(action: ShortcutAction, keys: string | null) {
+  return invoke<void>('set_shortcut', { action, keys })
+}
+
+/** Shortcuts do nothing while the user chooses other keys. */
+export function chooseShortcut(choosing: boolean) {
+  void invoke('choose_shortcut', { choosing })
+}
+
+export function setTheme(theme: Theme) {
+  return invoke<void>('set_theme', { theme })
+}
+
+export function setScale(scale: number) {
+  return invoke<void>('set_scale', { scale })
+}
+
+/** Fails if it cannot be installed, such as under Show Lock. */
+export function installUpdate() {
+  return invoke<void>('install_update')
+}
+
+export function dismissUpdate() {
+  void invoke('dismiss_update')
+}
+
+export function setCheckUpdates(check: boolean) {
+  return invoke<void>('set_check_updates', { check })
+}
+
 export function dismissRecovery() {
   void invoke('dismiss_recovery')
 }
@@ -605,6 +678,7 @@ export function reportCrash() {
   void invoke('report_crash')
 }
 
+/** Turns Show Lock on or off. Asks the user first if that loads changes. */
 export function setLocked(locked: boolean) {
   void invoke('set_locked', { locked })
 }

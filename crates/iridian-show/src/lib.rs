@@ -24,5 +24,5 @@ pub use log::{Log, LogRecord, LogSource};
 pub use models::{ModelInfo, ModelState, lower_priority};
 pub use outputs::{OutputInfo, RdmInfo};
 pub use recovery::{LockedCode, Recovery};
-pub use session::{OpenError, ScriptState, ScriptStatus, Session, SessionOptions};
+pub use session::{OpenError, PanicControls, ScriptState, ScriptStatus, Session, SessionOptions};
 pub use typecheck::TypeChecker;
