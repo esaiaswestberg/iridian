@@ -18,6 +18,17 @@ use iridian_io_input::midi::Parser;
 use iridian_script::LogLevel;
 use iridian_show::ScriptState;
 
+/// Our own CI runners are services with nobody logged in, where macOS starts no MIDI server
+/// (docs/runners.md). They set `IRIDIAN_NO_MIDI_SERVER`, and these tests are skipped there; CI runs them
+/// on GitHub's runners after every push to main. Everywhere else they must pass.
+fn no_midi_server() -> bool {
+    let skip = std::env::var_os("IRIDIAN_NO_MIDI_SERVER").is_some();
+    if skip {
+        eprintln!("Skipped: IRIDIAN_NO_MIDI_SERVER is set, so there is no MIDI server here");
+    }
+    skip
+}
+
 /// A name that nothing else has.
 fn unique(name: &str) -> String {
     format!("Iridian show test {} {name}", std::process::id())
@@ -57,6 +68,9 @@ pad.note(1, 54).onPress(() => c.dimmer.set(1))";
 
 #[test]
 fn a_device_drives_fixtures_whenever_it_is_there() {
+    if no_midi_server() {
+        return;
+    }
     let rig = Rig::with_manifest(CODE, &aliases(&format!("{:?}", unique("pad"))));
     let _session = rig.open();
     rig.wait("the warning", |_| {
@@ -85,6 +99,9 @@ fn a_device_drives_fixtures_whenever_it_is_there() {
 
 #[test]
 fn new_code_knows_what_a_device_has_sent() {
+    if no_midi_server() {
+        return;
+    }
     let client = client();
     let pad = client.virtual_source(&unique("pad")).unwrap();
     let rig = Rig::with_manifest(CODE, &aliases(&format!("{:?}", unique("pad"))));
@@ -106,6 +123,9 @@ fn new_code_knows_what_a_device_has_sent() {
 
 #[test]
 fn the_manifest_says_which_device_is_meant() {
+    if no_midi_server() {
+        return;
+    }
     let client = client();
     let first = client.virtual_source(&unique("first")).unwrap();
     let second = client.virtual_source(&unique("second")).unwrap();
@@ -166,6 +186,9 @@ b.dimmer.set(() => flash.value ? 1 : 0)";
 
 #[test]
 fn a_device_operates_controls_and_shows_where_they_are() {
+    if no_midi_server() {
+        return;
+    }
     let rig = Rig::with_manifest(BOUND, &aliases(&format!("{:?}", unique("pad"))));
     let session = rig.open();
     rig.wait("the warning", |_| !rig.messages(LogLevel::Warn).is_empty());
@@ -212,6 +235,9 @@ fn a_device_operates_controls_and_shows_where_they_are() {
 
 #[test]
 fn knobs_can_send_how_far_they_are_turned() {
+    if no_midi_server() {
+        return;
+    }
     let code = "const pad = sdk.midi('Pad')
 const main = surface('Main')
 const endless = main.encoder('Endless', { at: [0, 0], range: null, step: 0.5 })
@@ -253,6 +279,9 @@ pad.cc(1, 18).bind(level, { relative: 'offset-64' })";
 
 #[test]
 fn messages_can_be_sent() {
+    if no_midi_server() {
+        return;
+    }
     let client = client();
     let (_lights, sent) = receiver(&client, "pad");
     let code = "const { send } = sdk.midi('Pad')
@@ -298,6 +327,9 @@ fn send_at(source: &VirtualSource, at: Instant, data: &[u8]) {
 
 #[test]
 fn the_tempo_follows_a_clock() {
+    if no_midi_server() {
+        return;
+    }
     let code = "sdk.tempo.source = 'midi-clock'
 sdk.tempo.midiClockDevice = 'Pad'
 a.dimmer.set(() => sdk.tempo.bpm / 255)";
@@ -374,6 +406,9 @@ fn send_mtc(source: &VirtualSource, origin: Instant, until: Instant, stop: &Atom
 
 #[test]
 fn the_transport_follows_timecode_from_a_device() {
+    if no_midi_server() {
+        return;
+    }
     let code = format!(
         "{STEPS}
 sdk.transport.source = 'mtc'

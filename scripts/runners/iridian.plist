@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Keeps the release workflow's own runner running whenever the Mac is on, as the hidden user `runner`,
-  without anyone logged in. See "A release runner of your own" in docs/releasing.md.
+  Keeps our own GitHub Actions runner in ~/runners/iridian running whenever the Mac is on, as the hidden user
+  `runner`, without anyone logged in. See docs/runners.md.
 -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>io.github.esaiaswestberg.iridian.release-runner</string>
+  <string>io.github.esaiaswestberg.runner.iridian</string>
   <key>UserName</key>
   <string>runner</string>
   <key>GroupName</key>
@@ -26,8 +26,16 @@
     <string>/Users/runner</string>
     <key>PATH</key>
     <string>/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <!-- Rust of its own, as rustup cannot be used by two jobs at once. -->
+    <key>RUSTUP_HOME</key>
+    <string>/Users/runner/runners/iridian/.rustup</string>
+    <key>CARGO_HOME</key>
+    <string>/Users/runner/runners/iridian/.cargo</string>
+    <!-- macOS starts no MIDI server without a login, so the tests with MIDI devices are skipped. -->
+    <key>IRIDIAN_NO_MIDI_SERVER</key>
+    <string>1</string>
   </dict>
-  <!-- A security session of its own, so that the job's keychain can be used without a login. -->
+  <!-- A security session of its own, so that the release job's keychain can be used without a login. -->
   <key>SessionCreate</key>
   <true/>
   <key>RunAtLoad</key>

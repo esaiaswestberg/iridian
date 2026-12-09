@@ -13,9 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Our own runners for the owner's own code when one is online, otherwise GitHub's (docs/runners.md).
+  runner:
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      label: ${{ vars.CI_RUNNER }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   rust:
     name: Rust
-    runs-on: macos-latest
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -43,11 +52,41 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
-      - run: cargo nextest run --workspace --locked --no-tests=pass
+      - run: cargo nextest run --workspace --locked --no-tests=pass --no-fail-fast
+
+  # The tests with MIDI devices, which our own runners skip as they have no MIDI server (docs/runners.md).
+  # Only after a push to main, so that pull requests never wait for GitHub's macOS runners.
+  midi:
+    name: MIDI
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup update stable --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      # The cache does not have the library that it downloads, only that it has been downloaded.
+      - run: cargo clean -p v8
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@iridian-dmx/app^..." build
+      - run: node app/scripts/bundle-resources.js
+      - run: cargo nextest run -p iridian-io-input -p iridian-show --test midi --locked --no-fail-fast
 
   typescript:
     name: TypeScript
-    runs-on: macos-latest
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

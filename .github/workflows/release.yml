@@ -15,11 +15,18 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
+  # Our own runners when one is online, otherwise GitHub's (docs/runners.md).
+  runner:
+    uses: ./.github/workflows/pick-runner.yml
+    with:
+      label: ${{ vars.RELEASE_RUNNER }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   macos:
     name: macOS
-    # GitHub's runners, unless the repository variable RELEASE_RUNNER names the label of one of your own
-    # (see docs/releasing.md).
-    runs-on: ${{ vars.RELEASE_RUNNER || 'macos-latest' }}
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 180
     environment: release
     permissions:
@@ -70,6 +77,11 @@ jobs:
           security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
             -T /usr/bin/codesign
           rm "$RUNNER_TEMP/certificate.p12"
+          # Apple's intermediate for Developer ID certificates. GitHub's runners have it, but on a Mac of our
+          # own only whoever made the certificate does, so without it the identity is not valid there.
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  .github/certificates/DeveloperIDG2CA.cer" |
+            shasum -a 256 -c -
+          security import .github/certificates/DeveloperIDG2CA.cer -k "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           echo "$APPLE_API_KEY" > "$RUNNER_TEMP/notary.p8"
@@ -77,6 +89,11 @@ jobs:
             --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --keychain "$KEYCHAIN"
           rm "$RUNNER_TEMP/notary.p8"
           identity=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: .*"' | head -1 | tr -d '"')
+          if [ -z "$identity" ]; then
+            echo "No valid Developer ID Application identity in the keychain" >&2
+            security find-identity -p codesigning "$KEYCHAIN" >&2
+            exit 1
+          fi
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Build, sign and notarise
         env:
