@@ -23,9 +23,11 @@ jobs:
     permissions:
       # To make a draft release.
       contents: write
-    env:
-      KEYCHAIN: ${{ runner.temp }}/release.keychain-db
     steps:
+      # In the step itself, as the job's `env` cannot use the `runner` context: GitHub refuses the whole
+      # workflow file if it does.
+      - name: Choose the keychain
+        run: echo "KEYCHAIN=$RUNNER_TEMP/release.keychain-db" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
