@@ -13,7 +13,7 @@ trait OutputDriver: Send {
 }
 ```
 
-Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
+Each driver runs on its own thread with a bounded queue of size 1, so a stale frame is replaced by a newer one. A slow device therefore never backs up the engine. Like the engine's, the thread has macOS time-constraint scheduling, because otherwise a busy computer sends frames late that were computed on time: with 20 busy threads, up to 30 ms apart instead of 26. The thread also keeps the output's status (connected or not, frames per second, error count), so drivers do not have to. An error or a panic in a driver is reported, and sending is tried again with the next frame.
 
 | Driver | Transport | Notes |
 |---|---|---|

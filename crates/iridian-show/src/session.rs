@@ -20,7 +20,7 @@ use iridian_core::{
     playback::{Applied, Moment, PlaybackCommand},
     show::Command,
 };
-use iridian_engine::{Engine, FrameRate, LoopStats, Sent};
+use iridian_engine::{Engine, FrameRate, LoopStats, Sent, make_current_thread_realtime};
 use iridian_import::model::Model;
 use iridian_io_dmx::{
     Outputs,
@@ -233,7 +233,7 @@ impl Session {
             .canonicalize()
             .map_err(|e| OpenError::Folder(project.into(), e))?;
         let manifest = Manifest::load(&project)?;
-        let outputs = Arc::new(Outputs::new());
+        let outputs = Arc::new(Outputs::with_threads(hurry));
         outputs.set_enabled(options.outputs_enabled);
         let mut manager = OutputManager::new(outputs.clone());
         manager.apply(&manifest, &project, &log);
@@ -572,6 +572,13 @@ impl Drop for Session {
             let _ = thread.join();
         }
     }
+}
+
+/// Has the system run the current thread, which is an output's, as soon as there is a frame for it. Frames
+/// that are computed on time are of no use if they are sent late.
+fn hurry() {
+    // Without it, it still works, only less punctually.
+    let _ = make_current_thread_realtime(FrameRate::default().period());
 }
 
 fn frame_rate(manifest: &Manifest) -> FrameRate {

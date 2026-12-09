@@ -353,6 +353,9 @@ impl Mapper {
                 output.set(slots, 1.0 - color.rgb[*part]);
             }
         }
+        if self.temperatures.is_empty() && self.wheels.is_empty() {
+            return;
+        }
         let is_set = color.is_some();
         // What can mix any colour does not need filters of just some.
         let mixes = !self.subtractive.is_empty()

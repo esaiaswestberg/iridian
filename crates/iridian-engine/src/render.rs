@@ -9,7 +9,7 @@ use std::{
 use iridian_core::{
     Fixture, Frame, Place, ShowGraph, Slots, UniverseId,
     generator::{Clocks, Now, Scope},
-    graph::PlaceOwner,
+    graph::{GraphId, PlaceOwner},
     layer::{self, Merge, PROGRAMMER},
     playback::{Applied, Moment, PlaybackCommand},
     show::{GRAND_MASTER, Setting, TEMPO, Value},
@@ -48,13 +48,59 @@ pub struct Sent {
     pub blackout: bool,
 }
 
-/// Where a value of an attribute is.
-#[derive(Clone, Copy)]
-enum ValueRef {
-    /// By its position in the show's.
-    Write(usize),
-    /// By its position in the overlay.
-    Overlay(usize),
+/// The positions of a show's values, sorted by what they are for. Going through all of them in every frame
+/// takes long in large shows.
+#[derive(Default)]
+struct Sorted {
+    show: Option<GraphId>,
+    /// Those of attributes that each layer and then each effect has.
+    buckets: Vec<Vec<usize>>,
+    raw: Vec<usize>,
+    parameters: Vec<usize>,
+}
+
+impl Sorted {
+    fn new(show: &ShowGraph) -> Self {
+        let mut sorted = Self {
+            show: Some(show.id),
+            buckets: vec![Vec::new(); show.layers.len() + show.effects.len()],
+            ..Self::default()
+        };
+        for (i, write) in show.writes.iter().enumerate() {
+            match write.place {
+                Place::Channel(..) => sorted.raw.push(i),
+                Place::Parameter(_) => sorted.parameters.push(i),
+                Place::Attribute { .. } => {
+                    if let Some(bucket) = bucket(show, write.place) {
+                        sorted.buckets[bucket].push(i);
+                    }
+                }
+            }
+        }
+        sorted
+    }
+
+    fn is_of(&self, show: &ShowGraph) -> bool {
+        self.show == Some(show.id)
+    }
+}
+
+/// Where a value belongs among those of each layer and then each effect.
+fn bucket(show: &ShowGraph, place: Place) -> Option<usize> {
+    match place {
+        Place::Attribute { owner, .. } => match owner {
+            PlaceOwner::Layer(layer) => Some(layer),
+            PlaceOwner::Effect(effect) => Some(show.layers.len() + effect),
+            // These are looked up when they are needed.
+            PlaceOwner::Cue { .. } => None,
+        },
+        Place::Channel(..) | Place::Parameter(_) => None,
+    }
+}
+
+/// Whether a target has a value in the overlay.
+fn is_replaced(replaced: &[Option<usize>], target: usize) -> bool {
+    matches!(replaced.get(target), Some(Some(_)))
 }
 
 /// How many commands can follow from a single one.
@@ -90,11 +136,12 @@ pub struct Renderer {
     /// The position of a target's value in the overlay, by its number.
     replaced: Vec<Option<usize>>,
     parameters: Vec<Option<AttributeValue>>,
-    /// The values that each layer and then each effect has.
-    buckets: Vec<Vec<ValueRef>>,
+    /// The positions in the overlay of the values that each layer and then each effect has.
+    buckets: Vec<Vec<usize>>,
     sources: Vec<Source>,
     /// Whether each effect is a part of the timeline that is running.
     running: Vec<bool>,
+    sorted: Sorted,
     cue_values: Vec<((usize, Attribute), (AttributeValue, f32))>,
 }
 
@@ -108,12 +155,11 @@ impl Renderer {
         self.blackout = on;
     }
 
-    /// What the last frame was made of.
-    pub fn sent(&self, sent: &mut Sent) {
-        sent.attributes.clear();
-        sent.attributes.extend_from_slice(&self.attributes);
-        sent.raw.clear();
-        sent.raw.extend_from_slice(&self.raw);
+    /// What the last frame was made of. This can only be taken once, and `sent` is used for the next
+    /// frame, as copying it takes long in large shows.
+    pub fn take_sent(&mut self, sent: &mut Sent) {
+        std::mem::swap(&mut sent.attributes, &mut self.attributes);
+        std::mem::swap(&mut sent.raw, &mut self.raw);
         sent.blackout = self.blackout;
     }
 
@@ -275,21 +321,24 @@ impl Renderer {
             }
         }
         let master = self.parameter(GRAND_MASTER).unwrap_or(1.0).clamp(0.0, 1.0);
-        for fixture in &show.fixtures {
-            let values = &mut self.attributes[fixture.first_part..][..fixture.parts.len()];
-            let has_dimmer = fixture.parts[0].initial.get(Attribute::Dimmer).is_some();
-            layer::apply_master(values, has_dimmer, master);
-            trigger(&mut self.actions, fixture, &mut values[0], tick);
-            let slots: &mut Slots = self.universes.slots_mut(fixture.universe, tick);
-            let first = usize::from(fixture.address) - 1;
-            let slots = &mut slots[first..first + fixture.channels.len()];
-            for (part, values) in fixture.parts.iter().zip(values) {
-                part.mapper.map(values, slots);
+        // Those next to each other are usually in the same universe.
+        for fixtures in show.fixtures.chunk_by(|a, b| a.universe == b.universe) {
+            let universe: &mut Slots = self.universes.slots_mut(fixtures[0].universe, tick);
+            for fixture in fixtures {
+                let values = &mut self.attributes[fixture.first_part..][..fixture.parts.len()];
+                let has_dimmer = fixture.parts[0].initial.get(Attribute::Dimmer).is_some();
+                layer::apply_master(values, has_dimmer, master);
+                trigger(&mut self.actions, fixture, &mut values[0], tick);
+                let first = usize::from(fixture.address) - 1;
+                let slots = &mut universe[first..first + fixture.channels.len()];
+                for (part, values) in fixture.parts.iter().zip(values) {
+                    part.mapper.map(values, slots);
+                }
             }
         }
         self.raw.clear();
-        for write in &show.writes {
-            if !self.is_replaced(write.number)
+        for write in self.sorted.raw.iter().map(|i| &show.writes[*i]) {
+            if !is_replaced(&self.replaced, write.number)
                 && let (Place::Channel(universe, index), Value::Channel(value)) =
                     (write.place, &write.value)
             {
@@ -318,11 +367,16 @@ impl Renderer {
 
     /// Gets ready to merge the layers of a frame.
     fn prepare(&mut self, show: &ShowGraph, overlay: &[OverlayValue]) {
-        self.attributes.clear();
+        if !self.sorted.is_of(show) {
+            self.sorted = Sorted::new(show);
+        }
         self.attributes
             .resize_with(show.parts, AttributeValues::default);
+        for values in &mut self.attributes {
+            values.clear();
+        }
         self.merges.clear();
-        self.merges.resize_with(show.parts, Default::default);
+        self.merges.resize(show.parts, Default::default());
         self.replaced.clear();
         self.parameters.clear();
         for (i, value) in overlay.iter().enumerate() {
@@ -331,7 +385,8 @@ impl Renderer {
             }
             self.replaced[value.number] = Some(i);
         }
-        let written = show.writes.iter().map(|write| (write.place, &write.value));
+        let written = self.sorted.parameters.iter().map(|i| &show.writes[*i]);
+        let written = written.map(|write| (write.place, &write.value));
         let live = overlay
             .iter()
             .map(|value| (value.place, &value.setting.value));
@@ -348,35 +403,19 @@ impl Renderer {
         self.fill_buckets(show, overlay);
     }
 
-    /// Sorts the values of attributes by what sets them.
+    /// Sorts the values of attributes in the overlay by what sets them.
     fn fill_buckets(&mut self, show: &ShowGraph, overlay: &[OverlayValue]) {
         for bucket in &mut self.buckets {
             bucket.clear();
         }
         self.buckets
             .resize_with(show.layers.len() + show.effects.len(), Vec::new);
-        let bucket = |place: Place| match place {
-            Place::Attribute { owner, .. } => match owner {
-                PlaceOwner::Layer(layer) => Some(layer),
-                PlaceOwner::Effect(effect) => Some(show.layers.len() + effect),
-                // These are looked up when they are needed.
-                PlaceOwner::Cue { .. } => None,
-            },
-            Place::Channel(..) | Place::Parameter(_) => None,
-        };
-        for (i, write) in show.writes.iter().enumerate() {
-            if let Some(bucket) = bucket(write.place)
-                && !self.is_replaced(write.number)
-            {
-                self.buckets[bucket].push(ValueRef::Write(i));
-            }
-        }
         for (i, value) in overlay.iter().enumerate() {
             // It may be for another version of the show.
-            if let Some(bucket) = bucket(value.place)
+            if let Some(bucket) = bucket(show, value.place)
                 && let Some(bucket) = self.buckets.get_mut(bucket)
             {
-                bucket.push(ValueRef::Overlay(i));
+                bucket.push(i);
             }
         }
     }
@@ -406,10 +445,6 @@ impl Renderer {
                 None => self.tempo.unlock(),
             }
         }
-    }
-
-    fn is_replaced(&self, target: usize) -> bool {
-        self.replacement(target).is_some()
     }
 
     /// The position of a target's value in the overlay.
@@ -497,24 +532,27 @@ impl Renderer {
         now: Now,
         time: f64,
     ) {
-        let values = std::mem::take(&mut self.buckets[bucket]);
-        for value in &values {
-            let (place, value, weight) = match *value {
-                ValueRef::Write(i) => (show.writes[i].place, &show.writes[i].value, 1.0),
-                ValueRef::Overlay(i) => {
-                    let OverlayValue { place, setting, .. } = &overlay[i];
-                    (*place, &setting.value, setting.weight(time))
-                }
-            };
+        let merge = |renderer: &mut Self, place, value, weight: f32| {
             if let Place::Attribute {
                 part, attribute, ..
             } = place
-                && let Some(value) = self.evaluate(value, now)
+                && let Some(value) = renderer.evaluate(value, now)
             {
-                self.merge(show, layer, part, attribute, value, weight * level);
+                renderer.merge(show, layer, part, attribute, value, weight * level);
+            }
+        };
+        let written = std::mem::take(&mut self.sorted.buckets[bucket]);
+        for write in written.iter().map(|i| &show.writes[*i]) {
+            if !is_replaced(&self.replaced, write.number) {
+                merge(self, write.place, &write.value, 1.0);
             }
         }
-        self.buckets[bucket] = values;
+        self.sorted.buckets[bucket] = written;
+        let live = std::mem::take(&mut self.buckets[bucket]);
+        for OverlayValue { place, setting, .. } in live.iter().map(|i| &overlay[*i]) {
+            merge(self, *place, &setting.value, setting.weight(time));
+        }
+        self.buckets[bucket] = live;
     }
 
     /// The value that a generator has now, or the value itself.
@@ -544,7 +582,7 @@ impl Renderer {
             return;
         }
         let blend = show.layers[layer].blend(attribute);
-        let initial = show.part(part).initial.get(attribute).unwrap_or(value);
+        let initial = || show.part(part).initial.get(attribute).unwrap_or(value);
         let below = self.attributes[part].get(attribute);
         let merge = &mut self.merges[part][attribute as usize];
         if let Some(mut result) = merge.apply(blend, below, initial, value, weight) {
@@ -573,6 +611,9 @@ fn trigger(
     tick: Tick,
 ) {
     let mapper = &fixture.parts[0].mapper;
+    if actions.is_empty() && values.get(Attribute::Control).is_none() {
+        return;
+    }
     let action = match values.get(Attribute::Control) {
         Some(AttributeValue::Action(Some(index))) => mapper.action(index),
         _ => None,
@@ -900,7 +941,7 @@ mod tests {
             [102, 8]
         );
         let mut sent = Sent::default();
-        renderer.sent(&mut sent);
+        renderer.take_sent(&mut sent);
         let value = sent.attributes[0].get(Attribute::Dimmer);
         assert_eq!(value, Some(AttributeValue::Scalar(0.4)));
     }
