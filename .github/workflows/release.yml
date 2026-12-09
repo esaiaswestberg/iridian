@@ -77,6 +77,8 @@ jobs:
       - name: Build, sign and notarise
         env:
           NOTARY_PROFILE: iridian-notary
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           NOTARY_KEYCHAIN: ${{ env.KEYCHAIN }}
         run: scripts/package-macos.sh "${{ steps.version.outputs.version }}"
       - name: Make a draft release
@@ -85,7 +87,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Iridian ${{ steps.version.outputs.version }}" \
-            --generate-notes target/release-macos/*.dmg
+            --generate-notes target/release-macos/*.dmg target/release-macos/*.app.tar.gz \
+            target/release-macos/*.app.tar.gz.sig target/release-macos/latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: iridian-macos

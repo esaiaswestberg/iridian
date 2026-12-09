@@ -249,6 +249,7 @@ button:focus-visible {
   grid-column: 1 / -1;
 }
 
+.update,
 .recovery {
   display: flex;
   flex-wrap: wrap;
@@ -258,6 +259,7 @@ button:focus-visible {
   background: var(--recovery);
 }
 
+.update button,
 .recovery button {
   border: 1px solid var(--recovery-line);
 }

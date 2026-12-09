@@ -30,6 +30,7 @@ mod state;
 mod status;
 mod surfaces;
 mod timeline;
+mod updates;
 mod visual;
 
 use std::{path::PathBuf, sync::Arc};
@@ -48,6 +49,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_web_content_process_terminate(|webview| {
             // What the window shows has crashed. The show has not.
             let state = webview.state::<State>();
@@ -112,6 +114,9 @@ pub fn run() {
             visual::lights_shown,
             visual::unwatch_lights,
             visual::watch_lights,
+            updates::dismiss_update,
+            updates::install_update,
+            updates::set_check_updates,
         ])
         .on_menu_event(menu::on_event)
         .setup(|app| {
@@ -123,7 +128,14 @@ pub fn run() {
             let settings = Store::load(folder.join("settings.json"));
             let recent = Recent::load(folder.join("recent.json"));
             let type_checker = TypeChecker::find(&app.path().resource_dir()?);
-            app.manage(State::new(recent, type_checker, keeper, settings));
+            let can_update = updates::can_update(app.handle());
+            app.manage(State::new(
+                recent,
+                type_checker,
+                keeper,
+                settings,
+                can_update,
+            ));
             let app = app.handle();
             menu::update(app);
             appearance::update(app);
@@ -132,6 +144,9 @@ pub fn run() {
             surfaces::start(app.clone());
             visual::start(app.clone());
             recovery::start_saving(app.clone());
+            updates::start(app.clone());
+            // After an update, the project that was open.
+            let wanted = wanted.or_else(|| updates::project_to_reopen(&folder));
             match (crashed, wanted) {
                 (Some(saved), _) => project::restore(app, saved),
                 (None, Some(path)) => project::open(app, path),

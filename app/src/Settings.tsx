@@ -2,6 +2,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import {
   chooseShortcut,
+  setCheckUpdates,
   setScale,
   setShortcut,
   setTheme,
@@ -146,6 +147,30 @@ function Appearance() {
   )
 }
 
+function Updates() {
+  const check = useCore((core) => core.settings.checkUpdates)
+  const can = useCore((core) => core.canUpdate)
+  return (
+    <section>
+      <h3>Updates</h3>
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={check && can}
+          disabled={!can}
+          onChange={(e) => void setCheckUpdates(e.currentTarget.checked)}
+        />
+        Look for updates
+      </label>
+      <p className="hint">
+        {can
+          ? 'Iridian asks before it installs one, and never while Show Lock is on. Without a network, there are no updates, and nothing else changes.'
+          : 'This build of Iridian cannot be updated.'}
+      </p>
+    </section>
+  )
+}
+
 /** Opened from the menu, or with ⌘, */
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -159,6 +184,7 @@ export function Settings() {
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
       <Appearance />
+      <Updates />
       <section>
         <h3>Panic shortcuts</h3>
         <p className="hint">

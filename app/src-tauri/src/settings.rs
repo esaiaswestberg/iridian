@@ -13,6 +13,8 @@ pub struct Settings {
     pub theme: Theme,
     /// How large everything in the window is, in percent.
     pub scale: u16,
+    /// Whether to look for updates.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -21,6 +23,7 @@ impl Default for Settings {
             shortcuts: Shortcuts::default(),
             theme: Theme::default(),
             scale: 100,
+            check_updates: true,
         }
     }
 }
