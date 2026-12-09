@@ -72,37 +72,71 @@ impl ThreadClock {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use std::{
-        sync::mpsc,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
         time::{Duration, Instant},
     };
 
     use super::*;
 
+    /// Samples until the thread is in the state wanted, as it takes a moment to get there.
+    fn sample_until(clock: &ThreadClock, waiting: bool) -> Sample {
+        let start = Instant::now();
+        loop {
+            let sample = clock.sample().unwrap();
+            if sample.waiting == waiting || start.elapsed() > Duration::from_secs(10) {
+                return sample;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[test]
     fn waiting_is_not_computing() {
         let (sender, receiver) = mpsc::channel();
-        let (done, finish) = mpsc::channel::<()>();
-        let thread = std::thread::spawn(move || {
-            sender.send(ThreadClock::current().unwrap()).unwrap();
-            std::thread::sleep(Duration::from_millis(300));
-            let start = Instant::now();
-            let mut n = 0u64;
-            while start.elapsed() < Duration::from_millis(300) {
-                n = std::hint::black_box(n.wrapping_add(1));
+        let (go, wait) = mpsc::channel::<()>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::spawn({
+            let stop = stop.clone();
+            move || {
+                sender.send(ThreadClock::current().unwrap()).unwrap();
+                // Waits for as long as the test wants: no timing to get wrong on a busy machine.
+                wait.recv().unwrap();
+                let mut n = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    n = std::hint::black_box(n.wrapping_add(1));
+                }
             }
-            finish.recv().unwrap();
         });
         let clock = receiver.recv().unwrap();
-        std::thread::sleep(Duration::from_millis(250));
-        let sample = clock.sample().unwrap();
-        assert!(sample.computed < Duration::from_millis(100), "{sample:?}");
-        assert!(sample.waiting);
-        std::thread::sleep(Duration::from_millis(400));
-        let computed = clock.sample().unwrap().computed;
-        // Less if the machine is busy, but the thread gets some of it.
-        assert!(computed > Duration::from_millis(50), "{computed:?}");
-        assert!(computed < Duration::from_millis(700), "{computed:?}");
-        done.send(()).unwrap();
+        let waiting = sample_until(&clock, true);
+        assert!(waiting.waiting, "{waiting:?}");
+        std::thread::sleep(Duration::from_millis(200));
+        let still = clock.sample().unwrap();
+        assert!(still.waiting, "{still:?}");
+        // Waiting took no CPU time.
+        assert!(
+            still.computed - waiting.computed < Duration::from_millis(20),
+            "{waiting:?} {still:?}"
+        );
+
+        go.send(()).unwrap();
+        let start = Instant::now();
+        let computing = sample_until(&clock, false);
+        assert!(!computing.waiting, "{computing:?}");
+        std::thread::sleep(Duration::from_millis(300));
+        let computed = clock.sample().unwrap().computed - still.computed;
+        let elapsed = start.elapsed();
+        stop.store(true, Ordering::Relaxed);
         thread.join().unwrap();
+        // Less if the machine is busy, but never more than the time that passed.
+        assert!(computed > Duration::ZERO, "{computed:?}");
+        assert!(
+            computed <= elapsed + Duration::from_millis(20),
+            "{computed:?} {elapsed:?}"
+        );
     }
 }
