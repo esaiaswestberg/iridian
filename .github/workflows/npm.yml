@@ -1,0 +1,73 @@
+name: npm
+
+# Publishes the packages in packages/ that are not private, with the version that the tag names. It
+# only runs when started by hand, and publishes only if `publish` is ticked; otherwise it shows what
+# would be published. npm trusts this workflow by itself (trusted publishing), so there is no token.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag, such as v1.0.0
+        required: true
+      publish:
+        description: Publish (otherwise a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    name: npm
+    runs-on: ubuntu-24.04
+    # Its rules can require someone to approve the run.
+    environment: npm
+    permissions:
+      contents: read
+      # For trusted publishing and provenance.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: Check the version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(node -p "require('./packages/sdk/package.json').version")
+          if [ "v$version" != "$TAG" ]; then
+            echo "The packages are version $version, but the tag is $TAG" >&2
+            exit 1
+          fi
+      - run: pnpm -r build
+      - run: pnpm typecheck
+      # pnpm pack writes the versions of workspace dependencies into the packages.
+      - name: Pack
+        run: |
+          mkdir -p target/npm
+          for package in packages/*/; do
+            if [ "$(node -p "require('./${package}package.json').private === true")" = false ]; then
+              (cd "$package" && pnpm pack --pack-destination ../../target/npm)
+            fi
+          done
+          ls -l target/npm
+      - name: Publish
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          for tarball in target/npm/*.tgz; do
+            if [ "$PUBLISH" = true ]; then
+              npm publish "$tarball" --access public --provenance
+            else
+              npm publish "$tarball" --access public --dry-run
+            fi
+          done
