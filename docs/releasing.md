@@ -90,9 +90,22 @@ xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" target/rel
 
 ## Releasing
 
-1. Set the version in `Cargo.toml` (`[workspace.package]`) and `Cargo.lock` (`cargo check` does that), and merge that.
+1. `node scripts/set-version.js X.Y.Z` sets the version of the app and of the npm packages, which have to be the same: fixture packages are checked against the SDK's version. Then `cargo update --workspace` for `Cargo.lock`, and merge that.
 2. Tag the merge `vX.Y.Z` and push the tag. The Release workflow builds, signs and notarises, and makes a **draft** release with the `.dmg` and the update.
 3. Check the draft, and publish it. Apps find the update once it is the latest release: drafts and pre-releases are never offered.
+4. Run the **npm** workflow with the tag, first as it is (a dry run), then with **publish** ticked.
+5. Run the **API reference** workflow with the tag. It puts the reference on GitHub Pages.
+
+## npm and the API reference
+
+`@iridian-dmx/sdk`, `@iridian-dmx/fixtures-generic` and `@iridian-dmx/create` are published by the **npm** workflow, which npm trusts by itself ([trusted publishing](https://docs.npmjs.com/trusted-publishers)), so there is no npm token to keep. Once, before the first release:
+
+1. On npmjs.com, create the organisation `iridian-dmx`.
+2. Publish each package once by hand from your own Mac, as trusted publishing can only be set up for a package that exists: `pnpm -r build`, then in each of `packages/sdk`, `packages/fixtures-generic` and `packages/create`, `pnpm pack` and `npm publish <the .tgz> --access public`.
+3. For each package, under **Settings → Trusted publishing** on npmjs.com, add GitHub Actions with the repository `esaiaswestberg/iridian`, the workflow `npm.yml` and the environment `npm`.
+4. Create the environment: `gh api -X PUT repos/esaiaswestberg/iridian/environments/npm`. Add yourself as a required reviewer in its settings if every publish should wait for your approval.
+
+The API reference is made with `pnpm api` into `target/api`. For GitHub Pages, once: **Settings → Pages → Source: GitHub Actions**.
 
 ## Testing an update
 
