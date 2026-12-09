@@ -27,4 +27,5 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0021](0021-shadows.md) | Every beam casts shadows, from one picture of all of them |
 | [0022](0022-fixture-models.md) | Models of fixtures are glTF whose parts have names |
 | [0023](0023-rdm.md) | RDM shares the line with DMX, and DMX goes first |
+| [0024](0024-packaging.md) | One universal app, signed and notarised by a script |
 | [0025](0025-npm-scope.md) | npm scope `@iridian-dmx` |

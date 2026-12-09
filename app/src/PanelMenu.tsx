@@ -8,7 +8,7 @@ export function PanelMenu({ api, onReset }: { api: DockviewApi; onReset: () => v
         Panels
       </button>
       <div id="panel-menu" className="menu" popover="auto">
-        {panels.map(([id, title]) => (
+        {panels.map(([id, title], i) => (
           <button
             key={id}
             type="button"
@@ -16,6 +16,7 @@ export function PanelMenu({ api, onReset }: { api: DockviewApi; onReset: () => v
             onClick={() => showPanel(api, id)}
           >
             {title}
+            {i < 9 && <kbd>⌘{i + 1}</kbd>}
           </button>
         ))}
         <hr />

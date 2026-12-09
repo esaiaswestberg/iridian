@@ -16,10 +16,10 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   return (
     <footer className="status-bar">
       <span className={locked ? 'warning' : undefined}>{locked ? 'Show Lock' : 'Programming'}</span>
-      <span title="Frames that were late or skipped since the project was opened">
+      <span title={engineDetails(engine)}>
         Engine{' '}
         <span className="status-value">
-          {engine.fps ?? '–'} fps, {engine.late} late
+          {engine.fps ?? '–'} fps, {engine.late} late, {milliseconds(engine.work.average)}
         </span>
       </span>
       <TransportStatus transport={transport} />
@@ -101,4 +101,20 @@ function ScriptStatus({ script }: { script: NonNullable<CoreState['script']> }) 
         </span>
       )
   }
+}
+
+/** From tenths of a millisecond. */
+function milliseconds(tenths: number) {
+  return `${(tenths / 10).toFixed(1)} ms`
+}
+
+/** Since the project was opened. */
+function engineDetails(engine: NonNullable<CoreState['engine']>) {
+  const { average, p99, worst, period } = engine.work
+  const headroom = period > 0 ? Math.round((1 - p99 / period) * 100) : 0
+  return [
+    `A frame takes ${milliseconds(average)} on average, ${milliseconds(p99)} for 99 in 100, and at most ${milliseconds(worst)}.`,
+    `There are ${milliseconds(period)} for each, so ${headroom} % is left.`,
+    `${engine.late} frames were late or skipped.`,
+  ].join('\n')
 }

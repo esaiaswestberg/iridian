@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap = "1"
 iridian-audio = { version = "0.0.0", path = "../../crates/iridian-audio" }
 iridian-core = { version = "0.0.0", path = "../../crates/iridian-core" }
 iridian-fixtures = { version = "0.0.0", path = "../../crates/iridian-fixtures" }
@@ -22,9 +23,12 @@ serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = { features = ["preserve_order"], version = "1.0.156" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString", "NSObject"] }
 

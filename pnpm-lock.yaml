@@ -322,6 +322,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
 
+  examples/theatre-cues:
+    devDependencies:
+      '@iridian-dmx/fixtures-generic':
+        specifier: workspace:*
+        version: link:../../packages/fixtures-generic
+      '@iridian-dmx/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   examples/timecoded-show:
     devDependencies:
       '@iridian-dmx/fixtures-generic':
