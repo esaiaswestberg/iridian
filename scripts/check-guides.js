@@ -8,12 +8,14 @@ import { dirname, join } from 'node:path'
 import { exit } from 'node:process'
 import ts from 'typescript'
 
-// Every page of the guide, and the README, by their paths.
+// Every page of the guide, and the READMEs, by their paths.
 const guides = [
   ...readdirSync(join(dirname(import.meta.dirname), 'docs/guide'))
     .filter((file) => file.endsWith('.md'))
     .map((file) => `docs/guide/${file}`),
   'README.md',
+  'packages/sdk/README.md',
+  'packages/fixtures-generic/README.md',
 ]
 
 const root = dirname(import.meta.dirname)
@@ -101,4 +103,4 @@ for (const { file, start, messageText } of errors) {
   console.error(`${name}:${line}: ${ts.flattenDiagnosticMessageText(messageText, '\n')}`)
 }
 if (errors.length > 0) exit(1)
-console.log(`The code in ${guides.length - 1} guides and the README compiles`)
+console.log(`The code in ${guides.length - 3} guides and the READMEs compiles`)
