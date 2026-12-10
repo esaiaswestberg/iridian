@@ -13,13 +13,13 @@ workspace = true
 [dependencies]
 arc-swap = "1"
 if-addrs = "0.15.0"
-iridian-audio = { version = "0.0.0", path = "../iridian-audio" }
+iridian-audio = { version = "1.0.0", path = "../iridian-audio" }
 iridian-core = { path = "../iridian-core" }
 iridian-engine = { path = "../iridian-engine" }
 iridian-fixtures = { path = "../iridian-fixtures" }
-iridian-import = { version = "0.0.0", path = "../iridian-import" }
-iridian-io-dmx = { version = "0.0.0", path = "../iridian-io-dmx" }
-iridian-io-input = { version = "0.0.0", path = "../iridian-io-input" }
+iridian-import = { version = "1.0.0", path = "../iridian-import" }
+iridian-io-dmx = { version = "1.0.0", path = "../iridian-io-dmx" }
+iridian-io-input = { version = "1.0.0", path = "../iridian-io-input" }
 iridian-project = { path = "../iridian-project" }
 iridian-script = { path = "../iridian-script" }
 libc = "0.2.191"

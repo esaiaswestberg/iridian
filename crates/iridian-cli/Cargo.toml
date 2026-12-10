@@ -16,10 +16,10 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
-iridian-import = { version = "0.0.0", path = "../iridian-import" }
-iridian-project = { version = "0.0.0", path = "../iridian-project" }
-iridian-script = { version = "0.0.0", path = "../iridian-script" }
-iridian-show = { version = "0.0.0", path = "../iridian-show" }
+iridian-import = { version = "1.0.0", path = "../iridian-import" }
+iridian-project = { version = "1.0.0", path = "../iridian-project" }
+iridian-script = { version = "1.0.0", path = "../iridian-script" }
+iridian-show = { version = "1.0.0", path = "../iridian-show" }
 
 [dev-dependencies]
 insta = "1.49.0"
