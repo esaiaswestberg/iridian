@@ -1,0 +1,6 @@
+{
+  "$schema": "../../packages/sdk/iridian.schema.json",
+  "name": "Soak",
+  "outputs": [{ "type": "sacn", "universes": "1-16", "host": "127.0.0.1" }],
+  "inputs": { "osc": { "port": 9100, "host": "127.0.0.1" } }
+}

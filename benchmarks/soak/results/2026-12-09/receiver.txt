@@ -1,0 +1,192 @@
+1796850677: 422401 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.40, longest 24.09 ms
+  within a frame: median 0.14, 99% 0.21, longest 0.37 ms
+  this program was up to 6.21 ms late to read them
+1796851277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.49, longest 23.98 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 17.05 ms late to read them
+1796851877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.44, longest 24.22 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 14.82 ms late to read them
+1796852477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.43, longest 24.46 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 14.01 ms late to read them
+1796853077: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.47, longest 24.12 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.34 ms
+  this program was up to 14.23 ms late to read them
+1796853677: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.46, longest 24.08 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 14.78 ms late to read them
+1796854277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.46, longest 24.48 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 16.10 ms late to read them
+1796854877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.50, longest 24.23 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 18.56 ms late to read them
+1796855477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.55, longest 24.21 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.45 ms
+  this program was up to 15.62 ms late to read them
+1796856077: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.54, longest 24.13 ms
+  within a frame: median 0.16, 99% 0.22, longest 0.44 ms
+  this program was up to 13.41 ms late to read them
+1796856677: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.55, longest 24.57 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.44 ms
+  this program was up to 14.62 ms late to read them
+1796857277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.55, longest 24.20 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 15.72 ms late to read them
+1796857877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.56, longest 27.02 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.44 ms
+  this program was up to 14.40 ms late to read them
+1796858477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.54, longest 24.49 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.46 ms
+  this program was up to 14.51 ms late to read them
+1796859077: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.56, longest 24.44 ms
+  within a frame: median 0.14, 99% 0.21, longest 0.42 ms
+  this program was up to 18.32 ms late to read them
+1796859677: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.46, longest 24.23 ms
+  within a frame: median 0.14, 99% 0.21, longest 0.46 ms
+  this program was up to 22.65 ms late to read them
+1796860277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.58, longest 24.19 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.48 ms
+  this program was up to 15.32 ms late to read them
+1796860877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.60, longest 24.20 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 16.45 ms late to read them
+1796861477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.48 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.45 ms
+  this program was up to 14.08 ms late to read them
+1796862077: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.40 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.54 ms
+  this program was up to 11.29 ms late to read them
+1796862677: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.55, longest 24.16 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.42 ms
+  this program was up to 15.53 ms late to read them
+1796863277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.61, longest 24.38 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 11.73 ms late to read them
+1796863877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.63, longest 24.11 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 16.34 ms late to read them
+1796864477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.62, longest 24.27 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.49 ms
+  this program was up to 15.70 ms late to read them
+1796865077: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.44 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.44 ms
+  this program was up to 14.34 ms late to read them
+1796865677: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.16 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 32.08 ms late to read them
+1796866277: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.59, longest 24.26 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.44 ms
+  this program was up to 15.22 ms late to read them
+1796866877: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.32 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.45 ms
+  this program was up to 15.69 ms late to read them
+1796867477: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.62, longest 24.27 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.48 ms
+  this program was up to 16.94 ms late to read them
+1796868078: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.64, longest 24.31 ms
+  within a frame: median 0.16, 99% 0.22, longest 0.44 ms
+  this program was up to 16.09 ms late to read them
+1796868678: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.59, longest 24.15 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.50 ms
+  this program was up to 15.04 ms late to read them
+1796869278: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.72, 99% 23.61, longest 24.21 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.43 ms
+  this program was up to 16.32 ms late to read them
+1796869878: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.72, 99% 23.63, longest 24.77 ms
+  within a frame: median 0.16, 99% 0.23, longest 0.45 ms
+  this program was up to 12.39 ms late to read them
+1796870478: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.50, longest 24.22 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 14.72 ms late to read them
+1796871078: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.54, longest 24.65 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 17.07 ms late to read them
+1796871678: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.50, longest 24.25 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.50 ms
+  this program was up to 16.32 ms late to read them
+1796872278: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.52, longest 24.96 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 15.19 ms late to read them
+1796872878: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.52, longest 24.61 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 14.57 ms late to read them
+1796873478: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.52, longest 24.17 ms
+  within a frame: median 0.14, 99% 0.21, longest 0.45 ms
+  this program was up to 14.34 ms late to read them
+1796874078: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.54, longest 24.09 ms
+  within a frame: median 0.14, 99% 0.21, longest 0.41 ms
+  this program was up to 16.41 ms late to read them
+1796874678: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.52, longest 24.54 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.43 ms
+  this program was up to 17.62 ms late to read them
+1796875278: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.55, longest 24.47 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.48 ms
+  this program was up to 14.56 ms late to read them
+1796875878: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.52, longest 24.64 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.55 ms
+  this program was up to 16.10 ms late to read them
+1796876478: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.54, longest 24.26 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 17.05 ms late to read them
+1796877078: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.51, longest 24.37 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.46 ms
+  this program was up to 15.85 ms late to read them
+1796877678: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 59 others. 16 universes
+  between frames: median 22.73, 99% 23.51, longest 24.43 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.42 ms
+  this program was up to 16.21 ms late to read them
+1796878278: 422416 packets in 600.0 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.53, longest 24.11 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.47 ms
+  this program was up to 16.06 ms late to read them
+The rest: 421664 packets in 598.9 s, 0 lost, 0 ends of streams, 60 others. 16 universes
+  between frames: median 22.73, 99% 23.53, longest 24.19 ms
+  within a frame: median 0.15, 99% 0.22, longest 0.44 ms
+  this program was up to 15.09 ms late to read them
