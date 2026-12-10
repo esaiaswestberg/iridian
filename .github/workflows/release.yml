@@ -38,6 +38,9 @@ jobs:
           rustup update stable --no-self-update
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: pnpm/action-setup@v6
+        with:
+          # Not in the home folder, which our own runners share: one would delete it under the other.
+          dest: ${{ runner.temp }}/setup-pnpm
       - uses: actions/setup-node@v7
         with:
           node-version: 26
