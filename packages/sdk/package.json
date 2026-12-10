@@ -1,6 +1,6 @@
 {
   "name": "@iridian-dmx/sdk",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "User-facing API typings and the JS side of the Iridian runtime",
   "license": "MIT",
   "repository": {

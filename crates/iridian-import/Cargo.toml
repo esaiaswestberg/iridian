@@ -16,8 +16,8 @@ draco-core = { version = "2.5.1", default-features = false, features = ["decoder
 flate2 = "1"
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_texture_transform"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
-iridian-fixtures = { version = "0.0.0", path = "../iridian-fixtures" }
-iridian-project = { version = "0.0.0", path = "../iridian-project" }
+iridian-fixtures = { version = "1.0.0", path = "../iridian-fixtures" }
+iridian-project = { version = "1.0.0", path = "../iridian-project" }
 quick-xml = "0.42"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

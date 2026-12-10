@@ -2692,7 +2692,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "iridian-app"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "arc-swap",
  "iridian-audio",
@@ -2718,7 +2718,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-audio"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "iridian-core",
@@ -2730,7 +2730,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-cli"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "insta",
@@ -2744,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-core"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "iridian-fixtures",
  "serde",
@@ -2753,7 +2753,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-engine"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "arc-swap",
  "iridian-core",
@@ -2764,7 +2764,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-fixtures"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-import"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "draco-core",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-io-dmx"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "arc-swap",
  "iridian-core",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-io-input"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "core-foundation 0.10.1",
  "coremidi",
@@ -2823,7 +2823,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-project"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "notify",
  "regex",
@@ -2838,7 +2838,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-script"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "arc-swap",
  "deno_ast",
@@ -2857,7 +2857,7 @@ dependencies = [
 
 [[package]]
 name = "iridian-show"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "arc-swap",
  "coremidi",

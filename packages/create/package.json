@@ -1,6 +1,6 @@
 {
   "name": "@iridian-dmx/create",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Makes a new Iridian project: npx @iridian-dmx/create my-show",
   "license": "MIT",
   "repository": {
