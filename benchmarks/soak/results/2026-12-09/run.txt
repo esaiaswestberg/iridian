@@ -1,0 +1,6 @@
+start 2026-12-09T21:01:16Z app 70515 web 70529 hours 8
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+Now drawing from 'AC Power'
+end 2026-12-10T05:01:16Z
