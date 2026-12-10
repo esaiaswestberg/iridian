@@ -42,6 +42,7 @@ These documents describe Iridian 1.0. The user guide's code samples are checked 
 | [App & UI](architecture/app.md) | Tauri shell, frontend, IPC |
 | [Repository layout](architecture/repo-layout.md) | The monorepo structure |
 | [Releasing](releasing.md) | Building, signing and publishing a release |
+| [Runners of our own](runners.md) | Where CI and the release run, and setting up the Mac they run on |
 
 ## Decisions
 

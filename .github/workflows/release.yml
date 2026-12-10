@@ -17,15 +17,19 @@ concurrency:
 jobs:
   macos:
     name: macOS
+    # Always GitHub's: codesign does not work on our own runners, which are services with nobody logged in,
+    # and so the signing keys never come onto them (docs/runners.md).
     runs-on: macos-latest
     timeout-minutes: 180
     environment: release
     permissions:
       # To make a draft release.
       contents: write
-    env:
-      KEYCHAIN: ${{ runner.temp }}/release.keychain-db
     steps:
+      # In the step itself, as the job's `env` cannot use the `runner` context: GitHub refuses the whole
+      # workflow file if it does.
+      - name: Choose the keychain
+        run: echo "KEYCHAIN=$RUNNER_TEMP/release.keychain-db" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -73,6 +77,11 @@ jobs:
             --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --keychain "$KEYCHAIN"
           rm "$RUNNER_TEMP/notary.p8"
           identity=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: .*"' | head -1 | tr -d '"')
+          if [ -z "$identity" ]; then
+            echo "No valid Developer ID Application identity in the keychain" >&2
+            security find-identity -p codesigning "$KEYCHAIN" >&2
+            exit 1
+          fi
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Build, sign and notarise
         env:

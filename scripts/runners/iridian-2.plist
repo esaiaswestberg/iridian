@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keeps our own GitHub Actions runner in ~/runners/iridian-2 running whenever the Mac is on, as the hidden user
+  `runner`, without anyone logged in. See docs/runners.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.esaiaswestberg.runner.iridian-2</string>
+  <key>UserName</key>
+  <string>runner</string>
+  <key>GroupName</key>
+  <string>staff</string>
+  <key>InitGroups</key>
+  <true/>
+  <key>WorkingDirectory</key>
+  <string>/Users/runner/runners/iridian-2</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/runner/runners/iridian-2/run.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/runner</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <!-- Rust of its own, as rustup cannot be used by two jobs at once. -->
+    <key>RUSTUP_HOME</key>
+    <string>/Users/runner/runners/iridian-2/.rustup</string>
+    <key>CARGO_HOME</key>
+    <string>/Users/runner/runners/iridian-2/.cargo</string>
+    <!-- macOS starts no MIDI server without a login, so the tests with MIDI devices are skipped. -->
+    <key>IRIDIAN_NO_MIDI_SERVER</key>
+    <string>1</string>
+  </dict>
+  <!-- A security session of its own, as a login would give. -->
+  <key>SessionCreate</key>
+  <true/>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <!-- Waits this long before starting it again, if it stops. -->
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/runner/runners/iridian-2/runner.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/runner/runners/iridian-2/runner.log</string>
+</dict>
+</plist>

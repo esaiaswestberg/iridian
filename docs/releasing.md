@@ -74,6 +74,10 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
 
 Delete the `.p12` afterwards.
 
+## Where it is built
+
+On GitHub's macOS runners, never on [our own](runners.md): `codesign` does not work in a service with nobody logged in, and so the signing keys never come onto that Mac. When GitHub's macOS runners are backed up, a release waits for them.
+
 ## Building one on a Mac
 
 ```bash
