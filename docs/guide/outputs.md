@@ -61,9 +61,9 @@ USB interfaces need no drivers. Set `device` to the serial number of the interfa
 
 An interface can be unplugged and plugged in again at any time. Many interfaces keep sending the last values they got by themselves, even after the output is disabled.
 
-Open DMX interfaces do nothing by themselves, so the computer times every frame. They get at most about 39 frames per second, and fewer if the computer is busy, which may be seen as flicker. They stop sending when the output is disabled, and most fixtures then go dark or hold. For shows that matter, use an interface that does its own timing.
+Open DMX interfaces do nothing by themselves, so the computer times every frame. They get about 36 frames per second, and may get fewer if the computer is busy, which may be seen as flicker. They stop sending when the output is disabled, and most fixtures then go dark or hold. For shows that matter, use an interface that does its own timing.
 
-> USB output has been tested without hardware only ([#156](https://github.com/esaiaswestberg/iridian/issues/156)). The second port of the Pro Mk2 does not work yet, as [Enttec provides its API only on request](https://support.enttec.com/legacy-product/dmx-usb-pro-mk2-70314/dmx-usb-pro-mk2-api).
+> Of the USB interfaces, only Open DMX has been tested on hardware, with a DSD TECH SH-RS09B cable, and not with fixtures yet ([#156](https://github.com/esaiaswestberg/iridian/issues/156)). The second port of the Pro Mk2 does not work yet, as [Enttec provides its API only on request](https://support.enttec.com/legacy-product/dmx-usb-pro-mk2-70314/dmx-usb-pro-mk2-api).
 
 ## Universes
 

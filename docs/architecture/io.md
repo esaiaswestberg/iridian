@@ -37,7 +37,7 @@ There are simulated devices for tests ([`simulator.rs`](../../crates/iridian-io-
 cargo run -p iridian-io-dmx --features simulator --example rdm_simulator
 ```
 
-macOS specifics: FTDI devices, including Open DMX, use the serial driver built into macOS, so there is nothing to install. See [ADR-0015](../adr/0015-usb-dmx-drivers.md), which is provisional until tested on hardware.
+macOS specifics: FTDI devices, including Open DMX, use the serial driver built into macOS, so there is nothing to install. See [ADR-0015](../adr/0015-usb-dmx-drivers.md), which is provisional until more than Open DMX has been tested on hardware.
 
 ## Input drivers
 
