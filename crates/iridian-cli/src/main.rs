@@ -2,6 +2,7 @@ use std::{
     error::Error,
     fs::File,
     io::{self, BufWriter},
+    net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -49,6 +50,13 @@ enum Command {
         #[arg(long)]
         overwrite: bool,
     },
+    /// Speak MCP on stdin and stdout, for AI assistants such as Claude Desktop, and pass everything to
+    /// the app, which must be running with AI integration on.
+    Mcp {
+        /// The app's port. By default, the one in its settings.
+        #[arg(long)]
+        port: Option<u16>,
+    },
 }
 
 fn parse_time(text: &str) -> Result<Duration, String> {
@@ -83,6 +91,46 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Mcp { port } => mcp(port),
+    }
+}
+
+/// See ADR-0027. The token is in the app's config directory, or `IRIDIAN_MCP_TOKEN`.
+fn mcp(port: Option<u16>) -> ExitCode {
+    let dir = iridian_mcp::config_dir();
+    let port = port.unwrap_or_else(|| {
+        dir.as_deref()
+            .map_or(iridian_mcp::DEFAULT_PORT, iridian_mcp::read_port)
+    });
+    let token = match std::env::var("IRIDIAN_MCP_TOKEN") {
+        Ok(token) if !token.is_empty() => Some(token),
+        _ => dir
+            .as_deref()
+            .and_then(|dir| iridian_mcp::read_token(dir).ok().flatten()),
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let bridged = runtime.block_on(iridian_mcp::bridge(
+        tokio::io::stdin(),
+        tokio::io::stdout(),
+        address,
+        token,
+    ));
+    match bridged {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 

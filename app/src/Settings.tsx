@@ -1,7 +1,11 @@
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useRef, useState } from 'react'
 import {
+  aiConfig,
   chooseShortcut,
+  newAiToken,
+  setAiIntegration,
+  setAiPort,
   setCheckUpdates,
   setScale,
   setShortcut,
@@ -171,6 +175,122 @@ function Updates() {
   )
 }
 
+/** A text to paste somewhere, with a button that copies it. */
+function Snippet({ label, text }: { label: string; text: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <div className="settings-snippet">
+      <div className="settings-snippet-title">
+        <span>{label}</span>
+        <button type="button" onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre>{text}</pre>
+    </div>
+  )
+}
+
+function AiIntegration() {
+  const on = useCore((core) => core.settings.aiIntegration)
+  const port = useCore((core) => core.settings.aiPort)
+  const { running, error: problem } = useCore((core) => core.ai)
+  const [config, setConfig] = useState<{ claudeCode: string; claudeDesktop: string }>()
+  const [error, setError] = useState<string>()
+  const run = (change: Promise<unknown>) => {
+    change.then(
+      () => setError(undefined),
+      (error: unknown) => setError(String(error)),
+    )
+  }
+  const showConfig = () =>
+    run(
+      aiConfig().then((config) => {
+        setConfig(config)
+      }),
+    )
+  const changePort = (text: string) => {
+    const wanted = Number(text)
+    if (wanted !== port) {
+      setConfig(undefined)
+      run(setAiPort(wanted))
+    }
+  }
+  return (
+    <section>
+      <h3>AI integration</h3>
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            setConfig(undefined)
+            run(setAiIntegration(e.currentTarget.checked))
+          }}
+        />
+        Let AI assistants program the open project
+      </label>
+      <p className="hint">
+        For Claude Code, Claude Desktop and other MCP clients on this Mac. They can read and change
+        the project&apos;s files, and deleting one asks you first. Nothing works while Show Lock is
+        on.
+      </p>
+      {on && (
+        <div className="settings-appearance">
+          <label htmlFor="ai-port">Port</label>
+          <input
+            id="ai-port"
+            key={port}
+            type="number"
+            min={1024}
+            max={65535}
+            defaultValue={port}
+            onBlur={(e) => changePort(e.currentTarget.value)}
+            onKeyDown={(e) => e.key === 'Enter' && changePort(e.currentTarget.value)}
+          />
+          <span>Token</span>
+          <button
+            type="button"
+            onClick={() => {
+              setConfig(undefined)
+              run(newAiToken())
+            }}
+          >
+            Make a new one
+          </button>
+        </div>
+      )}
+      {on &&
+        running &&
+        (config ? (
+          <>
+            <Snippet label="Claude Code: run in a terminal" text={config.claudeCode} />
+            <Snippet
+              label="Claude Desktop: add to claude_desktop_config.json"
+              text={config.claudeDesktop}
+            />
+            <p className="hint">The token is secret: whoever has it can change your shows.</p>
+          </>
+        ) : (
+          <button type="button" onClick={showConfig}>
+            Show the configuration for clients
+          </button>
+        ))}
+      {(error ?? problem) && (
+        <p className="error" role="alert">
+          {error ?? problem}
+        </p>
+      )}
+    </section>
+  )
+}
+
 /** Opened from the menu, or with ⌘, */
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -185,6 +305,7 @@ export function Settings() {
       <h2 id="settings-title">Settings</h2>
       <Appearance />
       <Updates />
+      <AiIntegration />
       <section>
         <h3>Panic shortcuts</h3>
         <p className="hint">

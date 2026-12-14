@@ -1,6 +1,7 @@
 //! Tauri commands and event bridge.
 
 mod activity;
+mod ai;
 mod appearance;
 mod code;
 mod crash;
@@ -59,6 +60,11 @@ pub fn run() {
             let _ = webview.reload();
         })
         .invoke_handler(tauri::generate_handler![
+            ai::ai_config,
+            ai::new_ai_token,
+            ai::set_ai_integration,
+            ai::set_ai_port,
+            ai::set_unsaved_files,
             appearance::set_scale,
             appearance::set_theme,
             code::project_files,
@@ -147,6 +153,7 @@ pub fn run() {
             visual::start(app.clone());
             recovery::start_saving(app.clone());
             updates::start(app.clone());
+            ai::apply(app);
             // After an update, the project that was open.
             let wanted = wanted.or_else(|| updates::project_to_reopen(&folder));
             match (crashed, wanted) {
@@ -165,6 +172,7 @@ pub fn run() {
             state.open.lock().unwrap().take();
             state.recovery.closed();
             state.language_server.lock().unwrap().take();
+            state.ai.stop();
         }
     });
 }

@@ -131,6 +131,12 @@ enum Message {
     Lock(bool),
     /// Has the changes applied that were made since Show Lock was turned on.
     Apply,
+    /// Changes to files load nothing until released.
+    Hold,
+    /// Loads what changed while held, or in any case if `reload`.
+    Release {
+        reload: bool,
+    },
     /// The types of those changes have been checked.
     Checked {
         /// Which attempt to apply them this is about.
@@ -167,6 +173,8 @@ struct Shared {
     persist_state: Arc<AtomicBool>,
     /// How often the code has been loaded from disk.
     loads: AtomicU64,
+    /// Counts up each time loading is done, whether it worked or not, unless held.
+    settled: AtomicU64,
     /// What is to be carried on from, once some code runs.
     recovery: Mutex<Option<Arc<Recovery>>>,
 }
@@ -309,6 +317,7 @@ impl Session {
             lock: Mutex::default(),
             persist_state: Arc::new(manifest.persist_state.into()),
             loads: AtomicU64::new(0),
+            settled: AtomicU64::new(0),
             recovery: Mutex::new(recovery.clone()),
         });
         shared
@@ -361,6 +370,8 @@ impl Session {
             running: None,
             recovered: recovery.as_ref().and_then(|recovery| recovery.code.clone()),
             lock_next: recovery.is_some_and(|recovery| recovery.locked),
+            held: false,
+            held_changes: None,
         };
         let thread = std::thread::Builder::new()
             .name("session".into())
@@ -472,6 +483,22 @@ impl Session {
     /// that is certain, the code that is running carries on.
     pub fn apply_changes(&self) {
         let _ = self.messages.send(Message::Apply);
+    }
+
+    /// Changes to files load nothing until [`Session::release_reloads`], so that changes to several
+    /// files load at once. Show Lock goes on as before.
+    pub fn hold_reloads(&self) {
+        let _ = self.messages.send(Message::Hold);
+    }
+
+    /// Loads what changed since [`Session::hold_reloads`], and in any case if `reload`.
+    pub fn release_reloads(&self, reload: bool) {
+        let _ = self.messages.send(Message::Release { reload });
+    }
+
+    /// Counts up each time loading is done, whether it worked or not, while not held.
+    pub fn settled(&self) -> u64 {
+        self.shared.settled.load(SeqCst)
     }
 
     pub fn lock(&self) -> LockStatus {
@@ -717,6 +744,10 @@ struct Controller {
     recovered: Option<Arc<LockedCode>>,
     /// Whether to turn Show Lock on once some code runs.
     lock_next: bool,
+    /// Whether changes to files wait to be loaded.
+    held: bool,
+    /// Whether anything changed while held: `false` if only the manifest.
+    held_changes: Option<bool>,
 }
 
 struct Locked {
@@ -763,11 +794,23 @@ struct Staged {
 impl Controller {
     fn run(mut self, messages: Receiver<Message>) {
         for message in messages {
+            // Whether loading may be done after this.
+            let mut settles = match &message {
+                Message::Reload | Message::Manifest => true,
+                Message::Loaded { generation, .. } => *generation == self.generation,
+                _ => false,
+            };
             match message {
                 Message::Reload | Message::Manifest if self.locked.is_some() => {
                     (self.check_types)();
                     self.update_pending();
                 }
+                Message::Reload if self.held => self.held_changes = Some(true),
+                Message::Manifest if self.held => {
+                    self.held_changes.get_or_insert(false);
+                }
+                Message::Hold => self.held = true,
+                Message::Release { reload } => settles = self.release(reload),
                 Message::Reload => self.reload(),
                 Message::Manifest => self.manifest_changed(),
                 Message::Lock(locked) => self.set_locked(locked),
@@ -789,6 +832,27 @@ impl Controller {
                 Message::Commands { .. } | Message::Stopped { .. } => {}
                 Message::Stop => return,
             }
+            if settles && !self.held && self.loading.is_none() {
+                self.shared.settled.fetch_add(1, SeqCst);
+            }
+        }
+    }
+
+    /// Returns whether anything was loaded or changed.
+    fn release(&mut self, reload: bool) -> bool {
+        self.held = false;
+        let changes = self.held_changes.take();
+        if self.locked.is_some() {
+            // Show Lock already knew about them.
+            false
+        } else if reload || changes == Some(true) {
+            self.reload();
+            true
+        } else if changes == Some(false) {
+            self.manifest_changed();
+            true
+        } else {
+            false
         }
     }
 

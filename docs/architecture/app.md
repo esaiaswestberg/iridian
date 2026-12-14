@@ -97,9 +97,20 @@ Shows what scripts write with `console`, and errors from loading and running the
 
 A banner with what [Show Lock](../guide/show-lock.md) keeps from being applied, a comparison with the code that is running, and Apply. The session decides what runs, not the UI: it keeps the files that it loaded, watches those on disk, and on Apply has their types checked in another process, loads them into a new isolate, makes sure that the files are still those that were checked, and only then replaces the running code. Frames are output all the while.
 
+## AI integration
+
+Turned on in the settings, which also have its port and the configuration to paste into clients. While it is on, the app has an MCP server on `127.0.0.1` for AI assistants that program the open project ([ADR-0027](../adr/0027-mcp-server.md), [guide](../guide/ai-assistants.md)). It runs on threads of its own, in `iridian-mcp`, and reaches the rest of the app as the UI does.
+
+- **Writes** go to disk and reload as a save does. When an assistant changes several files at once, the session holds reloads until it is done, and then loads once. The result of the load, with the errors and warnings that were logged meanwhile, is what the assistant is told.
+- **The editor** tells the core which files have changes that are not saved, and writes to those are refused.
+- **Deleting a file** asks with a native dialog, which works while the window is busy.
+- **Show Lock** turns every tool off. The docs and typings stay readable.
+
+The token is in `mcp-token` next to `settings.json`, readable only by the user. The `iridian` command in the app's bundle reads it and the port from there, for `iridian mcp`.
+
 ## Status bar
 
-Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate, late frames and how long a frame takes on average (pointing at it gives the 99th percentile, the worst frame and how much of each frame's time is left, since the project was opened), how long the script took to load or whether that failed, the clock source and timecode, the tempo, and an LED per output.
+Shows mode (Programming or Show Lock), engine fps and late frames, script load (ms/frame), the output status per driver, the clock source and timecode, the tempo source and BPM, and the MIDI/OSC activity LEDs. So far there is the mode, the engine's frame rate, late frames and how long a frame takes on average (pointing at it gives the 99th percentile, the worst frame and how much of each frame's time is left, since the project was opened), how long the script took to load or whether that failed, the clock source and timecode, the tempo, an LED per output, and whether an AI assistant is connected.
 
 ## Panic controls
 

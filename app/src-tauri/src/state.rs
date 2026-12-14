@@ -16,6 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Channel};
 
 use crate::{
+    ai::{Ai, AiView},
     dmx::Watching,
     fixtures::RigView,
     language_server::LanguageServer,
@@ -73,6 +74,8 @@ pub struct State {
     pub language_server: Mutex<Option<LanguageServer>>,
     pub waveforms: Waveforms,
     pub library: Library,
+    /// The MCP server, while AI integration is on.
+    pub ai: Ai,
     /// To the UI, with what it was told last.
     ui: Mutex<Option<Ui>>,
 }
@@ -111,6 +114,7 @@ pub struct Snapshot {
     update: UpdateView,
     /// Whether this build can be updated.
     can_update: bool,
+    ai: AiView,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -161,11 +165,14 @@ impl State {
             language_server: Mutex::new(None),
             waveforms: Waveforms::default(),
             library: Library::default(),
+            ai: Ai::default(),
             ui: Mutex::new(None),
         }
     }
 
     fn snapshot(&self) -> Snapshot {
+        // Before the project, as the server's threads take them the other way round.
+        let ai = self.ai.view();
         let mut meter = self.meter.lock().unwrap();
         let open = self.open.lock().unwrap();
         let session = open.as_ref().map(|open| &open.session);
@@ -195,6 +202,7 @@ impl State {
             shortcut_problems: self.shortcut_problems.get(),
             update: self.updates.view(),
             can_update: self.can_update,
+            ai,
         }
     }
 

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { exit } from 'node:process'
 import ts from 'typescript'
 
-// Every page of the guide, and the READMEs, by their paths.
+// Every page of the guide, the READMEs and the guide for AI assistants, by their paths.
 const guides = [
   ...readdirSync(join(dirname(import.meta.dirname), 'docs/guide'))
     .filter((file) => file.endsWith('.md'))
@@ -16,6 +16,7 @@ const guides = [
   'README.md',
   'packages/sdk/README.md',
   'packages/fixtures-generic/README.md',
+  'crates/iridian-mcp/guide/authoring.md',
 ]
 
 const root = dirname(import.meta.dirname)
@@ -103,4 +104,6 @@ for (const { file, start, messageText } of errors) {
   console.error(`${name}:${line}: ${ts.flattenDiagnosticMessageText(messageText, '\n')}`)
 }
 if (errors.length > 0) exit(1)
-console.log(`The code in ${guides.length - 3} guides and the READMEs compiles`)
+console.log(
+  `The code in ${guides.length - 4} guides, the READMEs and the guide for AI assistants compiles`,
+)

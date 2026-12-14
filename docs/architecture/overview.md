@@ -59,6 +59,7 @@ See [Repository layout](repo-layout.md) for the full structure.
 | `iridian-audio` | Playback, LTC decode, analysis |
 | `iridian-project` | Manifest, file watching, state persistence |
 | `iridian-show` | Runs a project: ties together the engine, the script and the outputs |
+| `iridian-mcp` | The MCP server through which AI assistants program the open project, and the `iridian mcp` bridge ([ADR-0027](../adr/0027-mcp-server.md)) |
 | `iridian-app` | Tauri commands and event bridge |
 
 TypeScript packages:

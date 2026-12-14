@@ -196,6 +196,38 @@ fn a_script_that_hangs_does_not_delay_the_output_or_the_next_reload() {
 }
 
 #[test]
+fn held_changes_load_once_when_released() {
+    let project = Project::new("universe(1).channel(1).set(1)");
+    let session = project.open();
+    wait("output", || channel(&session, 1) == Some(1));
+    wait_for(&session, ScriptState::Running);
+    let settled = session.settled();
+    session.hold_reloads();
+    project.save("universe(1).channel(1).set(2)");
+    // Long enough for the change to have been seen.
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(channel(&session, 1), Some(1));
+    assert_eq!(session.settled(), settled);
+    session.release_reloads(false);
+    wait("output", || channel(&session, 1) == Some(2));
+    wait("settled", || session.settled() > settled);
+    // Without changes, only if asked.
+    let settled = session.settled();
+    session.hold_reloads();
+    session.release_reloads(false);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(session.settled(), settled);
+    project.save("universe(1).channel(1).set(3)\nnope(");
+    std::thread::sleep(Duration::from_millis(600));
+    let settled = session.settled();
+    session.hold_reloads();
+    session.release_reloads(true);
+    wait("settled", || session.settled() > settled);
+    assert_eq!(session.script().state, ScriptState::Failed);
+    assert_eq!(channel(&session, 1), Some(2));
+}
+
+#[test]
 fn saving_takes_effect_quickly() {
     let project = Project::new("universe(1).channel(1).set(0)");
     let session = project.open();

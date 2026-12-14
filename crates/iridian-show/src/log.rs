@@ -102,6 +102,11 @@ impl Log {
         self.add(LogSource::Script, LogLevel::Error, message, location);
     }
 
+    /// The number of the latest record, or 0.
+    pub fn last(&self) -> u64 {
+        self.0.lock().unwrap().last
+    }
+
     /// The records after the one with the given number, oldest first.
     pub fn since(&self, number: u64) -> Vec<LogRecord> {
         let state = self.0.lock().unwrap();

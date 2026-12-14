@@ -17,9 +17,11 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 iridian-import = { version = "1.0.0", path = "../iridian-import" }
+iridian-mcp = { version = "1.0.0", path = "../iridian-mcp" }
 iridian-project = { version = "1.0.0", path = "../iridian-project" }
 iridian-script = { version = "1.0.0", path = "../iridian-script" }
 iridian-show = { version = "1.0.0", path = "../iridian-show" }
+tokio = { version = "1", features = ["io-std", "rt"] }
 
 [dev-dependencies]
 insta = "1.49.0"
