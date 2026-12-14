@@ -9,12 +9,12 @@ It works through the [Model Context Protocol](https://modelcontextprotocol.io) (
 AI integration is off until you turn it on, in the settings (⌘,) under **AI integration**. Iridian then listens on `127.0.0.1`, port 47323 unless you choose another, for assistants on this Mac only. **Show the configuration for clients** gives what to paste into them.
 
 - **Claude Code:** run the `claude mcp add …` command it shows, in a terminal.
-- **Claude Desktop:** add what it shows to `claude_desktop_config.json` (Settings → Developer → Edit Config in Claude Desktop), and restart Claude Desktop. It starts the `iridian` command that comes with the app, which passes everything on to the app.
+- **Claude Desktop:** add what it shows to `claude_desktop_config.json` (Settings → Developer → Edit Config in Claude Desktop), and restart Claude Desktop. It starts the `iridian` command that comes with the app, which passes on to the app what needs it. Claude Desktop can be started before Iridian: the command finds the app when it is needed.
 - **Other MCP clients:** the server is at `http://127.0.0.1:47323/mcp`, and every request needs the header `Authorization: Bearer <token>`. For clients that only start servers on stdio, the command is `/Applications/Iridian.app/Contents/MacOS/iridian mcp`.
 
 The configuration for Claude Code contains a **token**. Whoever has it can change your shows while the app runs, so keep it to yourself. **Make a new one** replaces it, and assistants with the old one are no longer answered. Requests from web pages are always refused.
 
-Iridian must be running with AI integration on for an assistant to use it. Otherwise the assistant is told so, and has no tools.
+Iridian must be running with AI integration on for an assistant to read or change the project. Otherwise the tools say so, and the assistant can only read the docs. Changing the port or making a new token takes effect at once, for Claude Desktop too. For Claude Code, which has both in its configuration, remove the old server (`claude mcp remove iridian`) and run the new `claude mcp add …` command.
 
 ## What an assistant can do
 

@@ -20,9 +20,9 @@ use rmcp::{
         wrapper::Parameters,
     },
     model::{
-        Implementation, ListResourcesResult, PaginatedRequestParams, PromptMessage,
+        Implementation, ListResourcesResult, PaginatedRequestParams, Prompt, PromptMessage,
         ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, Role, ServerCapabilities, ServerConfig,
+        ResourceContents, Role, ServerCapabilities, ServerConfig, Tool,
     },
     prompt, prompt_handler, prompt_router,
     service::RequestContext,
@@ -55,7 +55,7 @@ const MAX_LINES: usize = 2000;
 const NO_PROJECT: &str = "No project is open in Iridian. Ask the user to open one in the app.";
 const LOCKED: &str = "Show Lock is on in Iridian, so the AI tools are off and nothing was done. The user can turn Show Lock off in the app (⌘L) to carry on programming.";
 
-const INSTRUCTIONS: &str = "Iridian is a lighting console in which the show is a TypeScript program. These tools read and change the files of the project that is open in the Iridian app, which reloads the code when they change, while DMX output carries on. Before writing show code, read iridian://docs/ai/authoring, and look up the SDK with search_docs or iridian://sdk/types. Read a file before changing it, as the user may have changed it. To change several files, call begin_changes first and commit_changes at the end, so that the show reloads once. Nothing works while Show Lock is on.";
+pub(crate) const INSTRUCTIONS: &str = "Iridian is a lighting console in which the show is a TypeScript program. These tools read and change the files of the project that is open in the Iridian app, which reloads the code when they change, while DMX output carries on. Before writing show code, read iridian://docs/ai/authoring, and look up the SDK with search_docs or iridian://sdk/types. Read a file before changing it, as the user may have changed it. To change several files, call begin_changes first and commit_changes at the end, so that the show reloads once. Nothing works while Show Lock is on.";
 
 /// What all sessions share.
 pub struct Shared {
@@ -526,15 +526,29 @@ impl Iridian {
     /// Sets an assistant up to program the show that is open in Iridian.
     #[prompt(name = "program-show")]
     async fn program_show(&self, Parameters(input): Parameters<Task>) -> Vec<PromptMessage> {
-        let mut text = String::from(
-            "Help me program the lighting show that is open in Iridian, using the Iridian tools. First read the resource iridian://docs/ai/authoring and follow it. Then list the project's files and read the ones that matter, before changing anything. Keep to the project's style. Group changes to several files with begin_changes and commit_changes, and fix whatever the result says did not load.",
-        );
-        if let Some(task) = input.task.filter(|task| !task.trim().is_empty()) {
-            text.push_str("\n\nThe task: ");
-            text.push_str(&task);
-        }
-        vec![PromptMessage::new_text(Role::User, text)]
+        program_show(input.task)
     }
+}
+
+/// The tools, as the bridge offers them while the app is not there.
+pub(crate) fn tools() -> Vec<Tool> {
+    Iridian::tool_router().list_all()
+}
+
+pub(crate) fn prompts() -> Vec<Prompt> {
+    Iridian::prompt_router().list_all()
+}
+
+/// The `program-show` prompt, for a task, if there is one.
+pub(crate) fn program_show(task: Option<String>) -> Vec<PromptMessage> {
+    let mut text = String::from(
+        "Help me program the lighting show that is open in Iridian, using the Iridian tools. First read the resource iridian://docs/ai/authoring and follow it. Then list the project's files and read the ones that matter, before changing anything. Keep to the project's style. Group changes to several files with begin_changes and commit_changes, and fix whatever the result says did not load.",
+    );
+    if let Some(task) = task.filter(|task| !task.trim().is_empty()) {
+        text.push_str("\n\nThe task: ");
+        text.push_str(&task);
+    }
+    vec![PromptMessage::new_text(Role::User, text)]
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -556,25 +570,9 @@ impl ServerHandler for Iridian {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        let mut resources: Vec<Resource> = self
-            .shared
-            .docs
-            .documents
-            .iter()
-            .map(|document| {
-                let mime = match document.uri.starts_with(docs::TYPES) {
-                    true => "text/plain",
-                    false => "text/markdown",
-                };
-                Resource::new(&document.uri, &document.title).with_mime_type(mime)
-            })
-            .collect();
-        resources.push(
-            Resource::new(docs::FIXTURES, "Fixture types of the open project")
-                .with_description("The modes, channels, attributes and ranges of every fixture type that the open project uses")
-                .with_mime_type("application/json"),
-        );
-        Ok(ListResourcesResult::with_all_items(resources))
+        Ok(ListResourcesResult::with_all_items(resources(
+            &self.shared.docs,
+        )))
     }
 
     async fn read_resource(
@@ -607,4 +605,25 @@ impl ServerHandler for Iridian {
             )),
         }
     }
+}
+
+/// The docs, and the fixture types of the open project.
+pub(crate) fn resources(docs: &Docs) -> Vec<Resource> {
+    let mut resources: Vec<Resource> = docs
+        .documents
+        .iter()
+        .map(|document| {
+            let mime = match document.uri.starts_with(docs::TYPES) {
+                true => "text/plain",
+                false => "text/markdown",
+            };
+            Resource::new(&document.uri, &document.title).with_mime_type(mime)
+        })
+        .collect();
+    resources.push(
+        Resource::new(docs::FIXTURES, "Fixture types of the open project")
+            .with_description("The modes, channels, attributes and ranges of every fixture type that the open project uses")
+            .with_mime_type("application/json"),
+    );
+    resources
 }

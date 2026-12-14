@@ -86,6 +86,11 @@ struct Setup {
 }
 
 fn setup() -> Setup {
+    setup_at(0)
+}
+
+/// The app, with AI integration on at `port`, or at a free one if it is 0.
+fn setup_at(port: u16) -> Setup {
     // The tests make reqwest clients of their own too.
     iridian_mcp::install_crypto();
     let dir = tempfile::tempdir().unwrap();
@@ -94,7 +99,7 @@ fn setup() -> Setup {
     fs::write(project.join("src/main.ts"), "const a = 1\nconst b = 2\n").unwrap();
     let app = Arc::new(App::default());
     *app.project.lock().unwrap() = Some(project.clone());
-    let server = Server::start(0, TOKEN.into(), app.clone()).unwrap();
+    let server = Server::start(port, TOKEN.into(), app.clone()).unwrap();
     Setup {
         _dir: dir,
         project,
@@ -358,18 +363,37 @@ async fn docs_typings_fixtures_and_prompts_are_given() {
     );
 }
 
+/// A bridge to the app at `port`, as `iridian mcp` is, with `token`.
+fn bridge(
+    port: u16,
+    token: Option<&str>,
+) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<()>) {
+    let (client_end, bridge_end) = tokio::io::duplex(64 * 1024);
+    let (input, output) = tokio::io::split(bridge_end);
+    let target = iridian_mcp::Target {
+        port: Some(port),
+        token: token.map(str::to_owned),
+        dir: None,
+    };
+    let bridge = tokio::spawn(async move {
+        iridian_mcp::bridge(input, output, target).await.unwrap();
+    });
+    (client_end, bridge)
+}
+
+/// A port that nothing listens on, as it was just free.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bridge_passes_everything_on() {
     let setup = setup();
-    let (client_end, bridge_end) = tokio::io::duplex(64 * 1024);
-    let (input, output) = tokio::io::split(bridge_end);
-    let address = setup.server.address();
-    let bridge = tokio::spawn(iridian_mcp::bridge(
-        input,
-        output,
-        address,
-        Some(TOKEN.into()),
-    ));
+    let (client_end, bridge) = bridge(setup.server.address().port(), Some(TOKEN));
     let client = ClientConfig::default().serve(client_end).await.unwrap();
     let (read, error) = call(&client, "read_file", json!({ "path": "src/main.ts" })).await;
     assert!(!error && read.contains("const a = 1"), "{read}");
@@ -381,51 +405,88 @@ async fn the_bridge_passes_everything_on() {
     .await;
     assert!(!error);
     assert_eq!(setup.app.loads.load(SeqCst), 1);
+    // The app's resources, typings included.
+    let resources = client.list_all_resources().await.unwrap();
+    assert!(
+        resources
+            .iter()
+            .any(|r| r.uri == "iridian://sdk/types/sdk/index.d.ts")
+    );
     client.cancel().await.unwrap();
-    bridge.await.unwrap().unwrap();
+    bridge.await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn without_the_app_the_bridge_offers_no_tools_and_says_why() {
-    // Nothing listens on a port that was just free.
-    let address = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let (client_end, bridge_end) = tokio::io::duplex(64 * 1024);
-    let (input, output) = tokio::io::split(bridge_end);
-    let bridge = tokio::spawn(iridian_mcp::bridge(
-        input,
-        output,
-        address,
-        Some(TOKEN.into()),
-    ));
+async fn the_bridge_offers_everything_before_the_app_runs_and_finds_it_when_it_does() {
+    let port = free_port();
+    let (client_end, bridge) = bridge(port, Some(TOKEN));
     let client = ClientConfig::default().serve(client_end).await.unwrap();
-    let info = client.peer_info().unwrap();
+
+    // Without the app: the same tools, the prompt and the docs, and tools that say why they fail.
+    let tools = client.list_all_tools().await.unwrap();
+    assert_eq!(tools.len(), 8);
+    assert_eq!(client.list_all_prompts().await.unwrap().len(), 1);
+    let resources = client.list_all_resources().await.unwrap();
     assert!(
-        info.instructions
-            .as_deref()
-            .unwrap()
-            .contains("not running")
+        resources
+            .iter()
+            .any(|r| r.uri == "iridian://docs/ai/authoring")
     );
-    assert!(info.capabilities.tools.is_none());
+    let guide = client
+        .read_resource(ReadResourceRequestParams::new(
+            "iridian://docs/ai/authoring",
+        ))
+        .await
+        .unwrap();
+    assert!(
+        serde_json::to_string(&guide)
+            .unwrap()
+            .contains("Programming Iridian shows")
+    );
+    let (found, error) = call(&client, "search_docs", json!({ "query": "cue stack" })).await;
+    assert!(!error && found.contains("cue"), "{found}");
+    let (text, error) = call(&client, "list_files", json!({})).await;
+    assert!(error && text.contains("not running"), "{text}");
+
+    // The app starts: the next call reaches it, with no restart.
+    let setup = setup_at(port);
+    let (read, error) = call(&client, "read_file", json!({ "path": "src/main.ts" })).await;
+    assert!(!error && read.contains("const a = 1"), "{read}");
+
+    // It quits, and then starts again.
+    drop(setup);
+    let (text, error) = call(&client, "list_files", json!({})).await;
+    assert!(error, "{text}");
+    let _setup = setup_at(port);
+    let (read, error) = call(&client, "read_file", json!({ "path": "src/main.ts" })).await;
+    assert!(!error && read.contains("const a = 1"), "{read}");
+
     client.cancel().await.unwrap();
-    bridge.await.unwrap().unwrap();
+    bridge.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bridge_says_when_the_token_is_missing_or_wrong() {
+    let setup = setup();
+    let port = setup.server.address().port();
+    for (token, says) in [
+        (None, "never been turned on"),
+        (Some("old"), "refused the token"),
+    ] {
+        let (client_end, bridge) = bridge(port, token);
+        let client = ClientConfig::default().serve(client_end).await.unwrap();
+        let (text, error) = call(&client, "list_files", json!({})).await;
+        assert!(error && text.contains(says), "{text}");
+        client.cancel().await.unwrap();
+        bridge.await.unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn clients_of_the_newest_version_work_through_the_bridge() {
     use rmcp::{ClientLifecycleMode, ClientServiceExt, model::ProtocolVersion};
     let setup = setup();
-    let (client_end, bridge_end) = tokio::io::duplex(64 * 1024);
-    let (input, output) = tokio::io::split(bridge_end);
-    let address = setup.server.address();
-    let bridge = tokio::spawn(iridian_mcp::bridge(
-        input,
-        output,
-        address,
-        Some(TOKEN.into()),
-    ));
+    let (client_end, bridge) = bridge(setup.server.address().port(), Some(TOKEN));
     let client = ClientConfig::default()
         .serve_with_lifecycle(
             client_end,
@@ -438,5 +499,5 @@ async fn clients_of_the_newest_version_work_through_the_bridge() {
     let (read, error) = call(&client, "read_file", json!({ "path": "src/main.ts" })).await;
     assert!(!error && read.contains("const a = 1"), "{read}");
     client.cancel().await.unwrap();
-    bridge.await.unwrap().unwrap();
+    bridge.await.unwrap();
 }

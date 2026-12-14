@@ -2,7 +2,6 @@ use std::{
     error::Error,
     fs::File,
     io::{self, BufWriter},
-    net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -50,8 +49,8 @@ enum Command {
         #[arg(long)]
         overwrite: bool,
     },
-    /// Speak MCP on stdin and stdout, for AI assistants such as Claude Desktop, and pass everything to
-    /// the app, which must be running with AI integration on.
+    /// Speak MCP on stdin and stdout, for AI assistants such as Claude Desktop. What needs the app
+    /// goes to it whenever it runs with AI integration on.
     Mcp {
         /// The app's port. By default, the one in its settings.
         #[arg(long)]
@@ -97,16 +96,13 @@ fn main() -> ExitCode {
 
 /// See ADR-0027. The token is in the app's config directory, or `IRIDIAN_MCP_TOKEN`.
 fn mcp(port: Option<u16>) -> ExitCode {
-    let dir = iridian_mcp::config_dir();
-    let port = port.unwrap_or_else(|| {
-        dir.as_deref()
-            .map_or(iridian_mcp::DEFAULT_PORT, iridian_mcp::read_port)
-    });
-    let token = match std::env::var("IRIDIAN_MCP_TOKEN") {
-        Ok(token) if !token.is_empty() => Some(token),
-        _ => dir
-            .as_deref()
-            .and_then(|dir| iridian_mcp::read_token(dir).ok().flatten()),
+    // The rest is read from the app's settings whenever the bridge connects to it.
+    let target = iridian_mcp::Target {
+        port,
+        token: std::env::var("IRIDIAN_MCP_TOKEN")
+            .ok()
+            .filter(|token| !token.is_empty()),
+        dir: iridian_mcp::config_dir(),
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -118,12 +114,10 @@ fn mcp(port: Option<u16>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let bridged = runtime.block_on(iridian_mcp::bridge(
         tokio::io::stdin(),
         tokio::io::stdout(),
-        address,
-        token,
+        target,
     ));
     match bridged {
         Ok(()) => ExitCode::SUCCESS,

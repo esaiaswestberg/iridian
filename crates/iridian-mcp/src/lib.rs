@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-pub use bridge::{BridgeError, bridge, install_crypto};
+pub use bridge::{BridgeError, Target, bridge, install_crypto};
 pub use config::{
     DEFAULT_PORT, PATH, TOKEN_FILE, config_dir, new_token, read_port, read_token, token,
 };
