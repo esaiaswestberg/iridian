@@ -15,6 +15,10 @@ pub struct Settings {
     pub scale: u16,
     /// Whether to look for updates.
     pub check_updates: bool,
+    /// Whether AI assistants may program the open project, through the MCP server.
+    pub ai_integration: bool,
+    /// Where the MCP server listens, on 127.0.0.1.
+    pub ai_port: u16,
 }
 
 impl Default for Settings {
@@ -24,6 +28,8 @@ impl Default for Settings {
             theme: Theme::default(),
             scale: 100,
             check_updates: true,
+            ai_integration: false,
+            ai_port: iridian_mcp::DEFAULT_PORT,
         }
     }
 }

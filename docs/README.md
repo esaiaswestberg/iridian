@@ -28,6 +28,7 @@ These documents describe Iridian 1.0. The user guide's code samples are checked 
 | [Outputs & devices](guide/outputs.md) | Art-Net, sACN, USB-DMX, RDM |
 | [Show Lock](guide/show-lock.md) | Programming mode compared with performance mode |
 | [Fixture libraries](guide/fixture-libraries.md) | OFL, GDTF, QLC+, Iridian packages |
+| [AI assistants](guide/ai-assistants.md) | Letting Claude Code, Claude Desktop and other MCP clients program the open project |
 
 ## Architecture
 

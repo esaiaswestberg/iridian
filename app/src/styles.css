@@ -249,6 +249,31 @@ button:focus-visible {
   grid-column: 1 / -1;
 }
 
+.settings-snippet {
+  margin-top: 8px;
+}
+
+.settings-snippet-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.settings-snippet pre {
+  max-height: 120px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
 .update,
 .recovery {
   display: flex;

@@ -65,12 +65,24 @@ export interface CoreState {
     scale: number
     /** Whether to look for updates. */
     checkUpdates: boolean
+    /** Whether AI assistants may program the open project. */
+    aiIntegration: boolean
+    /** Where the MCP server listens, on 127.0.0.1. */
+    aiPort: number
   }
   update: UpdateState
   /** Whether this build can be updated: whether it knows whose signature to check. */
   canUpdate: boolean
   /** Why shortcuts do not work, for those that do not. */
   shortcutProblems: [ShortcutAction, string][]
+  ai: {
+    /** Whether the MCP server runs. */
+    running: boolean
+    /** Whether a client has a session or asked something lately. */
+    connected: boolean
+    /** Why it does not run. */
+    error: string | null
+  }
 }
 
 /** Matches `UpdateView` in src-tauri/src/updates.rs. */
@@ -663,6 +675,24 @@ export function dismissUpdate() {
 
 export function setCheckUpdates(check: boolean) {
   return invoke<void>('set_check_updates', { check })
+}
+
+export function setAiIntegration(on: boolean) {
+  return invoke<void>('set_ai_integration', { on })
+}
+
+export function setAiPort(port: number) {
+  return invoke<void>('set_ai_port', { port })
+}
+
+/** Clients with the old token are no longer answered. */
+export function newAiToken() {
+  return invoke<void>('new_ai_token')
+}
+
+/** What to paste into AI clients, with the token. */
+export function aiConfig() {
+  return invoke<{ claudeCode: string; claudeDesktop: string }>('ai_config')
 }
 
 export function dismissRecovery() {

@@ -34,6 +34,18 @@ pubkey=${IRIDIAN_UPDATER_PUBKEY:-$(cat app/src-tauri/updater.pub 2>/dev/null || 
 if [ -z "$pubkey" ]; then
   echo "Warning: there is no public key for updates, so this build cannot be updated" >&2
 fi
+echo "--- Building the iridian command"
+# It goes in the app, next to the app's own binary, for AI assistants that start `iridian mcp` (ADR-0027).
+# Tauri signs it with the app.
+# Tauri looks for one per architecture while it builds, and bundles the universal one.
+mkdir -p app/src-tauri/binaries
+for arch in aarch64 x86_64; do
+  cargo build --release --locked -p iridian-cli --target "$arch-apple-darwin"
+  cp "target/$arch-apple-darwin/release/iridian" "app/src-tauri/binaries/iridian-$arch-apple-darwin"
+done
+lipo -create -output app/src-tauri/binaries/iridian-universal-apple-darwin \
+  target/aarch64-apple-darwin/release/iridian target/x86_64-apple-darwin/release/iridian
+
 config=$(VERSION="$version" PUBKEY="$pubkey" node -e '
   const updater = { pubkey: process.env.PUBKEY }
   const endpoint = process.env.IRIDIAN_UPDATE_ENDPOINT
@@ -42,7 +54,8 @@ config=$(VERSION="$version" PUBKEY="$pubkey" node -e '
     // Only to test with a server on this Mac.
     updater.dangerousInsecureTransportProtocol = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(endpoint)
   }
-  console.log(JSON.stringify({ version: process.env.VERSION, plugins: { updater } }))')
+  const bundle = { externalBin: ["binaries/iridian"] }
+  console.log(JSON.stringify({ version: process.env.VERSION, bundle, plugins: { updater } }))')
 
 echo "--- Building Iridian $version"
 # Tauri signs it with APPLE_SIGNING_IDENTITY, everything in it included. It notarises nothing, as the

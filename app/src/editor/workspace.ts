@@ -74,6 +74,24 @@ function updateTabs(paths = workspace.tabs.map((tab) => tab.path)) {
     return doc ? [{ path, changed: isChanged(doc), conflict: doc.conflict }] : []
   })
   if (JSON.stringify(tabs) !== JSON.stringify(workspace.tabs)) update({ tabs })
+  reportUnsaved()
+}
+
+/** What the core was told last. */
+let reportedUnsaved = ''
+
+/** Tells the core which files have changes that are not saved, so that AI assistants leave them. */
+function reportUnsaved() {
+  const { project } = workspace
+  if (project === '') return
+  const files = [...docs.values()].filter(isChanged).map((doc) => doc.path)
+  files.sort()
+  const key = JSON.stringify([project, files])
+  if (key === reportedUnsaved) return
+  reportedUnsaved = key
+  void invoke('set_unsaved_files', { project, files }).catch(() => {
+    reportedUnsaved = ''
+  })
 }
 
 export function useWorkspace() {
@@ -298,6 +316,7 @@ export function close(path: string) {
   docs.delete(path)
   updateTabs(rest)
   saveDrafts()
+  reportUnsaved()
 }
 
 export async function save(path: string) {

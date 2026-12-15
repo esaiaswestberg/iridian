@@ -1,5 +1,12 @@
 import type { DockviewApi } from 'dockview-react'
-import { type ClockSource, type CoreState, type Transport, useCore, usePlayback } from './core'
+import {
+  type ClockSource,
+  type CoreState,
+  setAiIntegration,
+  type Transport,
+  useCore,
+  usePlayback,
+} from './core'
 import { showPanel } from './panels'
 
 /** See docs/architecture/app.md for what else it will show. */
@@ -11,6 +18,7 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
   const transport = usePlayback((playback) => playback.transport)
   const programmed = usePlayback((playback) => playback.programmer.length)
   const outputs = useCore((core) => core.outputs.list)
+  const aiConnected = useCore((core) => core.ai.connected)
   if (!api || !engine || !script) return <footer className="status-bar" />
 
   return (
@@ -39,6 +47,16 @@ export function StatusBar({ api }: { api: DockviewApi | undefined }) {
           </span>
         )}
       </button>
+      {aiConnected && (
+        <button
+          type="button"
+          className="warning"
+          title="An AI assistant is connected. Click to turn AI integration off, which disconnects it."
+          onClick={() => void setAiIntegration(false)}
+        >
+          AI connected ✕
+        </button>
+      )}
       <button type="button" className="leds" onClick={() => showPanel(api, 'outputs')}>
         Outputs
         {outputs.length === 0 && <span className="status-value">none</span>}

@@ -18,7 +18,8 @@ iridian/
 │   ├── iridian-audio/
 │   ├── iridian-project/
 │   ├── iridian-show/
-│   └── iridian-cli/           # headless runner for tests/benchmarks: `iridian run <project> --offline`, `iridian import <file>`
+│   ├── iridian-mcp/           # the MCP server for AI assistants, and the guide for them in guide/
+│   └── iridian-cli/           # headless runner for tests/benchmarks: `iridian run <project> --offline`, `iridian import <file>`, and `iridian mcp`, which ships in the app
 ├── app/
 │   ├── src-tauri/             # iridian-app crate (Tauri)
 │   └── src/                   # web UI

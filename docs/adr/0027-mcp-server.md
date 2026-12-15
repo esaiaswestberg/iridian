@@ -21,7 +21,7 @@ The official Rust SDK, [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk
 - It implements MCP `2026-07-28`, and negotiates `2025-11-25`, `2025-06-18` and `2025-03-26` with older clients. `2026-07-28` has no sessions: each request stands alone. Older versions keep a session with `Mcp-Session-Id`, which rmcp still serves (`legacy_session_mode`, on by default).
 - **Streamable HTTP** (feature `transport-streamable-http-server`) is a tower service, `StreamableHttpService`, that is mounted in an axum router. By default it only accepts the hosts `localhost`, `127.0.0.1` and `::1`, against DNS rebinding. It can reject every request that has an `Origin` header (`enforce_origin_validation`). It has no authentication of its own.
 - **stdio** (feature `transport-io`) is `rmcp::transport::stdio()`. The HTTP client, `StreamableHttpClientTransport`, sends a bearer token (`auth_header`).
-- There is no proxy between the two. But both are rmcp `Transport`s, and what one side receives is what the other side sends: the messages from the client on stdio are those that the HTTP client sends to a server, and the other way round. A bridge only has to pass messages along, and needs no tools of its own.
+- There is no proxy between the two. A bridge can be an rmcp server on stdio that is a client of the app's server over HTTP.
 - Tools and prompts are declared with macros (`#[tool_router]`, `#[prompt_router]`). Resources and resource templates are methods of `ServerHandler`.
 
 ## Options considered
@@ -44,9 +44,10 @@ Option 3.
 
 ### The bridge
 
-- `iridian mcp`, a subcommand of `iridian-cli`, speaks MCP on stdio and passes every message to the app's server and back, with no tools or state of its own.
-- It reads the port and the token from the app's config directory, so the client's config needs neither. `--port` and `IRIDIAN_MCP_TOKEN` override them.
-- **The app must be running.** If it is not, or AI integration is off, the bridge tells the client so and offers no tools. There is no mode without the app.
+- `iridian mcp`, a subcommand of `iridian-cli`, is an MCP server on stdio of its own. It is built from the same crate as the app's server, and offers the same tools, prompt and docs.
+- **It does not need the app to start.** Clients such as Claude Desktop start it when they start, and keep it until they quit, while the app may quit, restart, or have AI integration turned off and on. So it connects to the app when a request needs it, and again when the connection was lost. A request that could not be sent is sent once more on a new connection.
+- It reads the port and the token from the app's config directory at every connection, so the client's config needs neither, and changing them in the app needs no restart. `--port` and `IRIDIAN_MCP_TOKEN` override them.
+- **Without the app, nothing in the project can be read or changed.** Tool calls fail, saying why and what the user can do. The guide, the guide for assistants and `search_docs` still work, as the bridge has them too. The typings and the fixture types are the app's.
 - The app bundle ships the `iridian` binary next to its own, signed and notarised with it ([ADR-0024](0024-packaging.md)), so that the settings can show its path.
 
 ### Security
@@ -76,5 +77,5 @@ Option 3.
 - The token and the refused `Origin` keep out other users' processes and web pages. They do not keep out a process of the same user, which can read the token as it could read the project. That is the same trust as for the user's own files.
 - With AI integration on, any client of the user's that has the token can change the project while the app is in Programming mode. A show in Show Lock cannot be changed by it.
 - The app bundle grows by the size of the `iridian` binary.
-- The bridge depends on rmcp passing messages through unchanged, with sessions on older MCP versions. Phase 1 tests this with Claude Desktop. If it falls short, the bridge becomes a server of its own that forwards each request.
+- The bridge's tools are the server's, from the same code, so they cannot differ, but the bridge must be updated with the app: an old `iridian` with a new app offers the old tools. Both ship in the same bundle, so they only differ when a client is set up with another copy.
 - Follow-up: phase 1 ([#337](https://github.com/esaiaswestberg/iridian/issues/337)) builds the server, the settings, the status bar, the bridge, the file tools and the docs. The architecture docs gain the server when it is built.

@@ -49,6 +49,13 @@ enum Command {
         #[arg(long)]
         overwrite: bool,
     },
+    /// Speak MCP on stdin and stdout, for AI assistants such as Claude Desktop. What needs the app
+    /// goes to it whenever it runs with AI integration on.
+    Mcp {
+        /// The app's port. By default, the one in its settings.
+        #[arg(long)]
+        port: Option<u16>,
+    },
 }
 
 fn parse_time(text: &str) -> Result<Duration, String> {
@@ -83,6 +90,41 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Mcp { port } => mcp(port),
+    }
+}
+
+/// See ADR-0027. The token is in the app's config directory, or `IRIDIAN_MCP_TOKEN`.
+fn mcp(port: Option<u16>) -> ExitCode {
+    // The rest is read from the app's settings whenever the bridge connects to it.
+    let target = iridian_mcp::Target {
+        port,
+        token: std::env::var("IRIDIAN_MCP_TOKEN")
+            .ok()
+            .filter(|token| !token.is_empty()),
+        dir: iridian_mcp::config_dir(),
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let bridged = runtime.block_on(iridian_mcp::bridge(
+        tokio::io::stdin(),
+        tokio::io::stdout(),
+        target,
+    ));
+    match bridged {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 

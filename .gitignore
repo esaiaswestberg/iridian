@@ -4,5 +4,7 @@ target/
 dist/
 .DS_Store
 **/src-tauri/gen/
+# The iridian command, for the app's bundle. Made by scripts/package-macos.sh.
+/app/src-tauri/binaries/
 spikes/typecheck/project/
 /app/src-tauri/resources/*/
