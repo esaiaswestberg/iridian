@@ -9,7 +9,10 @@ use std::{
     },
 };
 
-use iridian_mcp::{Host, LoadReport, Project, Server};
+use iridian_mcp::{
+    Diagnostics, Host, LoadReport, LogEntry, Project, Render, Server, Span, SpanRequest, Time,
+    TransportCommand, Universe,
+};
 use rmcp::{
     RoleClient, ServiceExt,
     model::{
@@ -35,6 +38,8 @@ struct App {
     /// Whether the user agrees.
     agree: AtomicBool,
     asked: AtomicUsize,
+    /// What was asked of the show, as text.
+    asked_for: Mutex<Vec<String>>,
 }
 
 impl Host for App {
@@ -57,6 +62,7 @@ impl Host for App {
         LoadReport {
             state: "failed".into(),
             problems: vec!["src/main.ts:1:1: oops".into()],
+            type_errors: Some(2),
         }
     }
     fn release_reloads(&self) {
@@ -75,6 +81,67 @@ impl Host for App {
             "/** Declares a cue stack. */\nexport declare function cueStack(name: string): void;\n"
                 .into(),
         )]
+    }
+    fn diagnostics(&self, since: Option<u64>) -> Result<Diagnostics, String> {
+        let records = (1..=3)
+            .filter(|number| Some(*number) > since)
+            .map(|number| LogEntry {
+                number,
+                level: "error".into(),
+                source: "script".into(),
+                message: format!("record {number}"),
+                location: Some("src/main.ts:2:3".into()),
+            });
+        Ok(Diagnostics {
+            script: "running".into(),
+            type_errors: vec![
+                "src/main.ts:1:7: Type 'string' is not assignable to type 'number'.".into(),
+            ],
+            types_checked: true,
+            records: records.collect(),
+            last: 3,
+        })
+    }
+    fn state(&self, fixtures: &[String], at: Option<Time>) -> Result<Value, String> {
+        self.ask(format!("state {fixtures:?} {at:?}"));
+        Ok(json!({ "fixtures": fixtures, "at": at }))
+    }
+    fn dmx(&self, universe: u16) -> Result<Universe, String> {
+        self.ask(format!("dmx {universe}"));
+        let mut values = vec![0; 512];
+        values[0] = 255;
+        values[99] = 7;
+        Ok(Universe {
+            values,
+            owners: vec![(1, "par dimmer".into()), (2, "par color.red".into())],
+        })
+    }
+    fn render(&self, render: Render) -> Result<Vec<u8>, String> {
+        self.ask(format!(
+            "render {:?} {}x{} {:?}",
+            render.camera, render.width, render.height, render.at
+        ));
+        Ok(b"PNG".to_vec())
+    }
+    fn render_span(&self, span: SpanRequest) -> Result<Span, String> {
+        self.ask(format!(
+            "span {:?} {} {} {}",
+            span.camera, span.from, span.to, span.every
+        ));
+        Ok(Span {
+            image: b"PNG".to_vec(),
+            summary: "0:00.0: nothing runs".into(),
+        })
+    }
+    fn transport(&self, command: TransportCommand) -> Result<String, String> {
+        self.ask(format!("transport {command:?}"));
+        Ok("The transport is at 00:00:00:00".into())
+    }
+}
+
+impl App {
+    fn ask(&self, what: String) {
+        self.asked_for.lock().unwrap().push(what);
     }
 }
 
@@ -285,6 +352,13 @@ async fn nothing_is_done_in_show_lock_or_to_unsaved_files() {
             json!({ "path": "src/other.ts", "content": "x" }),
         ),
         ("begin_changes", json!({})),
+        ("get_diagnostics", json!({})),
+        ("get_state", json!({})),
+        ("get_dmx", json!({ "universe": 1 })),
+        ("render_view", json!({})),
+        ("render_span", json!({ "from": 0, "to": 4 })),
+        ("transport_play", json!({})),
+        ("transport_loop", json!({ "from": 0, "to": 4 })),
     ] {
         let (text, error) = call(&client, tool, args).await;
         assert!(error && text.contains("Show Lock"), "{tool}: {text}");
@@ -300,6 +374,107 @@ async fn nothing_is_done_in_show_lock_or_to_unsaved_files() {
     );
     assert!(!setup.project.join("src/other.ts").exists());
     assert_eq!(setup.app.loads.load(SeqCst), 0);
+    assert!(setup.app.asked_for.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_show_can_be_checked() {
+    let setup = setup();
+    let client = connect(&setup).await;
+
+    // Writes say whether there are type errors.
+    let (text, _) = call(
+        &client,
+        "write_file",
+        json!({ "path": "src/a.ts", "content": "x" }),
+    )
+    .await;
+    assert!(text.contains("2 type errors"), "{text}");
+
+    let (text, error) = call(&client, "get_diagnostics", json!({})).await;
+    assert!(!error, "{text}");
+    for part in [
+        "running",
+        "1 type error:",
+        "src/main.ts:1:7",
+        "#1 console error src/main.ts:2:3: record 1",
+        "since=3",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let (text, _) = call(&client, "get_diagnostics", json!({ "since": 2 })).await;
+    assert!(
+        text.contains("record 3") && !text.contains("record 2"),
+        "{text}"
+    );
+
+    let (text, _) = call(
+        &client,
+        "get_state",
+        json!({ "fixtures": ["pars"], "at": { "bar": 17 } }),
+    )
+    .await;
+    assert!(text.contains("\"bar\": 17"), "{text}");
+
+    let (text, _) = call(&client, "get_dmx", json!({ "universe": 1 })).await;
+    assert!(
+        text.contains("1: 255 (par dimmer)") && text.contains("2: 0 (par color.red)"),
+        "{text}"
+    );
+    assert!(text.contains("not 0: 100: 7"), "{text}");
+
+    // Pictures are images.
+    let params = CallToolRequestParams::new("render_view").with_arguments(
+        json!({ "camera": { "position": [0, 2, 10], "target": [0, 1, 0] }, "width": 5000 })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    );
+    let result = serde_json::to_value(client.call_tool(params).await.unwrap()).unwrap();
+    assert_eq!(result["content"][0]["type"], "image");
+    assert_eq!(result["content"][0]["mimeType"], "image/png");
+    assert_eq!(result["content"][0]["data"], "UE5H");
+    let (text, error) = call(
+        &client,
+        "render_span",
+        json!({ "from": "00:00:10:00", "to": 20, "every": 0.01 }),
+    )
+    .await;
+    assert!(error && text.contains("0.04"), "{text}");
+    let params = CallToolRequestParams::new("render_span").with_arguments(
+        json!({ "from": { "marker": "chorus" }, "to": 20, "camera": "top" })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    );
+    let result = serde_json::to_value(client.call_tool(params).await.unwrap()).unwrap();
+    assert_eq!(result["content"][1]["text"], "0:00.0: nothing runs");
+
+    for (tool, args) in [
+        ("transport_play", json!({})),
+        ("transport_seek", json!({ "to": { "marker": "verse" } })),
+        ("transport_loop", json!({ "from": 4, "to": "00:00:08:00" })),
+        ("transport_clear_loop", json!({})),
+        ("transport_pause", json!({})),
+    ] {
+        let (text, error) = call(&client, tool, args).await;
+        assert!(!error && text.contains("00:00:00:00"), "{tool}: {text}");
+    }
+    let asked = setup.app.asked_for.lock().unwrap().clone();
+    assert_eq!(
+        asked,
+        [
+            r#"state ["pars"] Some(Object {"bar": Number(17)})"#,
+            "dmx 1",
+            "render At { position: [0.0, 2.0, 10.0], target: [0.0, 1.0, 0.0], fov: 50.0 } 1600x540 None",
+            r#"span Named("top") {"marker":"chorus"} 20 1"#,
+            "transport Play",
+            r#"transport Seek(Object {"marker": String("verse")})"#,
+            r#"transport Loop(Number(4), String("00:00:08:00"))"#,
+            "transport ClearLoop",
+            "transport Pause",
+        ]
+    );
 }
 
 impl Setup {
@@ -424,7 +599,7 @@ async fn the_bridge_offers_everything_before_the_app_runs_and_finds_it_when_it_d
 
     // Without the app: the same tools, the prompt and the docs, and tools that say why they fail.
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 18);
     assert_eq!(client.list_all_prompts().await.unwrap().len(), 1);
     let resources = client.list_all_resources().await.unwrap();
     assert!(

@@ -320,3 +320,43 @@ transport.play()";
     let frames = self::frames(&playing, 0.2);
     assert_eq!(after(&frames, 0.1)[2], 8);
 }
+
+/// What a show would be like at a time, without playing up to it: what the timeline did before it
+/// is chased, and fades are part of the way, as after a seek in the app.
+#[test]
+fn a_show_can_be_seen_at_a_time_offline() {
+    let project = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/timecoded-show");
+    let mut errors = Vec::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut run = offline::Offline::start(
+        std::path::Path::new(project),
+        std::sync::Arc::new(|_, _| None),
+        move |entry| drop(tx.send(entry)),
+    )
+    .unwrap();
+    // Its transport follows audio, which there is none of here.
+    let verse = TimeInput::Marker {
+        marker: "verse".into(),
+    };
+    let verse = verse.resolve(&run.show().time).unwrap();
+    assert_eq!(verse, 16.0);
+    run.play_from(verse + 0.5, None).unwrap();
+    run.play_until(verse + 0.5).unwrap();
+    let moment = run.moment();
+    let song = &moment.playback.stacks[0];
+    assert_eq!(song.current.as_deref(), Some("Verse"));
+    // A fade of a second, half way.
+    assert!((song.progress - 0.5).abs() < 0.1, "{}", song.progress);
+    assert!(moment.transport.playing);
+    let sent = run.sent();
+    assert!(!sent.attributes.is_empty());
+
+    // Sway starts at bar 13, which the chase did not have to cross.
+    run.play_from(25.0, None).unwrap();
+    run.play_until(25.0).unwrap();
+    let moment = run.moment();
+    let sway = moment.playback.effects.iter().find(|e| &*e.name == "Sway");
+    assert!(sway.is_some_and(|sway| sway.running));
+    errors.extend(rx.try_iter().filter(|e| e.level >= LogLevel::Error));
+    assert!(errors.is_empty(), "{errors:?}");
+}

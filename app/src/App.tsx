@@ -4,7 +4,7 @@ import {
   type SerializedDockview,
   themeAbyss,
 } from 'dockview-react'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react'
 import { useCore } from './core'
 import { onShowEditor } from './editor/location'
 import { autosaveLayout, restoreLayout } from './layout'
@@ -17,6 +17,9 @@ import { LockBanner, LockButton } from './ShowLock'
 import { StatusBar } from './StatusBar'
 import { UpdateBanner } from './Update'
 import { Welcome } from './Welcome'
+
+// With three.js, which is large, so later.
+const Renders = lazy(() => import('./stage/Renders').then(({ Renders }) => ({ default: Renders })))
 
 export function App({ savedLayout }: { savedLayout: SerializedDockview | null }) {
   const [api, setApi] = useState<DockviewApi>()
@@ -54,6 +57,11 @@ export function App({ savedLayout }: { savedLayout: SerializedDockview | null })
           </>
         )}
       </header>
+      {project && (
+        <Suspense fallback={null}>
+          <Renders />
+        </Suspense>
+      )}
       <RecoveryBanner />
       <UpdateBanner />
       <LockBanner />

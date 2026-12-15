@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
 getrandom = "0.3"
 iridian-project = { version = "1.0.0", path = "../iridian-project" }
 reqwest = { version = "0.13", default-features = false }

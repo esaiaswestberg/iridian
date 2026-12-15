@@ -20,9 +20,9 @@ use rmcp::{
         wrapper::Parameters,
     },
     model::{
-        Implementation, ListResourcesResult, PaginatedRequestParams, Prompt, PromptMessage,
-        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, Role, ServerCapabilities, ServerConfig, Tool,
+        CallToolResult, ContentBlock, Implementation, ListResourcesResult, PaginatedRequestParams,
+        Prompt, PromptMessage, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+        Resource, ResourceContents, Role, ServerCapabilities, ServerConfig, Tool,
     },
     prompt, prompt_handler, prompt_router,
     service::RequestContext,
@@ -39,7 +39,7 @@ use crate::{
     config::{PATH, same_token},
     docs::{self, Docs},
     files::{self, ProjectPath},
-    host::{Host, LoadReport},
+    host::{Camera, Host, LoadReport, Render, SpanRequest, Time, TransportCommand},
 };
 
 /// A client counts as connected for this long after it asked something.
@@ -52,10 +52,18 @@ const SETTLE: Duration = Duration::from_millis(300);
 /// The most lines that `read_file` gives at once.
 const MAX_LINES: usize = 2000;
 
+/// The most type errors that get_diagnostics lists.
+const MAX_TYPE_ERRORS: usize = 50;
+
+/// The size of a picture, by default and at most, in pixels.
+const PICTURE: (u32, u32) = (960, 540);
+const TILE: (u32, u32) = (480, 270);
+const LARGEST: u32 = 1600;
+
 const NO_PROJECT: &str = "No project is open in Iridian. Ask the user to open one in the app.";
 const LOCKED: &str = "Show Lock is on in Iridian, so the AI tools are off and nothing was done. The user can turn Show Lock off in the app (⌘L) to carry on programming.";
 
-pub(crate) const INSTRUCTIONS: &str = "Iridian is a lighting console in which the show is a TypeScript program. These tools read and change the files of the project that is open in the Iridian app, which reloads the code when they change, while DMX output carries on. Before writing show code, read iridian://docs/ai/authoring, and look up the SDK with search_docs or iridian://sdk/types. Read a file before changing it, as the user may have changed it. To change several files, call begin_changes first and commit_changes at the end, so that the show reloads once. Nothing works while Show Lock is on.";
+pub(crate) const INSTRUCTIONS: &str = "Iridian is a lighting console in which the show is a TypeScript program. These tools read and change the files of the project that is open in the Iridian app, which reloads the code when they change, while DMX output carries on. Before writing show code, read iridian://docs/ai/authoring, and look up the SDK with search_docs or iridian://sdk/types. Read a file before changing it, as the user may have changed it. To change several files, call begin_changes first and commit_changes at the end, so that the show reloads once. Check your work with get_diagnostics, get_state and render_view; render_span shows a section of the show. Nothing works while Show Lock is on.";
 
 /// What all sessions share.
 pub struct Shared {
@@ -184,7 +192,39 @@ fn describe(report: &LoadReport) -> String {
         text.push_str("\n- ");
         text.push_str(problem);
     }
+    text.push_str(&match report.type_errors {
+        Some(0) => "\nThere are no type errors.".to_owned(),
+        Some(1) => "\nThe project has 1 type error. get_diagnostics lists it. Fix it: Show Lock refuses code with type errors.".to_owned(),
+        Some(count) => format!("\nThe project has {count} type errors. get_diagnostics lists them. Fix them: Show Lock refuses code with type errors."),
+        None => "\nTypes are still being checked. Call get_diagnostics in a moment to see whether there are type errors.".to_owned(),
+    });
     text
+}
+
+/// Runs something of the host's that may block, off the server's threads.
+async fn blocking<T: Send + 'static>(
+    host: &Arc<dyn Host>,
+    f: impl FnOnce(&dyn Host) -> T + Send + 'static,
+) -> Result<T, String> {
+    let host = host.clone();
+    tokio::task::spawn_blocking(move || f(&*host))
+        .await
+        .map_err(|e| format!("Iridian could not answer: {e}"))
+}
+
+fn picture(png: Vec<u8>, text: String) -> CallToolResult {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(png);
+    CallToolResult::success(vec![
+        ContentBlock::image(data, "image/png"),
+        ContentBlock::text(text),
+    ])
+}
+
+/// A width and height in pixels, within limits.
+fn size(width: Option<u32>, height: Option<u32>, default: (u32, u32)) -> (u32, u32) {
+    let fit = |value: Option<u32>, default: u32| value.unwrap_or(default).clamp(64, LARGEST);
+    (fit(width, default.0), fit(height, default.1))
 }
 
 /// Answers 403 to web pages and 401 without the token, before rmcp sees the request.
@@ -328,6 +368,101 @@ pub struct SearchDocs {
     query: String,
     /// How many sections to return. 5 if left out, at most 20.
     limit: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct GetDiagnostics {
+    /// Only what was logged after the record with this number, as the last answer gave it. The
+    /// last 50 records if left out.
+    since: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct GetState {
+    /// Only these fixtures: ids of fixtures, or names of groups or tags. All if left out.
+    fixtures: Option<Vec<String>>,
+    /// A time of the transport, to see the show as it would be then, worked out offline without
+    /// sending anything: seconds, a timecode such as "00:01:30:00", {"bar": 17, "beat": 1} or
+    /// {"marker": "chorus"}. Now if left out.
+    at: Option<Time>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct GetDmx {
+    /// The universe's number, as in the patch.
+    universe: u16,
+}
+
+/// Where a picture is taken from.
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum CameraInput {
+    /// "audience", "front", "top", "side", or the name of a camera saved in the app's stage view.
+    Named(String),
+    /// Metres in stage coordinates (+X stage left, +Y up, +Z towards the audience), and the
+    /// vertical field of view in degrees, 50 if left out.
+    At {
+        position: [f64; 3],
+        target: [f64; 3],
+        fov: Option<f64>,
+    },
+}
+
+impl CameraInput {
+    fn camera(input: Option<Self>) -> Camera {
+        match input {
+            None => Camera::Named("audience".into()),
+            Some(Self::Named(name)) => Camera::Named(name),
+            Some(Self::At {
+                position,
+                target,
+                fov,
+            }) => Camera::At {
+                position,
+                target,
+                fov: fov.unwrap_or(50.0).clamp(5.0, 120.0),
+            },
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RenderView {
+    /// "audience" if left out.
+    camera: Option<CameraInput>,
+    /// In pixels, 960 by 540 if left out, at most 1600 each.
+    width: Option<u32>,
+    height: Option<u32>,
+    /// A time of the transport, to see the look then, worked out offline: as in get_state. Now if
+    /// left out.
+    at: Option<Time>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RenderSpan {
+    /// The start and end of the section, as in get_state.
+    from: Time,
+    to: Time,
+    /// Seconds between pictures, 1 if left out. At most 24 pictures.
+    every: Option<f64>,
+    /// "audience" if left out.
+    camera: Option<CameraInput>,
+    /// Of each picture, in pixels, 480 by 270 if left out.
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Seek {
+    /// As in get_state: seconds, a timecode, {"bar", "beat"} or {"marker"}.
+    to: Time,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Loop {
+    /// The start and end of the section, as in get_state.
+    from: Time,
+    to: Time,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -519,6 +654,194 @@ impl Iridian {
             .docs
             .search(&input.query, input.limit.unwrap_or(5).min(20))
     }
+
+    #[tool(
+        description = "What is wrong with the show's code, and what it logged: every type error with its file, line and column, whether the script runs, and the log (runtime errors, functions the watchdog stopped, console output, warnings). Pass the number the last answer gave as since to see only what is new.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_diagnostics(
+        &self,
+        Parameters(input): Parameters<GetDiagnostics>,
+    ) -> Result<String, String> {
+        self.shared.project()?;
+        let found =
+            blocking(&self.shared.host, move |host| host.diagnostics(input.since)).await??;
+        let mut text = format!("The script is {}.\n", found.script);
+        match found.type_errors.len() {
+            0 => text.push_str("There are no type errors"),
+            1 => text.push_str("1 type error:"),
+            count => text.push_str(&format!("{count} type errors:")),
+        }
+        if !found.types_checked {
+            text.push_str(" (the latest changes are still being checked)");
+        }
+        text.push('\n');
+        for error in found.type_errors.iter().take(MAX_TYPE_ERRORS) {
+            text.push_str(&format!("- {error}\n"));
+        }
+        if found.type_errors.len() > MAX_TYPE_ERRORS {
+            let more = found.type_errors.len() - MAX_TYPE_ERRORS;
+            text.push_str(&format!("- and {more} more\n"));
+        }
+        match found.records.is_empty() {
+            true => text.push_str("Nothing was logged since.\n"),
+            false => text.push_str("The log:\n"),
+        }
+        for record in &found.records {
+            let source = match record.source.as_str() {
+                "script" => "console ",
+                _ => "",
+            };
+            let location = record
+                .location
+                .as_deref()
+                .map(|l| format!("{l}: "))
+                .unwrap_or_default();
+            text.push_str(&format!(
+                "#{} {source}{} {location}{}\n",
+                record.number, record.level, record.message
+            ));
+        }
+        text.push_str(&format!(
+            "The last record is #{}: pass since={} to see only what comes after.",
+            found.last, found.last
+        ));
+        Ok(text)
+    }
+
+    #[tool(
+        description = "How the show is: the value of each attribute of each fixture (after layers are merged and the grand master, before DMX), the effects that run, where each cue stack is, layers, the transport and the tempo. With at, as the show would be at that time of the transport, worked out offline from the code on disk without sending anything; script functions given to at() are not chased there. Narrow it down with fixtures.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_state(&self, Parameters(input): Parameters<GetState>) -> Result<String, String> {
+        self.shared.project()?;
+        let fixtures = input.fixtures.unwrap_or_default();
+        let state = blocking(&self.shared.host, move |host| {
+            host.state(&fixtures, input.at)
+        })
+        .await??;
+        Ok(serde_json::to_string_pretty(&state).unwrap_or_default())
+    }
+
+    #[tool(
+        description = "The values of a DMX universe as they are sent now, with the fixture and attribute each patched channel is for. Use get_state for attributes; this is for checking the patch and channel mapping.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_dmx(&self, Parameters(input): Parameters<GetDmx>) -> Result<String, String> {
+        self.shared.project()?;
+        let number = input.universe;
+        let universe = blocking(&self.shared.host, move |host| host.dmx(number)).await??;
+        let mut text = format!("Universe {number}, as it is sent now.\n");
+        let owners: BTreeMap<usize, &str> = universe
+            .owners
+            .iter()
+            .map(|(channel, owner)| (*channel, owner.as_str()))
+            .collect();
+        let mut stray = Vec::new();
+        for (i, value) in universe.values.iter().enumerate() {
+            let channel = i + 1;
+            match owners.get(&channel) {
+                Some(owner) => text.push_str(&format!("{channel}: {value} ({owner})\n")),
+                None if *value != 0 => stray.push(format!("{channel}: {value}")),
+                None => {}
+            }
+        }
+        if owners.is_empty() {
+            text.push_str("No fixture is patched in it.\n");
+        }
+        if !stray.is_empty() {
+            text.push_str(&format!(
+                "Channels that no fixture has, and are not 0: {}\n",
+                stray.join(", ")
+            ));
+        }
+        Ok(text)
+    }
+
+    #[tool(
+        description = "A picture of the show in Iridian's 3D view, as a PNG: the stage, the fixtures and their beams. From a preset camera, one saved in the app, or a position, target and field of view, such as one that matches a photo. With at, the look at that time of the transport, worked out offline.",
+        annotations(read_only_hint = true)
+    )]
+    async fn render_view(
+        &self,
+        Parameters(input): Parameters<RenderView>,
+    ) -> Result<CallToolResult, String> {
+        self.shared.project()?;
+        let (width, height) = size(input.width, input.height, PICTURE);
+        let render = Render {
+            camera: CameraInput::camera(input.camera),
+            width,
+            height,
+            at: input.at,
+        };
+        let png = blocking(&self.shared.host, move |host| host.render(render)).await??;
+        Ok(picture(png, format!("The 3D view, {width} by {height}.")))
+    }
+
+    #[tool(
+        description = "Pictures of a section of the show, worked out offline without sending anything, in one PNG with each picture's time on it, and what runs at each time: the cues stacks are at and the effects that run. For checking how a song's programming plays out. At most 24 pictures.",
+        annotations(read_only_hint = true)
+    )]
+    async fn render_span(
+        &self,
+        Parameters(input): Parameters<RenderSpan>,
+    ) -> Result<CallToolResult, String> {
+        self.shared.project()?;
+        let (width, height) = size(input.width, input.height, TILE);
+        let every = input.every.unwrap_or(1.0);
+        if !(every.is_finite() && every >= 0.04) {
+            return Err("every must be at least 0.04 seconds".into());
+        }
+        let span = SpanRequest {
+            camera: CameraInput::camera(input.camera),
+            from: input.from,
+            to: input.to,
+            every,
+            width,
+            height,
+        };
+        let span = blocking(&self.shared.host, move |host| host.render_span(span)).await??;
+        Ok(picture(span.image, span.summary))
+    }
+
+    #[tool(
+        description = "Plays the transport in the app, with audio, the 3D view and, if outputs are on, the real fixtures. For previewing while the user watches. Not possible while the transport follows timecode."
+    )]
+    async fn transport_play(&self) -> Result<String, String> {
+        self.transport(TransportCommand::Play).await
+    }
+
+    #[tool(description = "Pauses the transport in the app.")]
+    async fn transport_pause(&self) -> Result<String, String> {
+        self.transport(TransportCommand::Pause).await
+    }
+
+    #[tool(
+        description = "Sends the transport in the app to a time. It plays on from there if it was playing."
+    )]
+    async fn transport_seek(&self, Parameters(input): Parameters<Seek>) -> Result<String, String> {
+        self.transport(TransportCommand::Seek(input.to)).await
+    }
+
+    #[tool(
+        description = "Plays a section over and over in the app, from its start, while the user watches: at its end, the transport goes back to its start, and audio follows. Ends with transport_clear_loop. Only while programming, and not while the transport follows timecode."
+    )]
+    async fn transport_loop(&self, Parameters(input): Parameters<Loop>) -> Result<String, String> {
+        self.transport(TransportCommand::Loop(input.from, input.to))
+            .await
+    }
+
+    #[tool(description = "Stops looping a section. The transport plays on.")]
+    async fn transport_clear_loop(&self) -> Result<String, String> {
+        self.transport(TransportCommand::ClearLoop).await
+    }
+}
+
+impl Iridian {
+    async fn transport(&self, command: TransportCommand) -> Result<String, String> {
+        self.shared.project()?;
+        blocking(&self.shared.host, move |host| host.transport(command)).await?
+    }
 }
 
 #[prompt_router]
@@ -542,7 +865,7 @@ pub(crate) fn prompts() -> Vec<Prompt> {
 /// The `program-show` prompt, for a task, if there is one.
 pub(crate) fn program_show(task: Option<String>) -> Vec<PromptMessage> {
     let mut text = String::from(
-        "Help me program the lighting show that is open in Iridian, using the Iridian tools. First read the resource iridian://docs/ai/authoring and follow it. Then list the project's files and read the ones that matter, before changing anything. Keep to the project's style. Group changes to several files with begin_changes and commit_changes, and fix whatever the result says did not load.",
+        "Help me program the lighting show that is open in Iridian, using the Iridian tools. First read the resource iridian://docs/ai/authoring and follow it. Then list the project's files and read the ones that matter, before changing anything. Keep to the project's style. Group changes to several files with begin_changes and commit_changes, and fix whatever the result says did not load, and every type error. Before saying that you are done, check that it looks as asked: render_view after a change to a look or to positions, or render_span over a section of a song, and get_diagnostics for runtime errors.",
     );
     if let Some(task) = task.filter(|task| !task.trim().is_empty()) {
         text.push_str("\n\nThe task: ");

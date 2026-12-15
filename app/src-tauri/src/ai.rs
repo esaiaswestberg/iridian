@@ -7,7 +7,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use iridian_mcp::{Host, LoadReport, Project, Server};
+use iridian_core::playback::PlaybackCommand;
+use iridian_mcp::{
+    Diagnostics, Host, LoadReport, Project, Render, Server, Span, SpanRequest, TransportCommand,
+    Universe,
+};
 use iridian_script::LogLevel;
 use iridian_show::{ScriptState, Session};
 use serde::Serialize;
@@ -15,12 +19,16 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::state::State;
+use iridian_core::transport::TimeInput;
+
+use crate::{inspect, state::State};
 
 /// How long to wait for the user to answer whether something may be done.
 const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long to wait for the code to load after changes.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long to wait for types to be checked after changes. The first check takes longest.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The server while AI integration is on, and what went wrong if it could not start.
 #[derive(Default)]
@@ -189,6 +197,37 @@ impl AppHost {
         let open = state.open.lock().unwrap();
         open.as_ref().map(|open| f(&open.session))
     }
+
+    fn session<T>(&self, f: impl FnOnce(&Session) -> T) -> Result<T, String> {
+        self.with_session(f)
+            .ok_or_else(|| "No project is open".into())
+    }
+
+    /// Waits for the types of the code on disk to be checked. False if they are not checked, or it
+    /// takes too long.
+    fn wait_for_types(&self) -> bool {
+        let Some(Some((requested, _))) = self.with_session(Session::type_checks) else {
+            return false;
+        };
+        let started = Instant::now();
+        while started.elapsed() < CHECK_TIMEOUT {
+            match self.with_session(Session::type_checks) {
+                Some(Some((_, done))) if done >= requested => return true,
+                Some(Some(_)) => std::thread::sleep(Duration::from_millis(50)),
+                _ => return false,
+            }
+        }
+        false
+    }
+}
+
+pub fn script_state(state: ScriptState) -> &'static str {
+    match state {
+        ScriptState::Running => "running",
+        ScriptState::Failed => "failed",
+        ScriptState::Stopped => "stopped",
+        ScriptState::Loading => "loading",
+    }
 }
 
 impl Host for AppHost {
@@ -231,6 +270,7 @@ impl Host for AppHost {
             return LoadReport {
                 state: "closed".into(),
                 problems: vec!["The project was closed".into()],
+                type_errors: None,
             };
         };
         let started = Instant::now();
@@ -245,6 +285,7 @@ impl Host for AppHost {
                 _ => std::thread::sleep(Duration::from_millis(20)),
             }
         };
+        let checked = self.wait_for_types();
         let problems = log
             .since(first)
             .into_iter()
@@ -254,16 +295,14 @@ impl Host for AppHost {
                 None => record.message,
             })
             .collect();
-        let state = match script {
-            None => "closed",
-            Some(ScriptState::Running) => "running",
-            Some(ScriptState::Failed) => "failed",
-            Some(ScriptState::Stopped) => "stopped",
-            Some(ScriptState::Loading) => "loading",
-        };
+        let state = script.map_or("closed", script_state);
+        let type_errors = checked
+            .then(|| self.with_session(|session| session.script().type_errors))
+            .flatten();
         LoadReport {
             state: state.into(),
             problems,
+            type_errors,
         }
     }
 
@@ -316,6 +355,107 @@ impl Host for AppHost {
             .map(|(definition, fixtures)| json!({ "definition": definition, "fixtures": fixtures }))
             .collect();
         Ok(json!({ "fixtureTypes": types }))
+    }
+
+    fn diagnostics(&self, since: Option<u64>) -> Result<Diagnostics, String> {
+        let log = self.app.state::<State>().log.clone();
+        self.session(|session| inspect::diagnostics(session, &log, since))
+    }
+
+    fn state(&self, fixtures: &[String], at: Option<Value>) -> Result<Value, String> {
+        // Offline, it may take a while, so not while the project is held.
+        let session = self.with_session(|session| {
+            (
+                session.project().to_owned(),
+                session.kept_values(),
+                session.playback(),
+            )
+        });
+        let Some((project, kept, moment)) = session else {
+            return Err("No project is open".into());
+        };
+        match at {
+            None => self.session(|session| inspect::state(session, fixtures))?,
+            Some(at) => inspect::state_at(&project, kept, &moment, fixtures, &at),
+        }
+    }
+
+    fn dmx(&self, universe: u16) -> Result<Universe, String> {
+        self.session(|session| inspect::dmx(session, universe))?
+    }
+
+    fn render(&self, render: Render) -> Result<Vec<u8>, String> {
+        crate::render::render(&self.app, render)
+    }
+
+    fn render_span(&self, span: SpanRequest) -> Result<Span, String> {
+        crate::render::render_span(&self.app, span)
+    }
+
+    fn transport(&self, command: TransportCommand) -> Result<String, String> {
+        let (show, moment, locked) =
+            self.session(|session| (session.show(), session.playback(), session.lock().locked))?;
+        let source = moment.transport.source;
+        if source.is_external() && !matches!(command, TransportCommand::ClearLoop) {
+            return Err(format!(
+                "The transport follows {} timecode, so it goes where that says, and cannot be told to play, pause, go somewhere or loop here. get_state with at shows the show at any time",
+                serde_json::to_value(source)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_uppercase))
+                    .unwrap_or_default()
+            ));
+        }
+        let seconds = |time: &Value| inspect::time(time, &show).map(TimeInput::Seconds);
+        let command = match &command {
+            TransportCommand::Play => PlaybackCommand::TransportPlay { initial: false },
+            TransportCommand::Pause => PlaybackCommand::TransportPause { initial: false },
+            TransportCommand::Seek(to) => PlaybackCommand::TransportSeek {
+                to: seconds(to)?,
+                initial: false,
+            },
+            TransportCommand::Loop(_, _) if locked => {
+                return Err("Sections cannot be looped in Show Lock".into());
+            }
+            TransportCommand::Loop(from, to) => {
+                let (from, to) = (seconds(from)?, seconds(to)?);
+                if let (TimeInput::Seconds(a), TimeInput::Seconds(b)) = (&from, &to)
+                    && b - a < 0.1
+                {
+                    return Err("The end of a section must be after its start".into());
+                }
+                PlaybackCommand::TransportLoop { from, to }
+            }
+            TransportCommand::ClearLoop => PlaybackCommand::TransportClearLoop,
+        };
+        let seek = match &command {
+            PlaybackCommand::TransportLoop { from, .. } => Some(from.clone()),
+            _ => None,
+        };
+        self.session(|session| {
+            session.play(command);
+            // A loop plays from its start.
+            if let Some(to) = seek {
+                session.play(PlaybackCommand::TransportSeek { to, initial: false });
+                session.play(PlaybackCommand::TransportPlay { initial: false });
+            }
+        })?;
+        // For the engine to follow it.
+        std::thread::sleep(Duration::from_millis(100));
+        let transport = self.session(|session| session.playback().transport.clone())?;
+        let mut text = format!(
+            "The transport is at {} ({:.2} s), {}.",
+            transport.timecode(),
+            transport.position,
+            if transport.playing {
+                "playing"
+            } else {
+                "paused"
+            }
+        );
+        if let Some((from, to)) = transport.looped {
+            text.push_str(&format!(" It loops from {from:.2} s to {to:.2} s."));
+        }
+        Ok(text)
     }
 
     fn typings(&self) -> Vec<(String, String)> {

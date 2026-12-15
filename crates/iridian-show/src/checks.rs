@@ -4,7 +4,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
         mpsc::{self, Sender},
     },
     thread::JoinHandle,
@@ -24,6 +24,9 @@ pub struct Checks {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     errors: Arc<Mutex<Vec<Problem>>>,
+    /// How many checks were asked for, and how many of those the last check that ended covers.
+    requested: Arc<AtomicU64>,
+    checked: Arc<AtomicU64>,
 }
 
 impl Checks {
@@ -31,9 +34,11 @@ impl Checks {
         let (requests, received) = mpsc::channel::<()>();
         let stop = Arc::new(AtomicBool::new(false));
         let errors = Arc::new(Mutex::new(Vec::new()));
+        let (requested, checked) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let project = project.to_path_buf();
         let run = {
             let (stop, errors) = (stop.clone(), errors.clone());
+            let (requested, checked) = (requested.clone(), checked.clone());
             move || {
                 let mut failed = false;
                 if let Err(error) = checker.set_up(&project) {
@@ -44,7 +49,11 @@ impl Checks {
                 while received.recv().is_ok() {
                     // One check is enough for all changes so far.
                     while received.try_recv().is_ok() {}
-                    match checker.check(&project, || stop.load(SeqCst)) {
+                    let covers = requested.load(SeqCst);
+                    let result = checker.check(&project, || stop.load(SeqCst));
+                    // Even if it failed: there is no better answer coming.
+                    checked.fetch_max(covers, SeqCst);
+                    match result {
                         Ok(found) => {
                             failed = false;
                             let before =
@@ -70,17 +79,28 @@ impl Checks {
             stop,
             thread: Some(thread),
             errors,
+            requested,
+            checked,
         })
     }
 
     /// Something that says that the code has changed.
     pub fn request(&self) -> impl Fn() + Send + 'static {
         let requests = self.requests.clone();
+        let requested = self.requested.clone();
         move || {
             if let Some(requests) = &requests {
+                requested.fetch_add(1, SeqCst);
                 let _ = requests.send(());
             }
         }
+    }
+
+    /// How many checks were asked for so far, and how many of them a check that ended covers. Once
+    /// the second has caught up with what the first was, the errors are those of the code as it was
+    /// then.
+    pub fn progress(&self) -> (u64, u64) {
+        (self.requested.load(SeqCst), self.checked.load(SeqCst))
     }
 
     /// What was wrong when the code was last checked.

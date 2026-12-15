@@ -389,10 +389,23 @@ washes.dimmer.set(sine({ hz: 0.5 }).fan())
 2. **Keep the project's style and layout.** Put new fixtures where the rig is, new controls on the surface they belong to, and follow its naming, comments and formatting. Do not restructure or rename what you were not asked to change; renames lose state.
 3. **Small edits** with `edit_file`. `write_file` for new files or full rewrites.
 4. **Several files:** call `begin_changes`, make the edits, then `commit_changes`. The show reloads once, at the commit, instead of running half of the change.
-5. **Read the load result** that each write or commit returns. `failed` means the old code still runs: fix every problem it lists, at the file and line given, and write again. Fix type errors it reports too: they only warn now, but Show Lock refuses them.
+5. **Read the load result** that each write or commit returns. `failed` means the old code still runs: fix every problem it lists, at the file and line given, and write again. Fix type errors it reports too: they only warn now, but Show Lock refuses them. Then check the result, as below.
 6. **Never write** in `.iridian/` or `node_modules`. Do not install packages; say what the user should install.
 7. A write is refused if the user has unsaved changes to that file in Iridian's editor. Ask them to save or close it.
 8. Deleting a file asks the user in the app. In Show Lock, every tool fails: say so and stop.
+
+## Checking your work
+
+A show that loads is not yet a show that looks right. Check what you changed before you say it is done.
+
+- **Problems:** a write says how many type errors the project has once they are checked. `get_diagnostics` lists them, with the script's state and what the code logged: runtime errors, functions the watchdog stopped, `console` output. Pass the `since` it returns next time, to see only what is new.
+- **Values:** `get_state` gives each fixture's attributes after merging, with what runs, where each cue stack is, the transport and the tempo. Narrow it down with `fixtures` (ids, group names or tags). `get_dmx` is for checking the patch: it labels each channel with its fixture and attribute.
+- **At a time:** with `at`, `get_state` and `render_view` work out the show at a time of the transport offline, as after a seek: cue stacks and effects that the timeline drives are chased, fades are part of the way. Nothing is sent. What an `at()` function does besides telling cue stacks, effects, the tempo or the transport is not replayed, as in the app.
+- **Looks:** `render_view` returns a picture of the 3D view. Use it after you change a look, positions, pan and tilt, or the stage, and look at it: are the right fixtures lit, in the right colours, pointing where they should? Presets are `audience`, `front`, `top` and `side`; cameras the user saved in the stage view work by name; for anything else give `position`, `target` and `fov`.
+- **Sequences:** `render_span` gives up to 24 pictures of a section, with their times on them, and says which cue each stack is at and which effects run at each time. Use it to check a song's programming against what was asked, rather than one picture at a time.
+- **With the user:** `transport_play`, `transport_pause`, `transport_seek` and `transport_loop` play the show in the app, with audio, for the user to watch. Loop the section you are working on while you change it. Times are seconds, timecode strings, `{ "bar": 17, "beat": 1 }` with a tempo map, or `{ "marker": "chorus" }`. When the transport follows timecode, it cannot be moved from here; use `at` instead.
+
+Pictures are a preview. Beams, haze and colours are close to a real rig, but not exact: say so when it matters.
 
 ## Common mistakes
 

@@ -102,7 +102,7 @@ pub fn lights(fixture: &Fixture) -> Vec<usize> {
 }
 
 /// Describes what all lights are doing.
-fn pack(show: &ShowGraph, sent: &Sent) -> Vec<f32> {
+pub fn pack(show: &ShowGraph, sent: &Sent) -> Vec<f32> {
     // Exact for longer than anybody will keep saving files.
     let mut frame = vec![scene::id(show) as f32, 0.0, 0.0, 0.0];
     debug_assert_eq!(frame.len(), HEADER);

@@ -2079,3 +2079,16 @@ form.stage-camera button {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Where pictures of the stage are drawn for AI assistants, out of sight. */
+.stage-renders {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.stage-renders > div {
+  position: relative;
+}
