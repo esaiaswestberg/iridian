@@ -70,6 +70,12 @@ function isCamera(value: unknown): value is SavedCamera {
   return typeof name === 'string' && isVector(position) && isVector(target)
 }
 
+/** How the stage of a project is looked at, as it is saved. */
+export async function loadStageSettings(project: string): Promise<StageSettings> {
+  const json = await invoke<string | null>('load_stage', { project })
+  return json === null ? defaults : parse(json)
+}
+
 /** The settings of a project, and a function that changes some of them. */
 export function useStageSettings(project: string) {
   const [settings, setSettings] = useState(defaults)

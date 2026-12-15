@@ -9,6 +9,7 @@ mod dmx;
 mod editor;
 mod files;
 mod fixtures;
+mod inspect;
 mod language_server;
 mod layout;
 mod library;
@@ -24,6 +25,7 @@ mod project;
 mod rdm;
 mod recent;
 mod recovery;
+mod render;
 mod scene;
 mod settings;
 mod shortcuts;
@@ -119,6 +121,7 @@ pub fn run() {
             surfaces::operate_controls,
             surfaces::watch_surfaces,
             timeline::waveform,
+            render::rendered,
             visual::lights_shown,
             visual::unwatch_lights,
             visual::watch_lights,
@@ -137,6 +140,7 @@ pub fn run() {
             let recent = Recent::load(folder.join("recent.json"));
             let type_checker = TypeChecker::find(&app.path().resource_dir()?);
             let can_update = updates::can_update(app.handle());
+            app.manage(render::Renders::default());
             app.manage(State::new(
                 recent,
                 type_checker,

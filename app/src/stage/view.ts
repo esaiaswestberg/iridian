@@ -31,7 +31,7 @@ import { Picture } from './picture'
 import { Quality } from './quality'
 import { Rig, glow } from './rig'
 import { type Blockers, Shadows } from './shadows'
-import { type CameraPose, type StageSettings, defaults } from './settings'
+import { type CameraPose, type SavedCamera, type StageSettings, defaults } from './settings'
 
 /** How far the ground goes in each direction, in metres. */
 const GROUND = 100
@@ -73,6 +73,20 @@ export interface Hovered {
 }
 
 export type Preset = keyof typeof presets
+
+/** Where pictures are taken from: a preset, a saved camera, or a place. */
+export type CaptureCamera = { name: string } | { position: Vector; target: Vector; fov: number }
+
+/** Pictures of what lights do, in a grid. */
+export interface Capture {
+  camera: CaptureCamera
+  /** Of each picture, in pixels. */
+  width: number
+  height: number
+  /** Frames as the core sends them, and what to write on each. */
+  tiles: { lights: number[]; label: string | null }[]
+  columns: number
+}
 
 /** Draws the stage. Knows nothing of React. */
 export class StageView {
@@ -128,8 +142,8 @@ export class StageView {
   #visible = true
   #request: number | undefined
 
-  /** Throws if there is no WebGL. */
-  constructor(container: HTMLElement) {
+  /** Throws if there is no WebGL. One that is not live only takes pictures, with capture(). */
+  constructor(container: HTMLElement, live = true) {
     this.#container = container
     this.#renderer = new WebGLRenderer({ powerPreference: 'high-performance' })
     this.#picture = new Picture(this.#renderer, this.#beams)
@@ -181,6 +195,12 @@ export class StageView {
       })
     }
     this.#observer = new ResizeObserver(() => this.#resize())
+    if (!live) {
+      this.#visible = false
+      this.#ignorePointer = () => {}
+      this.#unwatch = () => {}
+      return
+    }
     this.#observer.observe(container)
     this.#resize()
     this.#ignorePointer = watchPointer(container, {
@@ -384,7 +404,13 @@ export class StageView {
     // That of a panel behind another.
     if (width === 0 || height === 0) return
     const full = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)
-    const ratio = full * this.#quality.scale
+    this.#sizeTo(width, height, full * this.#quality.scale, full)
+    // At once, as the canvas is empty now.
+    if (this.#visible) this.#draw(performance.now())
+  }
+
+  /** In points, with how many pixels there are to a point, and to one of labels. */
+  #sizeTo(width: number, height: number, ratio: number, full: number) {
     this.#renderer.setPixelRatio(ratio)
     this.#renderer.setSize(width, height)
     this.#picture.setSize(Math.floor(width * ratio), Math.floor(height * ratio))
@@ -399,8 +425,69 @@ export class StageView {
     this.#planCamera.right = (PLAN * width) / height
     this.#planCamera.left = -this.#planCamera.right
     this.#planCamera.updateProjectionMatrix()
-    // At once, as the canvas is empty now.
-    if (this.#visible) this.#draw(performance.now())
+  }
+
+  /**
+   * Draws pictures at once, in a grid, as a PNG. Lights that strobe are on, and haze has spread.
+   * Throws if there is no such camera.
+   */
+  capture(request: Capture, cameras: readonly SavedCamera[]): Promise<Blob> {
+    const { width, height, tiles, columns } = request
+    this.#container.style.width = `${width}px`
+    this.#container.style.height = `${height}px`
+    this.#sizeTo(width, height, 1, 1)
+    this.#aim(request.camera, cameras)
+    const rows = Math.ceil(tiles.length / columns)
+    const sheet = document.createElement('canvas')
+    sheet.width = width * columns
+    sheet.height = height * rows
+    const context = sheet.getContext('2d')
+    if (!context) throw new Error('There is no canvas to draw on')
+    // Where there is no picture, in the last row.
+    context.fillStyle = '#0b0d12'
+    context.fillRect(0, 0, sheet.width, sheet.height)
+    tiles.forEach(({ lights, label }, i) => {
+      const frame = new Float32Array(lights)
+      this.#frame = frame
+      this.#spread = frame[header.haze] ?? 0
+      this.#lightsChanged = true
+      this.#labelsChanged = true
+      this.#prisms.clear()
+      this.#drawnAt = 0
+      this.#draw(0)
+      const [x, y] = [(i % columns) * width, Math.floor(i / columns) * height]
+      context.drawImage(this.#renderer.domElement, x, y, width, height)
+      context.drawImage(this.#labels, x, y, width, height)
+      if (label !== null) writeLabel(context, label, x, y)
+    })
+    return new Promise((resolve, reject) => {
+      sheet.toBlob((blob) => {
+        if (blob) resolve(blob)
+        else reject(new Error('The picture could not be made'))
+      }, 'image/png')
+    })
+  }
+
+  #aim(camera: CaptureCamera, cameras: readonly SavedCamera[]) {
+    if ('position' in camera) {
+      this.#camera.fov = camera.fov
+      this.#camera.updateProjectionMatrix()
+      this.pose = camera
+      return
+    }
+    this.#camera.fov = 50
+    this.#camera.updateProjectionMatrix()
+    const { name } = camera
+    if (name in presets) {
+      this.lookFrom(name as Preset)
+      return
+    }
+    const saved = cameras.find((saved) => saved.name === name)
+    if (!saved) {
+      const names = [...Object.keys(presets), ...cameras.map((saved) => saved.name)]
+      throw new Error(`There is no camera ${name}. There are: ${names.join(', ')}`)
+    }
+    this.pose = saved
   }
 
   #draw(now: number) {
@@ -557,6 +644,17 @@ function reach(from: Vector3, direction: Vector3, slope: number): number {
   const descent = -direction.y - slope * across
   // It starts a bit to the side.
   return descent <= 0.01 ? REACH : Math.min((from.y + 0.3) / descent, REACH)
+}
+
+/** Writes the time of a picture in its top left corner. */
+function writeLabel(context: CanvasRenderingContext2D, label: string, x: number, y: number) {
+  context.font = 'bold 14px system-ui, sans-serif'
+  context.textBaseline = 'top'
+  const { width } = context.measureText(label)
+  context.fillStyle = 'rgba(0, 0, 0, 0.7)'
+  context.fillRect(x + 6, y + 6, width + 12, 22)
+  context.fillStyle = '#ffffff'
+  context.fillText(label, x + 12, y + 10)
 }
 
 function disposeOf(mesh: Mesh) {

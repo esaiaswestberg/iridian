@@ -533,6 +533,18 @@ impl Session {
         self.checks.as_ref().map(Checks::errors).unwrap_or_default()
     }
 
+    /// What controls start with in a run offline: their values now, as when the code is loaded
+    /// again.
+    pub fn kept_values(&self) -> Arc<iridian_script::KeptValues> {
+        let (controls, _) = self.shared.controls.snapshot();
+        Arc::new(move |key, control| start_value(control, controls.get(key).cloned()))
+    }
+
+    /// How far type checks have got, as `Checks::progress` says, if types are checked.
+    pub fn type_checks(&self) -> Option<(u64, u64)> {
+        self.checks.as_ref().map(Checks::progress)
+    }
+
     pub fn script(&self) -> ScriptStatus {
         ScriptStatus {
             frame_time: Duration::from_nanos(self.shared.frames.cost.load(SeqCst)),

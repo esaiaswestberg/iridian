@@ -10,14 +10,15 @@ use std::{
 
 use iridian_core::{
     Frame, Problem, ShowGraph, UNIVERSE_SIZE, UniverseFrame, UniverseId,
-    playback::{Applied, Moment},
+    playback::{Applied, Moment, PlaybackCommand},
     show::Command,
+    transport::{ClockSource, TempoSource, TimeInput},
 };
-use iridian_engine::{Clock, FakeClock, FrameRate, Pacer, Renderer, Tick};
+use iridian_engine::{Clock, FakeClock, FrameRate, OverlayValue, Pacer, Renderer, Sent, Tick};
 use iridian_project::Manifest;
 use iridian_script::{
-    FRAME_BUDGET, FRAME_LIMIT, LOAD_LIMIT, LogEntry, LogLevel, Script, ScriptOptions,
-    TranspileCache,
+    FRAME_BUDGET, FRAME_LIMIT, FrameUpdate, KeptValues, LOAD_LIMIT, LogEntry, LogLevel, Script,
+    ScriptError, ScriptOptions, Ticker, TranspileCache,
 };
 
 use crate::frames::Places;
@@ -38,100 +39,234 @@ pub fn record(
     until: Duration,
     log: impl Fn(LogEntry) + Send + Sync + 'static,
 ) -> Result<Recording, Vec<Problem>> {
-    let problem = |message: String| {
-        vec![Problem {
-            message,
-            location: None,
-        }]
-    };
-    let manifest = Manifest::load(project).map_err(|e| problem(e.to_string()))?;
-    let rate = FrameRate::new(manifest.frame_rate).map_err(|e| problem(e.to_string()))?;
-
-    let log: Arc<dyn Fn(LogEntry) + Send + Sync> = Arc::new(log);
-    let (tx, rx) = mpsc::channel();
-    let options = ScriptOptions {
-        project: project.into(),
-        entry: manifest.entry,
-        cache: TranspileCache::default(),
-        code: None,
-        load_limit: LOAD_LIMIT,
-        frame_limit: FRAME_LIMIT,
-        frame_budget: FRAME_BUDGET,
-        now: Arc::new(Moment::default),
-        kept: Arc::new(|_, _| None),
-        midi: Arc::new(|_| Default::default()),
-        osc: Arc::new(|_| None),
-        audio: Arc::new(Arc::default),
-        log: log.clone(),
-    };
-    let script = Script::start(options, move |result| drop(tx.send(result)))
-        .map_err(|e| problem(format!("Could not start the script: {e}")))?;
-    let loaded = rx
-        .recv()
-        .map_err(|_| problem("The script ended unexpectedly".into()))?
-        .map_err(|e| {
-            vec![Problem {
-                message: e.message,
-                location: e.location,
-            }]
-        })?;
-    let show = Arc::new(ShowGraph::build(&loaded.declarations)?);
-    let mut places = Places::new(show.clone(), &loaded.targets);
-    let (tx, updates) = mpsc::channel();
-    let stopped = tx.clone();
-    let ticker = script.run(
-        move |update| drop(tx.send(Ok(update))),
-        move |error| drop(stopped.send(Err(error))),
-    );
-
-    let clock = FakeClock::new();
-    let mut pacer = Pacer::new(rate, clock.now());
-    let mut renderer = Renderer::new();
-    execute(
-        &mut renderer,
-        &show,
-        &loaded.declarations.commands,
-        Duration::ZERO,
-    );
-    let mut overlay = Vec::new();
+    let mut offline = Offline::start(project, Arc::new(|_, _| None), log)?;
     let mut frames = Vec::new();
-    for number in 0.. {
-        let (time, _) = pacer.wait(&clock);
+    while let Some(frame) = offline.frame_until(until)? {
+        frames.push(frame);
+    }
+    Ok(Recording {
+        frame_rate: offline.rate.hz(),
+        frames,
+    })
+}
+
+/// A project that runs without real time or outputs, a frame at a time, as fast as it can. Its
+/// script runs in step with it.
+pub struct Offline {
+    show: Arc<ShowGraph>,
+    places: Places,
+    _script: Script,
+    ticker: Ticker,
+    updates: mpsc::Receiver<Result<FrameUpdate, ScriptError>>,
+    clock: FakeClock,
+    pacer: Pacer,
+    rate: FrameRate,
+    renderer: Renderer,
+    overlay: Vec<OverlayValue>,
+    number: u64,
+    time: Duration,
+    log: Arc<dyn Fn(LogEntry) + Send + Sync>,
+}
+
+/// One problem, for what has no location.
+fn problem(message: String) -> Vec<Problem> {
+    vec![Problem {
+        message,
+        location: None,
+    }]
+}
+
+fn script_problem(error: ScriptError) -> Vec<Problem> {
+    vec![Problem {
+        message: error.message,
+        location: error.location,
+    }]
+}
+
+impl Offline {
+    /// Loads the code, and does what it says to do when it is loaded. Controls start with the values
+    /// that `kept` gives, as they do when the code is loaded again in the app.
+    pub fn start(
+        project: &Path,
+        kept: Arc<KeptValues>,
+        log: impl Fn(LogEntry) + Send + Sync + 'static,
+    ) -> Result<Self, Vec<Problem>> {
+        let manifest = Manifest::load(project).map_err(|e| problem(e.to_string()))?;
+        let rate = FrameRate::new(manifest.frame_rate).map_err(|e| problem(e.to_string()))?;
+
+        let log: Arc<dyn Fn(LogEntry) + Send + Sync> = Arc::new(log);
+        let (tx, rx) = mpsc::channel();
+        let options = ScriptOptions {
+            project: project.into(),
+            entry: manifest.entry,
+            cache: TranspileCache::default(),
+            code: None,
+            load_limit: LOAD_LIMIT,
+            frame_limit: FRAME_LIMIT,
+            frame_budget: FRAME_BUDGET,
+            now: Arc::new(Moment::default),
+            kept,
+            midi: Arc::new(|_| Default::default()),
+            osc: Arc::new(|_| None),
+            audio: Arc::new(Arc::default),
+            log: log.clone(),
+        };
+        let script = Script::start(options, move |result| drop(tx.send(result)))
+            .map_err(|e| problem(format!("Could not start the script: {e}")))?;
+        let loaded = rx
+            .recv()
+            .map_err(|_| problem("The script ended unexpectedly".into()))?
+            .map_err(script_problem)?;
+        let show = Arc::new(ShowGraph::build(&loaded.declarations)?);
+        let places = Places::new(show.clone(), &loaded.targets);
+        let (tx, updates) = mpsc::channel();
+        let stopped = tx.clone();
+        let ticker = script.run(
+            move |update| drop(tx.send(Ok(update))),
+            move |error| drop(stopped.send(Err(error))),
+        );
+
+        let clock = FakeClock::new();
+        let pacer = Pacer::new(rate, clock.now());
+        let mut renderer = Renderer::new();
+        execute(
+            &mut renderer,
+            &show,
+            &loaded.declarations.commands,
+            Duration::ZERO,
+        );
+        Ok(Self {
+            show,
+            places,
+            _script: script,
+            ticker,
+            updates,
+            clock,
+            pacer,
+            rate,
+            renderer,
+            overlay: Vec::new(),
+            number: 0,
+            time: Duration::ZERO,
+            log,
+        })
+    }
+
+    pub fn show(&self) -> &Arc<ShowGraph> {
+        &self.show
+    }
+
+    /// Frames per second.
+    pub fn rate(&self) -> f64 {
+        self.rate.hz()
+    }
+
+    /// Does something as of now, as someone would in the app.
+    pub fn execute(&mut self, command: &PlaybackCommand) {
+        self.renderer.execute(&self.show, command, None, self.time);
+    }
+
+    /// Renders the next frame, unless it would be after `until`.
+    fn frame_until(&mut self, until: Duration) -> Result<Option<Frame>, Vec<Problem>> {
+        let (time, _) = self.pacer.wait(&self.clock);
         if time > until {
-            break;
+            return Ok(None);
         }
+        self.time = time;
         // The values for the first frame are from when it was loaded.
-        if number > 0 {
-            ticker.tick(renderer.moment(&show, time));
-            let update = updates
+        if self.number > 0 {
+            self.ticker.tick(self.renderer.moment(&self.show, time));
+            let update = self
+                .updates
                 .recv()
                 .map_err(|_| problem("The script ended unexpectedly".into()))?
-                .map_err(|e| {
-                    vec![Problem {
-                        message: e.message,
-                        location: e.location,
-                    }]
-                })?;
-            overlay = places.overlay(&update, |message| {
+                .map_err(script_problem)?;
+            let log = self.log.clone();
+            self.overlay = self.places.overlay(&update, |message| {
                 log(LogEntry {
                     level: LogLevel::Error,
                     message,
                     location: None,
                 });
             });
-            execute(&mut renderer, &show, &update.commands, time);
+            execute(&mut self.renderer, &self.show, &update.commands, time);
         }
         let tick = Tick {
-            number,
+            number: self.number,
             time,
             next: time,
         };
-        frames.push(renderer.render(&show, &overlay, tick));
+        self.number += 1;
+        Ok(Some(self.renderer.render(&self.show, &self.overlay, tick)))
     }
-    Ok(Recording {
-        frame_rate: rate.hz(),
-        frames,
-    })
+
+    /// Renders the next frame.
+    pub fn frame(&mut self) -> Result<Frame, Vec<Problem>> {
+        Ok(self.frame_until(Duration::MAX)?.expect("there is no end"))
+    }
+
+    /// Goes to a time of the transport, in seconds, and plays from there, as someone would in the
+    /// app: what happened before it is chased. The transport follows its own clock, as there is no
+    /// timecode or audio here. With a tempo, that is the tempo, whatever the show's source of it.
+    pub fn play_from(&mut self, position: f64, bpm: Option<f64>) -> Result<(), Vec<Problem>> {
+        if self.number == 0 {
+            self.frame()?;
+        }
+        let mut commands = vec![
+            PlaybackCommand::TransportSource {
+                source: ClockSource::Internal,
+            },
+            PlaybackCommand::TransportSeek {
+                to: TimeInput::Seconds(position),
+                initial: false,
+            },
+            PlaybackCommand::TransportPlay { initial: false },
+        ];
+        if let Some(bpm) = bpm.filter(|bpm| bpm.is_finite() && *bpm > 0.0) {
+            // MIDI clock, Link and audio say nothing here.
+            let source = TempoSource::Manual;
+            commands.splice(
+                0..0,
+                [
+                    PlaybackCommand::TempoSource { source },
+                    PlaybackCommand::Bpm { bpm },
+                ],
+            );
+        }
+        for command in &commands {
+            self.execute(command);
+        }
+        Ok(())
+    }
+
+    /// Plays until the transport is at a time, in seconds, or at most a frame after it, and returns
+    /// that frame.
+    pub fn play_until(&mut self, position: f64) -> Result<Frame, Vec<Problem>> {
+        // Ten minutes of frames, in case the transport does not move.
+        let most = (600.0 * self.rate.hz()) as u64;
+        for _ in 0..most {
+            let frame = self.frame()?;
+            // Not a bit before, as what happens then would not have happened yet.
+            if self.moment().transport.position >= position {
+                return Ok(frame);
+            }
+        }
+        Err(problem(format!(
+            "The transport did not get to {position} seconds"
+        )))
+    }
+
+    /// What the last frame set each attribute to, after merging, before channels.
+    pub fn sent(&mut self) -> Sent {
+        let mut sent = Sent::default();
+        self.renderer.take_sent(&mut sent);
+        sent
+    }
+
+    /// What runs, where cue stacks are, and the transport, as of the last frame.
+    pub fn moment(&self) -> Moment {
+        self.renderer.moment(&self.show, self.time)
+    }
 }
 
 fn execute(renderer: &mut Renderer, show: &ShowGraph, commands: &[Command], time: Duration) {

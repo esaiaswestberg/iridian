@@ -24,9 +24,14 @@ Iridian must be running with AI integration on for an assistant to read or chang
 
 When it changes several files that belong together, the show reloads once, when it is done, so that it never runs half of the change.
 
+- **Check its work.** It sees type errors, what the code logged, and the values of fixtures' attributes and DMX channels. It takes pictures of the 3D view, from the stage view's cameras, those you saved, or anywhere else, whether the stage panel is open or not.
+- **Look ahead.** It can see the show at any time of the transport, or a section of it as a sheet of pictures, worked out from the code on disk without sending anything. The show that runs is not touched.
+- **Play it for you.** It can play, pause and move the transport, and loop a section while it works on it, so that you can watch, with audio and, if the outputs are on, the real fixtures.
+
 ## What it cannot do
 
-- **Anything in Show Lock.** Every tool refuses while Show Lock is on, so nothing can change a show that is running.
+- **Anything in Show Lock.** Every tool refuses while Show Lock is on, so nothing can change a show that is running, or move its transport.
+- **Move a transport that follows timecode.** It goes where the timecode says. The assistant looks at other times offline instead.
 - **Change a file that you are editing.** If a file has changes in the editor that are not saved, the assistant is told to ask you to save or revert it first.
 - **Delete a file without asking you.** Iridian asks in the app, and if you do not answer within a minute, the file stays.
 - **Undo.** Changes go straight to disk. Use git, or the editor's history, to go back.

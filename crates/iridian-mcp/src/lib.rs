@@ -18,7 +18,10 @@ pub use bridge::{BridgeError, Target, bridge, install_crypto};
 pub use config::{
     DEFAULT_PORT, PATH, TOKEN_FILE, config_dir, new_token, read_port, read_token, token,
 };
-pub use host::{Host, LoadReport, Project};
+pub use host::{
+    Camera, Diagnostics, Host, LoadReport, LogEntry, Project, Render, Span, SpanRequest, Time,
+    TransportCommand, Universe,
+};
 use server::Shared;
 use tokio_util::sync::CancellationToken;
 

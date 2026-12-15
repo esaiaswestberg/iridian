@@ -71,9 +71,21 @@ Option 3.
 - Changes to several files can be grouped, so that the project reloads once, when they are done, rather than with half of them.
 - A write to a file that has changes in the built-in editor that are not saved is refused, and the error says so. The user's work is never overwritten.
 
+### Checking the show
+
+Phase 2 ([#338](https://github.com/esaiaswestberg/iridian/issues/338)) lets an assistant see what its code does, not only whether it loads.
+
+- **Problems:** `get_diagnostics` gives every type error, the script's state and the log after a record number. A write waits a few seconds for the type check that covers it, and says how many type errors there are, or that the check is still running.
+- **State:** `get_state` gives attribute values after merging, what runs, cue stacks, the transport and the tempo. `get_dmx` gives a universe as it is sent, with each channel's fixture and attribute.
+- **At a time, offline:** with `at`, the project is run offline from the code on disk, as `iridian record` runs it, with the controls' values and the tempo of the session, the transport on its own clock, and a seek to the time first, so that the timeline is chased. Nothing is sent. The running show is not touched.
+- **Pictures:** `render_view` and `render_span` are drawn by the UI with the stage panel's own renderer, in a view of their own that is not on screen, so the panel need not be open. The core sends the scene and the frames of the lights, and gets a PNG back, or an error, within 20 seconds. A span is at most 24 pictures in one PNG, with their times on them, and says what runs at each time.
+- **Transport:** `transport_play`, `transport_pause`, `transport_seek`, `transport_loop` and `transport_clear_loop` act on the app's transport, as its timeline does. They refuse while it follows timecode. Loops ([#333](https://github.com/esaiaswestberg/iridian/issues/333)) are for Programming mode only.
+- Like every tool, they all refuse in Show Lock.
+
 ## Consequences
 
-- An assistant can use everything that the app has, and later phases (state, renders, transport, audio analysis, RDM, cameras) are tools on the same server.
+- An assistant can use everything that the app has, and later phases (audio analysis, RDM, cameras) are tools on the same server, as state, renders and the transport are.
+- Pictures need the app's window, as WebGL is in the UI. With no window, or one that does not answer, they fail with an error, and nothing else is affected.
 - The token and the refused `Origin` keep out other users' processes and web pages. They do not keep out a process of the same user, which can read the token as it could read the project. That is the same trust as for the user's own files.
 - With AI integration on, any client of the user's that has the token can change the project while the app is in Programming mode. A show in Show Lock cannot be changed by it.
 - The app bundle grows by the size of the `iridian` binary.

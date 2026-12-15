@@ -77,7 +77,7 @@ pub enum ValueView {
 
 impl ValueView {
     /// Nothing if there is nothing to show.
-    fn of(fixture: &Fixture, attribute: Attribute, value: AttributeValue) -> Option<Self> {
+    pub fn of(fixture: &Fixture, attribute: Attribute, value: AttributeValue) -> Option<Self> {
         let name = |index: u16| {
             let names = names(fixture, attribute);
             names.get(usize::from(index)).cloned().map(Self::Text)
