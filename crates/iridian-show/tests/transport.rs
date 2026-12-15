@@ -117,3 +117,27 @@ b.dimmer.set(() => transport.timecode.value === '00:01:00:02' ? 1 : 0)",
     let wrong = "There is no timecode '00:01:00;00' at 29.97df frames per second";
     assert!(errors.len() == 1 && errors[0].contains(wrong), "{errors:?}");
 }
+
+#[test]
+fn loops_are_only_for_programming() {
+    let rig = Rig::new(CODE);
+    let session = rig.open();
+    rig.wait("to play", |values| values[1] == 255);
+    let looped = || PlaybackCommand::TransportLoop {
+        from: TimeInput::Seconds(10.0),
+        to: TimeInput::Seconds(12.0),
+    };
+    session.play(looped());
+    wait(&session, "the loop", |session| {
+        session.playback().transport.looped == Some((10.0, 12.0))
+    });
+
+    // Show Lock ends it, and does not let it start again.
+    session.set_locked(true);
+    wait(&session, "the loop to end", |session| {
+        session.lock().locked && session.playback().transport.looped.is_none()
+    });
+    session.play(looped());
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(session.playback().transport.looped, None);
+}

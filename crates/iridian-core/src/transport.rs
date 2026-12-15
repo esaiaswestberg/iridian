@@ -260,6 +260,8 @@ pub struct TransportStatus {
     pub fired: u64,
     /// The names of the last of them, up to now.
     pub recent: VecDeque<Arc<str>>,
+    /// The section that it plays over and over, from and to, in seconds.
+    pub looped: Option<(f64, f64)>,
 }
 
 impl TransportStatus {

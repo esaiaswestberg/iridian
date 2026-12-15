@@ -319,6 +319,8 @@ export interface Transport {
   playing: boolean
   /** How external timecode is doing. */
   signal: 'none' | 'present' | 'freewheel'
+  /** The section that is played over and over, from and to, in seconds. */
+  looped: [number, number] | null
 }
 
 export type ClockSource = 'internal' | 'audio' | 'mtc' | 'ltc' | 'artnet-tc'
@@ -400,6 +402,8 @@ export type PlaybackCommand =
   | { type: 'releaseStack'; stack: string; fade: number }
   | { type: 'transportPlay' | 'transportPause' }
   | { type: 'transportSeek'; to: number }
+  | { type: 'transportLoop'; from: number; to: number }
+  | { type: 'transportClearLoop' }
 
 type CoreEvent =
   | { type: 'state'; data: CoreState }
@@ -431,6 +435,7 @@ let playback: Playback = {
     position: 0,
     playing: false,
     signal: 'none',
+    looped: null,
   },
 }
 let log: LogRecord[] = []

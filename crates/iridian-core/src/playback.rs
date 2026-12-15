@@ -91,6 +91,14 @@ pub enum PlaybackCommand {
         #[serde(default)]
         initial: bool,
     },
+    /// Plays a section over and over: when the transport gets to `to`, it goes back to `from`. Only
+    /// in Programming mode, and only if the transport is not following timecode.
+    TransportLoop {
+        from: TimeInput,
+        to: TimeInput,
+    },
+    /// Plays on past the end of the section that is looped.
+    TransportClearLoop,
     TempoSource {
         source: TempoSource,
     },

@@ -32,6 +32,8 @@ struct TransportView {
     position: f64,
     playing: bool,
     signal: ClockSignal,
+    /// The section that is played over and over, from and to, in seconds.
+    looped: Option<(f64, f64)>,
 }
 
 impl From<&TransportStatus> for TransportView {
@@ -42,6 +44,7 @@ impl From<&TransportStatus> for TransportView {
             position: status.position,
             playing: status.playing,
             signal: status.signal,
+            looped: status.looped,
         }
     }
 }

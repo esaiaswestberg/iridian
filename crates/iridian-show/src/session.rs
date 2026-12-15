@@ -569,6 +569,11 @@ impl Session {
 
     /// Starts or stops an effect, has a cue stack go, and so on. Works even if the code does not.
     pub fn play(&self, command: PlaybackCommand) {
+        // Looping is for previews while programming, not for a show.
+        if matches!(command, PlaybackCommand::TransportLoop { .. }) && self.lock().locked {
+            let message = "Sections cannot be looped in Show Lock";
+            return self.shared.log.write(LogLevel::Warn, message);
+        }
         self.shared.engine.commands().send(command, None);
     }
 
@@ -1237,6 +1242,8 @@ impl Controller {
         self.outdated = false;
         self.shared.lock.lock().unwrap().status.locked = true;
         self.save_locked();
+        let commands = self.shared.engine.commands();
+        commands.send(PlaybackCommand::TransportClearLoop, None);
         log.write(LogLevel::Info, "Show Lock is on");
         self.update_pending();
     }

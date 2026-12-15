@@ -1671,6 +1671,22 @@ input::placeholder {
   background: color-mix(in srgb, var(--raised) 69%, transparent);
 }
 
+.timeline-loop-band {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  pointer-events: none;
+}
+
+.timeline-loop-band.choosing {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.timeline-loop {
+  color: var(--accent);
+}
+
 .timeline-playhead {
   position: absolute;
   inset: 0 auto 0 0;
