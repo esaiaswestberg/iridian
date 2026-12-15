@@ -4,6 +4,7 @@ import {
   type Timeline,
   type TimelineEvent,
   type Track,
+  useCore,
   usePlayback,
   useTimeline,
   type Waveform,
@@ -170,6 +171,7 @@ export function TimelinePanel() {
                 />
               ),
           )}
+          <LoopBand scale={scale} />
           <Playhead view={view} following={following} scroller={scroller} />
         </div>
       </div>
@@ -208,13 +210,68 @@ function TransportControls() {
         {playing ? 'Pause' : 'Play'}
       </button>
       <span className="timecode">{timecode}</span>
+      <LoopButton />
     </>
+  )
+}
+
+/** Whether a section can be looped: only while programming, and if the transport can be told. */
+function useLoopable() {
+  const locked = useCore((core) => core.lock.locked)
+  return useControllable() && !locked
+}
+
+/** The section that is looped, if one is, and a way to end it. */
+function LoopButton() {
+  const looped = usePlayback((playback) => playback.transport.looped)
+  const loopable = useLoopable()
+  if (!looped) {
+    return (
+      <button
+        type="button"
+        disabled
+        title={
+          loopable
+            ? 'Shift-drag on the times to loop a section'
+            : 'Sections can only be looped while programming, without timecode'
+        }
+      >
+        Loop
+      </button>
+    )
+  }
+  const [from, to] = looped
+  return (
+    <button
+      type="button"
+      className="timeline-loop"
+      title="Stop looping"
+      onClick={() => play({ type: 'transportClearLoop' })}
+    >
+      Loop {timeText(from, 1)}–{timeText(to, 1)} ✕
+    </button>
+  )
+}
+
+/** The section that is looped, across the timeline. */
+function LoopBand({ scale }: { scale: number }) {
+  const looped = usePlayback((playback) => playback.transport.looped)
+  if (!looped) return null
+  const [from, to] = looped
+  return (
+    <div
+      className="timeline-loop-band"
+      style={{ left: from * scale, width: (to - from) * scale }}
+    />
   )
 }
 
 /** The times, where the transport can be sent to one. */
 function Ruler({ view }: { view: View }) {
   const controllable = useControllable()
+  const loopable = useLoopable()
+  // Where a loop that is being chosen started, in seconds, and where it ends so far.
+  const [choosing, setChoosing] = useState<{ from: number; to: number }>()
   const position = usePlayback((playback) => Math.round(playback.transport.position))
   const timecode = usePlayback((playback) => playback.transport.timecode)
   const { left, width, scale } = view
@@ -224,9 +281,13 @@ function Ruler({ view }: { view: View }) {
     ticks.push(i * step)
   }
 
-  function seek(event: React.PointerEvent<HTMLElement>) {
+  function timeAt(event: React.PointerEvent<HTMLElement>) {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left
-    play({ type: 'transportSeek', to: Math.max(x / scale, 0) })
+    return Math.max(x / scale, 0)
+  }
+
+  function seek(event: React.PointerEvent<HTMLElement>) {
+    play({ type: 'transportSeek', to: timeAt(event) })
   }
 
   return (
@@ -248,12 +309,41 @@ function Ruler({ view }: { view: View }) {
       onPointerDown={(event) => {
         if (!controllable || event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        seek(event)
+        if (event.shiftKey && loopable) {
+          const time = timeAt(event)
+          setChoosing({ from: time, to: time })
+        } else {
+          seek(event)
+        }
       }}
       onPointerMove={(event) => {
-        if (controllable && event.currentTarget.hasPointerCapture(event.pointerId)) seek(event)
+        if (!controllable || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+        if (choosing) setChoosing({ ...choosing, to: timeAt(event) })
+        else seek(event)
+      }}
+      onPointerUp={() => {
+        if (!choosing) return
+        setChoosing(undefined)
+        const [from, to] = [
+          Math.min(choosing.from, choosing.to),
+          Math.max(choosing.from, choosing.to),
+        ]
+        // A click with Shift is not a section.
+        if ((to - from) * scale >= 4) {
+          play({ type: 'transportLoop', from, to })
+          play({ type: 'transportSeek', to: from })
+        }
       }}
     >
+      {choosing && (
+        <div
+          className="timeline-loop-band choosing"
+          style={{
+            left: Math.min(choosing.from, choosing.to) * scale,
+            width: Math.abs(choosing.to - choosing.from) * scale,
+          }}
+        />
+      )}
       {ticks.map((time) => (
         <span key={time} style={{ left: time * scale }}>
           {timeText(time, step)}

@@ -7,7 +7,7 @@ use iridian_core::{
     graph::GraphId,
     playback::{PlaybackCommand, SavedPlayback},
     transport::{
-        AudioSample, ClockSample, ClockSignal, ClockSource, TimeMap, TransportConfig,
+        AudioSample, ClockSample, ClockSignal, ClockSource, TimeInput, TimeMap, TransportConfig,
         TransportStatus,
     },
 };
@@ -56,6 +56,9 @@ pub struct Transport {
     moved: Option<f64>,
     /// How it got to where it is.
     step: Step,
+    /// The section that it plays over and over, as it was given, and in seconds.
+    looped: Option<(TimeInput, TimeInput)>,
+    range: Option<(f64, f64)>,
 }
 
 /// What has happened to the transport in a frame.
@@ -78,6 +81,14 @@ impl Transport {
         self.show = Some(show.id);
         self.versions += u64::from(show.from_code);
         self.map = show.time.clone();
+        // Bars and markers may be somewhere else now.
+        self.range = self
+            .looped
+            .as_ref()
+            .and_then(|(from, to)| self.resolve(from, to));
+        if self.range.is_none() {
+            self.looped = None;
+        }
         self.has_tracks = !show.tracks.tracks.is_empty();
         let before = std::mem::replace(&mut self.declared, show.transport.clone());
         let declared = self.declared.clone();
@@ -98,6 +109,10 @@ impl Transport {
             self.waiting = None;
             // Until there is timecode.
             self.playing &= !source.is_external();
+            // Timecode decides where it is.
+            if source.is_external() {
+                self.clear_loop();
+            }
         }
     }
 
@@ -133,11 +148,30 @@ impl Transport {
                     self.change(time);
                 }
             }
+            PlaybackCommand::TransportLoop { from, to } => {
+                if !external && let Some(range) = self.resolve(from, to) {
+                    self.looped = Some((from.clone(), to.clone()));
+                    self.range = Some(range);
+                }
+            }
+            PlaybackCommand::TransportClearLoop => self.clear_loop(),
             PlaybackCommand::TransportSource { source } => self.set_source(*source),
             PlaybackCommand::TransportFreewheel { seconds } => self.config.freewheel = *seconds,
             _ => return false,
         }
         true
+    }
+
+    /// A section of at least a frame, in seconds.
+    fn resolve(&self, from: &TimeInput, to: &TimeInput) -> Option<(f64, f64)> {
+        let (from, to) = (from.resolve(&self.map).ok()?, to.resolve(&self.map).ok()?);
+        let frame = 1.0 / self.config.frame_rate.fps().max(1.0);
+        (from >= 0.0 && to - from >= frame).then_some((from, to))
+    }
+
+    fn clear_loop(&mut self) {
+        self.looped = None;
+        self.range = None;
     }
 
     /// Is where it was. If it plays audio, it stays paused, as sound must not start by itself.
@@ -209,11 +243,21 @@ impl Transport {
                 self.waiting = None;
             }
             if self.playing && self.waiting.is_none() {
+                let before = self.position;
                 // Audio is as exact as it can be, but never goes back. If it stops, this carries on.
                 self.position = match self.follower.position(time) {
                     Some(position) => position.max(self.position),
                     None => self.position + since,
                 };
+                // At the end of the loop, it goes back as if it was told to, and audio follows.
+                if let Some((from, to)) = self.range
+                    && before < to
+                    && self.position >= to
+                {
+                    self.position = from;
+                    self.moved = Some(from);
+                    self.change(time);
+                }
             }
             return;
         }
@@ -288,6 +332,7 @@ impl Transport {
             },
             fired: 0,
             recent: VecDeque::new(),
+            looped: self.range,
         }
     }
 }
@@ -339,6 +384,62 @@ mod tests {
         let step = transport.step(20.0);
         assert_eq!((step.to, step.playing), (61.0, false));
         assert_eq!(transport.status(30.0).timecode().to_string(), "00:01:01:00");
+    }
+
+    fn looped(from: f64, to: f64) -> PlaybackCommand {
+        PlaybackCommand::TransportLoop {
+            from: TimeInput::Seconds(from),
+            to: TimeInput::Seconds(to),
+        }
+    }
+
+    #[test]
+    fn it_plays_a_loop_over_and_over() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&looped(2.0, 4.0), 0.0);
+        assert_eq!(transport.status(0.0).looped, Some((2.0, 4.0)));
+        transport.execute(&PLAY, 0.0);
+        // Before the loop, it plays up to it, and into it.
+        assert_eq!(transport.step(3.0).to, 3.0);
+        // At its end, it goes back to its start, as if it was told to.
+        let epoch = transport.status(3.0).epoch;
+        let step = transport.step(4.1);
+        assert_eq!((step.from, step.to, step.jumped), (2.0, 2.0, true));
+        assert!(transport.status(4.1).epoch > epoch);
+        assert_eq!(transport.step(5.1).to, 3.0);
+        assert_eq!(transport.step(6.2).to, 2.0);
+        // Once it is cleared, it plays on.
+        transport.execute(&PlaybackCommand::TransportClearLoop, 6.2);
+        assert!((transport.step(9.2).to - 5.0).abs() < 1e-9);
+        assert_eq!(transport.status(9.2).looped, None);
+    }
+
+    #[test]
+    fn a_loop_behind_it_waits_for_a_seek() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&seek(10.0), 0.0);
+        transport.execute(&PLAY, 0.0);
+        transport.execute(&looped(2.0, 4.0), 0.0);
+        assert_eq!(transport.step(1.0).to, 11.0);
+        transport.execute(&seek(3.5), 1.0);
+        transport.step(1.0);
+        assert_eq!(transport.step(1.6).to, 2.0);
+    }
+
+    #[test]
+    fn there_is_no_loop_with_timecode_or_one_that_is_too_short() {
+        let mut transport = Transport::default();
+        transport.adopt(&show(ClockSource::Internal));
+        transport.execute(&looped(4.0, 2.0), 0.0);
+        transport.execute(&looped(2.0, 2.001), 0.0);
+        assert_eq!(transport.status(0.0).looped, None);
+        transport.execute(&looped(2.0, 4.0), 0.0);
+        transport.adopt(&show(ClockSource::Mtc));
+        assert_eq!(transport.status(0.0).looped, None);
+        transport.execute(&looped(2.0, 4.0), 0.0);
+        assert_eq!(transport.status(0.0).looped, None);
     }
 
     #[test]

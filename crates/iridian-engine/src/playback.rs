@@ -334,6 +334,8 @@ impl Playback {
             | PlaybackCommand::TransportPlay { .. }
             | PlaybackCommand::TransportPause { .. }
             | PlaybackCommand::TransportSeek { .. }
+            | PlaybackCommand::TransportLoop { .. }
+            | PlaybackCommand::TransportClearLoop
             | PlaybackCommand::TransportSource { .. }
             | PlaybackCommand::TransportFreewheel { .. }
             | PlaybackCommand::Restore(_) => {}
