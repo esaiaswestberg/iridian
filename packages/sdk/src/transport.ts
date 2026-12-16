@@ -30,10 +30,30 @@ export interface Marker {
 }
 
 /**
- * A point in time: in seconds, timecode such as `'00:01:30:00'`, a bar such as `{ bar: 17 }`, or a
- * marker.
+ * The start of a section of a song, such as `section('chorus', 2)`, for that song's `at()` and
+ * `between()`. Its `end` is where the section ends.
  */
-export type TimeInput = number | string | BarTime | Marker
+export interface SectionTime {
+  /** Its name, or its kind, such as `'chorus'`. */
+  readonly section: string
+  /** Which of them, from 1. */
+  readonly nth: number
+  /** Whether it is the end of the section. */
+  readonly end?: boolean | undefined
+}
+
+/** A point in a song, wherever it is on the timeline: made by `song.bar()`, `song.section()` or `song.time()`. */
+export type SongTime = { readonly song: string } & (
+  | { readonly at: number }
+  | BarTime
+  | (Omit<SectionTime, 'end'> & { readonly end?: boolean | undefined })
+)
+
+/**
+ * A point in time: in seconds, timecode such as `'00:01:30:00'`, a bar of the tempo map such as
+ * `{ bar: 17 }`, a marker, or a point in a song.
+ */
+export type TimeInput = number | string | BarTime | Marker | SongTime | SectionTime
 
 /** The tempo from a point on. */
 export interface TempoChange {
@@ -263,14 +283,22 @@ const isExternal = (source: ClockSource) =>
 export function checkTime(time: unknown, rate?: FrameRate): asserts time is TimeInput {
   if (typeof time === 'number' && Number.isFinite(time)) return
   if (typeof time === 'object' && time !== null) {
+    if ('song' in time && typeof time.song !== 'string') {
+      throw new TypeError(`A point in a song needs its path, not ${bridge().inspect(time.song)}`)
+    }
     if ('marker' in time && typeof time.marker === 'string') return
     if ('bar' in time && Number.isFinite(time.bar)) {
       if (!('beat' in time) || time.beat === undefined || Number.isFinite(time.beat)) return
     }
+    if ('section' in time && typeof time.section === 'string') {
+      const { nth } = time as { nth?: unknown }
+      if (nth === undefined || (Number.isInteger(nth) && (nth as number) >= 1)) return
+    }
+    if ('song' in time && 'at' in time && Number.isFinite(time.at)) return
   }
   if (typeof time !== 'string') {
     throw new TypeError(
-      `A time must be in seconds, like '00:01:30:00', like { bar: 17 } or a marker, not ${bridge().inspect(time)}`,
+      `A time must be in seconds, like '00:01:30:00', like { bar: 17 }, a marker or a point in a song, not ${bridge().inspect(time)}`,
     )
   }
   const match = /^(\d{1,2}):(\d{1,2}):(\d{1,2})[:;.](\d{1,2})$/.exec(time)

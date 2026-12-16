@@ -24,7 +24,8 @@ use crate::{
     },
     timeline::{EventDeclaration, Timeline, TimelineEvent},
     transport::{
-        Marker, MarkerDeclaration, TempoDeclaration, TimeMap, Track, Tracks, TransportConfig,
+        Marker, MarkerDeclaration, SongTimes, TempoDeclaration, TimeInput, TimeMap, Track, Tracks,
+        TransportConfig,
     },
 };
 
@@ -229,9 +230,8 @@ impl ShowGraph {
         let layers = check_layers(&declarations.layers, &mut problems);
         let effects = check_effects(&declarations.effects, &layers, &mut problems);
         let cue_stacks = check_stacks(&declarations.cue_stacks, &layers, &mut problems);
-        let time = check_time(declarations, &mut problems);
+        let (time, tracks) = check_time(declarations, &mut problems);
         let timeline = check_events(declarations, &time, &effects, &mut problems);
-        let tracks = check_tracks(declarations, &time, &mut problems);
         let initial = declarations.commands.iter();
         let initial = initial.filter_map(|command| match command {
             Command::Playback { command, .. } => Some(command.clone()),
@@ -547,7 +547,8 @@ fn check_stacks(
     stacks
 }
 
-fn check_time(declarations: &Declarations, problems: &mut Vec<Problem>) -> TimeMap {
+/// Markers, the tempo map and tracks, which can refer to each other, and songs.
+fn check_time(declarations: &Declarations, problems: &mut Vec<Problem>) -> (TimeMap, Tracks) {
     let mut map = TimeMap {
         rate: declarations.transport.frame_rate,
         ..TimeMap::default()
@@ -586,6 +587,13 @@ fn check_time(declarations: &Declarations, problems: &mut Vec<Problem>) -> TimeM
             location: declared_at.clone(),
         });
     }
+    // Tracks can start at markers, and markers can be in songs.
+    let known = declarations.markers.iter();
+    map.markers = known
+        .filter_map(|declaration| marker(declaration, &map).ok())
+        .collect();
+    let CheckedTracks { tracks, songs } = check_tracks(declarations, &map, problems);
+    map.songs = songs;
     map.markers.clear();
     for declaration in &declarations.markers {
         match marker(declaration, &map) {
@@ -596,7 +604,7 @@ fn check_time(declarations: &Declarations, problems: &mut Vec<Problem>) -> TimeM
             }),
         }
     }
-    map
+    (map, tracks)
 }
 
 fn check_events(
@@ -635,16 +643,31 @@ fn check_events(
     Timeline::new(events)
 }
 
-fn check_tracks(declarations: &Declarations, map: &TimeMap, problems: &mut Vec<Problem>) -> Tracks {
+/// Tracks, and the songs among them.
+struct CheckedTracks {
+    tracks: Tracks,
+    songs: Vec<SongTimes>,
+}
+
+fn check_tracks(
+    declarations: &Declarations,
+    map: &TimeMap,
+    problems: &mut Vec<Problem>,
+) -> CheckedTracks {
     let mut tracks = Tracks::default();
+    let mut songs = Vec::new();
     for declaration in &declarations.tracks {
-        let result = declaration.start.resolve(map).and_then(|start| {
-            match (&tracks.output, &declaration.output) {
-                (Some(one), Some(other)) if one != other => Err(format!(
-                    "All tracks have to be played with the same output, but one is for '{one}' and one for '{other}'"
-                )),
-                _ => Ok(start),
+        let result = match &declaration.start {
+            TimeInput::Song { .. } | TimeInput::Section { .. } => {
+                Err("A track cannot start at a point in a song".to_string())
             }
+            start => start.resolve(map),
+        };
+        let result = result.and_then(|start| match (&tracks.output, &declaration.output) {
+            (Some(one), Some(other)) if one != other => Err(format!(
+                "All tracks have to be played with the same output, but one is for '{one}' and one for '{other}'"
+            )),
+            _ => Ok(start),
         });
         match result {
             Ok(start) => {
@@ -654,6 +677,13 @@ fn check_tracks(declarations: &Declarations, map: &TimeMap, problems: &mut Vec<P
                     start,
                     declared_at: declaration.declared_at.clone(),
                 });
+                if let Some(analysis) = &declaration.analysis {
+                    songs.push(SongTimes {
+                        file: declaration.file.clone(),
+                        start,
+                        analysis: analysis.clone(),
+                    });
+                }
             }
             Err(message) => problems.push(Problem {
                 message,
@@ -661,7 +691,12 @@ fn check_tracks(declarations: &Declarations, map: &TimeMap, problems: &mut Vec<P
             }),
         }
     }
-    tracks
+    let starts = tracks
+        .tracks
+        .iter()
+        .map(|track| (track.file.as_str().into(), track.start));
+    tracks.starts = starts.collect();
+    CheckedTracks { tracks, songs }
 }
 
 /// The position of a layer that code can set values in.

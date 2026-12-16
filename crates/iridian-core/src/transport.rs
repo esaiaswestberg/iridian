@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Location,
+    analysis::Analysis,
     tempo_map::TempoMap,
     timecode::{Timecode, TimecodeRate},
 };
@@ -79,7 +80,7 @@ pub struct MarkerDeclaration {
     pub declared_at: Option<Location>,
 }
 
-/// A call to `track()`.
+/// A call to `track()` or `song()`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackDeclaration {
@@ -88,6 +89,9 @@ pub struct TrackDeclaration {
     pub start: TimeInput,
     /// The name of the device to play it with.
     pub output: Option<String>,
+    /// For `song()`: its analysis, or why there is none. Nothing for `track()`.
+    #[serde(skip)]
+    pub analysis: Option<Result<Arc<Analysis>, String>>,
     #[serde(skip)]
     pub declared_at: Option<Location>,
 }
@@ -108,6 +112,8 @@ pub struct Tracks {
     pub tracks: Vec<Track>,
     /// The name of the device. Nothing if it does not matter.
     pub output: Option<String>,
+    /// The path and the start of each, for code that follows songs.
+    pub starts: Arc<[(Arc<str>, f64)]>,
 }
 
 /// A part of a call to `transport.tempoMap()`.
@@ -154,6 +160,19 @@ impl Default for TransportConfig {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum TimeInput {
+    /// A point in a song, from its analysis. Before the others, which would take it for one of them.
+    Song {
+        /// The path of its audio, as in `song()`.
+        song: String,
+        #[serde(flatten)]
+        place: SongPlace,
+    },
+    /// A section, of no song in particular: only for a song's own `at()` and `between()`.
+    Section {
+        section: String,
+        nth: Option<u32>,
+        end: Option<bool>,
+    },
     Seconds(f64),
     Timecode(String),
     /// A beat of a bar, if there is a tempo map. Both count from 1.
@@ -165,6 +184,33 @@ pub enum TimeInput {
     Marker {
         marker: String,
     },
+}
+
+/// Where in a song a point in time is.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum SongPlace {
+    /// The start or end of the `nth` section (from 1) with that name, or of that kind.
+    Section {
+        section: String,
+        nth: Option<u32>,
+        end: Option<bool>,
+    },
+    /// A beat of a bar of the song. Both count from 1.
+    Bar { bar: f64, beat: Option<f64> },
+    /// Seconds from the start of the song.
+    At { at: f64 },
+}
+
+/// A song on the timeline, for points in time in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SongTimes {
+    /// The path of its audio.
+    pub file: String,
+    /// Where it starts on the timeline, in seconds.
+    pub start: f64,
+    /// Why it has no analysis, if it has none.
+    pub analysis: Result<Arc<Analysis>, String>,
 }
 
 /// A point in time that has a name.
@@ -183,6 +229,8 @@ pub struct TimeMap {
     /// In the order of the code.
     pub markers: Vec<Marker>,
     pub tempo: TempoMap,
+    /// Songs with an analysis, or that should have one.
+    pub songs: Vec<SongTimes>,
 }
 
 impl TimeInput {
@@ -203,6 +251,41 @@ impl TimeInput {
                 let found = markers.find(|other| other.name == *marker);
                 let found = found.ok_or_else(|| format!("There is no marker '{marker}'"))?;
                 Ok(found.time)
+            }
+            Self::Section { section, .. } => Err(format!(
+                "section('{section}') is in a song: use it in a song's at() or between(), or as song.section('{section}')"
+            )),
+            Self::Song { song, place } => {
+                let mut songs = map.songs.iter().filter(|other| other.file == *song);
+                let found = songs.next().ok_or_else(|| {
+                    format!("'{song}' is not on the timeline. Put it there with song('{song}')")
+                })?;
+                if songs.next().is_some() {
+                    return Err(format!(
+                        "'{song}' is on the timeline more than once, so it is not clear which is meant"
+                    ));
+                }
+                let analysis = found.analysis.as_ref().map_err(Clone::clone)?;
+                let time = match place {
+                    SongPlace::At { at } if at.is_finite() => *at,
+                    SongPlace::At { at } => return Err(format!("{at} is not a time")),
+                    SongPlace::Bar { bar, beat } => analysis
+                        .bar_time(*bar, beat.unwrap_or(1.0))
+                        .ok_or_else(|| {
+                            format!("The analysis of '{song}' has no tempo, so it has no bars")
+                        })?,
+                    SongPlace::Section { section, nth, end } => {
+                        let placed = analysis.section(section, nth.unwrap_or(1))?;
+                        if end.unwrap_or(false) {
+                            placed.end.ok_or_else(|| {
+                                format!("The last section of '{song}' has no end, as its analysis has no duration")
+                            })?
+                        } else {
+                            placed.start
+                        }
+                    }
+                };
+                Ok((found.start + time).max(0.0))
             }
         }
     }
@@ -262,6 +345,8 @@ pub struct TransportStatus {
     pub recent: VecDeque<Arc<str>>,
     /// The section that it plays over and over, from and to, in seconds.
     pub looped: Option<(f64, f64)>,
+    /// Where each track starts, by its path.
+    pub tracks: Arc<[(Arc<str>, f64)]>,
 }
 
 impl TransportStatus {

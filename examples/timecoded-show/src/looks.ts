@@ -2,7 +2,7 @@ import { cue, cueStack, effect, sine } from '@iridian-dmx/sdk'
 import { pars, washes } from './rig'
 
 /** The parts of the song. The timeline goes from one to the next. */
-export const song = cueStack('Song', {
+export const parts = cueStack('Song', {
   cues: [
     cue('Intro', { fade: 4 }, () => {
       washes.dimmer.set(0.3)

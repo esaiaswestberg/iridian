@@ -131,6 +131,16 @@ export {
   type XYOptions,
 } from './surface'
 export { tempo, type Beat, type LinkTempo, type Tempo, type TempoSource } from './tempo'
+export {
+  bar,
+  type Hits,
+  section,
+  type SectionKind,
+  song,
+  type Song,
+  type SongSection,
+  type SongTimeInput,
+} from './song'
 export { track, type Track, type TrackOptions } from './track'
 export {
   transport,
@@ -138,6 +148,8 @@ export {
   type ClockSource,
   type FrameRate,
   type Marker,
+  type SectionTime,
+  type SongTime,
   type TempoChange,
   type TimeInput,
   type Transport,

@@ -113,20 +113,28 @@ fn add(changes: &mut ChangeSet, root: &Path, event: notify::Result<notify::Event
     any
 }
 
-/// Whether a file, relative to the project, is part of the show.
+/// Whether a file, relative to the project, is part of the show: the manifest, code and fixtures,
+/// and the analyses of songs, wherever they are.
 fn is_source(path: &Path) -> bool {
-    let mut parts = path.iter().map(|part| part.to_string_lossy());
-    let Some(first) = parts.next() else {
+    let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    let Some(first) = parts.first() else {
         return false;
     };
-    match &*first {
-        MANIFEST_FILE => true,
-        // Hidden files include those that editors create while saving.
-        "src" | "fixtures" => parts
-            .all(|part| part != "node_modules" && !part.starts_with('.') && !part.ends_with('~')),
-        _ => false,
+    // Hidden files include those that editors create while saving, and `.iridian`.
+    let ordinary = || {
+        parts
+            .iter()
+            .all(|part| part != "node_modules" && !part.starts_with('.') && !part.ends_with('~'))
+    };
+    match &**first {
+        MANIFEST_FILE => parts.len() == 1,
+        "src" | "fixtures" => ordinary(),
+        _ => path.to_string_lossy().ends_with(ANALYSIS) && ordinary(),
     }
 }
+
+/// How the analysis of a song ends. See `iridian_core::analysis::path_for`.
+const ANALYSIS: &str = ".analysis.json";
 
 #[cfg(test)]
 mod tests {
@@ -218,10 +226,24 @@ mod tests {
         project.write(".iridian/state.json");
         project.write("node_modules/x/index.js");
         project.write("assets/track.wav");
+        project.write("assets/.track.analysis.json.tmp");
+        project.write("node_modules/x/song.analysis.json");
         project.write("notes.txt");
         project.write("src/.main.ts.swp");
         std::thread::sleep(Duration::from_millis(400));
         assert!(project.changes.try_recv().is_err());
+    }
+
+    #[test]
+    fn analyses_of_songs_are_noticed() {
+        let project = project();
+        project.write("assets/track.analysis.json");
+        assert_eq!(
+            project.changes()[0].paths,
+            paths(&["assets/track.analysis.json"])
+        );
+        assert!(is_source(Path::new("song.analysis.json")));
+        assert!(!is_source(Path::new(".iridian/song.analysis.json")));
     }
 
     #[test]

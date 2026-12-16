@@ -2827,6 +2827,7 @@ version = "1.0.0"
 dependencies = [
  "iridian-fixtures",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

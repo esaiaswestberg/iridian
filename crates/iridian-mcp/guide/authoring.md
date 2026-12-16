@@ -311,9 +311,34 @@ between({ bar: 16 }, transport.markers.chorus, () => {
 })
 ```
 
-- Times are timecode strings, seconds, `{ bar, beat }` with a tempo map, or markers.
+- Times are timecode strings, seconds, `{ bar, beat }` with a tempo map, markers, or points in a song.
 - An `at()` function that only tells cue stacks, effects, the tempo or the transport what to do runs in the engine, on time, and is chased on a seek. Anything else (setting values, reading signals) runs in the script a frame or two late and is not chased. Put looks in cues or in `between()`.
 - What `between()` sets is released when the transport leaves the range.
+
+### Songs
+
+When a song has an analysis (`assets/song.analysis.json` next to `assets/song.flac`), use `song()` instead of `track()`, and program it by its bars and sections rather than by seconds:
+
+```ts
+// songs.ts
+import { bar, section, song } from '@iridian-dmx/sdk'
+import { song as stack } from './cues'
+import { wave } from './effects'
+import { pars } from './rig'
+
+const anthem = song('assets/song.flac')
+anthem.at(section('intro'), () => stack.goTo('Intro'))
+anthem.at(section('chorus', 2), () => stack.goTo('Drop'))
+anthem.at(bar(33), () => wave.start())
+anthem.during(section('bridge'), () => pars.color.set('blue'))
+const kicks = anthem.hits('kick')
+pars.dimmer.set(() => 0.3 + 0.7 * kicks.flash(0.2))
+```
+
+- In a song's `at()` and `between()`, `bar(n)` is a bar of that song and a number is seconds from its start. `section(name, nth)` finds a section by its name, or else by its kind (`intro`, `verse`, `pre-chorus`, `chorus`, `bridge`, `build`, `drop`, `breakdown`, `outro`). `anthem.section('chorus')`, `anthem.sectionEnd('chorus')` and `anthem.bar(17)` work anywhere a time does.
+- Read `anthem.sections` (or the analysis file) before programming, to know what there is. A section or bar that is not there is a load error.
+- `anthem.level(name, smooth)` is how loud a part is now, 0 to 1. Smooth it (0.2–0.5 s), or the light flickers. `anthem.hits(name).flash(decay)` is 1 at a hit, falling to 0.
+- The analysis is the user's: change sections in it only when they ask, and say what you changed.
 
 See `iridian://docs/guide/timeline`.
 

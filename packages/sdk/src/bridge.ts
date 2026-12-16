@@ -117,6 +117,41 @@ export type TimeSpec =
   | string
   | { readonly bar: number; readonly beat?: number | undefined }
   | { readonly marker: string }
+  | {
+      readonly section: string
+      readonly nth?: number | undefined
+      readonly end?: boolean | undefined
+    }
+  | ({ readonly song: string } & (
+      | { readonly at: number }
+      | { readonly bar: number; readonly beat?: number | undefined }
+      | {
+          readonly section: string
+          readonly nth?: number | undefined
+          readonly end?: boolean | undefined
+        }
+    ))
+
+/** Matches `SongInfo` in crates/iridian-script/src/ops.rs. */
+export interface SongInfo {
+  /** In seconds, if it is known. */
+  readonly duration: number | null
+  readonly sections: readonly {
+    /** In seconds from the start of the song. */
+    readonly start: number
+    readonly end: number | null
+    readonly kind: string | null
+    readonly name: string | null
+    readonly label: string
+    readonly confidence: number | null
+  }[]
+  /** Values per second. */
+  readonly levelRate: number
+  /** From 0 to 1, by name. */
+  readonly levels: Readonly<Record<string, readonly number[]>>
+  /** In seconds from the start of the song, by name. */
+  readonly hits: Readonly<Record<string, readonly number[]>>
+}
 
 /** Matches `TransportConfig` in crates/iridian-core/src/transport.rs. */
 export interface TransportConfig {
@@ -175,6 +210,8 @@ export interface Moment {
     readonly fired: number
     /** The names of the last of them, up to now. */
     readonly recent: readonly string[]
+    /** Where each track starts, in seconds. */
+    readonly tracks: readonly { readonly file: string; readonly start: number }[]
   }
 }
 
@@ -330,6 +367,8 @@ export interface Bridge {
   setEvent(event: number, actions: EventActions): void
   declareStage(element: StageElement): void
   declareTrack(track: { file: string; start: TimeSpec; output: string | null }): void
+  /** Like `declareTrack`, and returns the analysis of the song, if there is one. */
+  declareSong(track: { file: string; start: TimeSpec; output: string | null }): SongInfo | null
   declareMarker(name: string, time: TimeSpec): void
   declareTempoMap(map: readonly { at: TimeSpec; bpm: number }[]): void
   declareTransport(transport: TransportConfig): void

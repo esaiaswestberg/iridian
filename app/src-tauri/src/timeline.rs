@@ -9,7 +9,12 @@ use std::{
 };
 
 use iridian_audio::file::{AudioFile, Stereo};
-use iridian_core::{Location, ShowGraph, timecode::Timecode};
+use iridian_core::{
+    Location, ShowGraph,
+    analysis::{self, SectionKind},
+    timecode::Timecode,
+    transport::SongTimes,
+};
 use serde::Serialize;
 
 use crate::state::State;
@@ -61,6 +66,106 @@ struct TrackView {
     /// In seconds.
     start: f64,
     location: Option<Location>,
+    /// If it is a song.
+    song: Option<SongView>,
+}
+
+/// What is known of a song from its analysis, for the timeline. Times are on the timeline, in seconds.
+#[derive(Clone, Serialize)]
+struct SongView {
+    /// The path of its analysis.
+    analysis: String,
+    /// Why there is none, if there is none.
+    problem: Option<String>,
+    bars: Vec<BarView>,
+    sections: Vec<SectionView>,
+    /// How loud it is: the level `mix`, or else the first.
+    energy: Option<EnergyView>,
+}
+
+#[derive(Clone, Serialize)]
+struct BarView {
+    bar: i64,
+    time: f64,
+}
+
+#[derive(Clone, Serialize)]
+struct SectionView {
+    start: f64,
+    end: Option<f64>,
+    label: String,
+    kind: Option<&'static str>,
+    confidence: Option<f64>,
+}
+
+#[derive(Clone, Serialize)]
+struct EnergyView {
+    name: String,
+    /// Values per second.
+    rate: f64,
+    values: Vec<f32>,
+}
+
+/// The most values per second of energy that are sent: more than a timeline can show.
+const ENERGY_RATE: f64 = 25.0;
+
+impl SongView {
+    fn new(song: &SongTimes) -> Self {
+        let analysis_path = analysis::path_for(&song.file);
+        let analysis = match &song.analysis {
+            Ok(analysis) => analysis,
+            Err(problem) => {
+                return Self {
+                    analysis: analysis_path,
+                    problem: Some(problem.clone()),
+                    bars: Vec::new(),
+                    sections: Vec::new(),
+                    energy: None,
+                };
+            }
+        };
+        let start = song.start;
+        let end = analysis.end().unwrap_or_else(|| {
+            let last = analysis.tempo.last();
+            last.map_or(0.0, |segment| segment.at + 32.0 * 240.0 / segment.bpm)
+        });
+        let bars = analysis.bars(end).into_iter().map(|line| BarView {
+            bar: line.bar,
+            time: start + line.time,
+        });
+        let sections = analysis.sections().into_iter().map(|placed| SectionView {
+            start: start + placed.start,
+            end: placed.end.map(|end| start + end),
+            label: placed.label(),
+            kind: placed.section.kind.map(SectionKind::name),
+            confidence: placed.section.confidence,
+        });
+        let energy = analysis.levels.as_ref().and_then(|levels| {
+            let mut curves = levels.curves.iter();
+            let (name, curve) = levels
+                .curves
+                .get_key_value("mix")
+                .or_else(|| curves.next())?;
+            let values = curve.values();
+            // The loudest of each group, if there are too many.
+            let group = (levels.rate / ENERGY_RATE).ceil().max(1.0) as usize;
+            let values = values
+                .chunks(group)
+                .map(|chunk| chunk.iter().copied().fold(0.0, f32::max));
+            Some(EnergyView {
+                name: name.clone(),
+                rate: levels.rate / group as f64,
+                values: values.collect(),
+            })
+        });
+        Self {
+            analysis: analysis_path,
+            problem: None,
+            bars: bars.collect(),
+            sections: sections.collect(),
+            energy,
+        }
+    }
 }
 
 impl From<&ShowGraph> for TimelineView {
@@ -84,10 +189,15 @@ impl From<&ShowGraph> for TimelineView {
             beat: change.beat,
             bpm: change.bpm,
         });
-        let tracks = show.tracks.tracks.iter().map(|track| TrackView {
-            file: track.file.clone(),
-            start: track.start,
-            location: track.declared_at.clone(),
+        let tracks = show.tracks.tracks.iter().map(|track| {
+            let mut songs = show.time.songs.iter();
+            let song = songs.find(|song| song.file == track.file && song.start == track.start);
+            TrackView {
+                file: track.file.clone(),
+                start: track.start,
+                location: track.declared_at.clone(),
+                song: song.map(SongView::new),
+            }
         });
         Self {
             events: events.collect(),
@@ -215,6 +325,61 @@ track('song.wav', { start: 2 })",
         assert_eq!(timeline["tempo"]["beatsPerBar"], 3);
         assert_eq!(timeline["tracks"][0]["file"], "song.wav");
         assert_eq!(timeline["tracks"][0]["start"], 2.0);
+    }
+
+    #[test]
+    fn songs_show_their_bars_sections_and_energy() {
+        let (dir, session) = open(
+            "import { fixture, song, track } from '@iridian-dmx/sdk'
+import { RgbPar } from '@iridian-dmx/fixtures-generic'
+fixture(RgbPar, { id: 'par', patch: '1.1', mode: '3ch' })
+song('song.wav', { start: 2 })
+song('other.wav')
+track('plain.wav')",
+        );
+        let analysis = r#"{
+  "version": 1,
+  "duration": 4,
+  "tempo": [{ "at": 0, "bpm": 120, "bar": 1 }],
+  "sections": [{ "at": 0, "kind": "intro" }, { "bar": 2, "kind": "chorus", "confidence": 0.5 }],
+  "levels": { "rate": 100, "curves": { "low": "AA", "mix": [0, 0.5, 1, 1, 0.25] } }
+}"#;
+        std::fs::write(dir.path().join("song.analysis.json"), analysis).unwrap();
+        session.reload();
+        let loaded = std::time::Instant::now();
+        while session
+            .show()
+            .time
+            .songs
+            .first()
+            .is_none_or(|song| song.analysis.is_err())
+        {
+            assert!(loaded.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let timeline = TimelineView::from(&*session.show());
+        let timeline = serde_json::to_value(timeline).unwrap();
+        let song = &timeline["tracks"][0]["song"];
+        assert_eq!(song["analysis"], "song.analysis.json");
+        assert_eq!(song["problem"], serde_json::Value::Null);
+        assert_eq!(song["bars"][1]["bar"], 2);
+        assert_eq!(song["bars"][1]["time"], 4.0);
+        assert_eq!(song["sections"][1]["label"], "chorus");
+        assert_eq!(song["sections"][1]["start"], 4.0);
+        assert_eq!(song["sections"][1]["end"], 6.0);
+        assert_eq!(song["sections"][1]["confidence"], 0.5);
+        assert_eq!(song["energy"]["name"], "mix");
+        // At 25 values a second, the loudest of each four.
+        assert_eq!(song["energy"]["rate"], 25.0);
+        assert_eq!(song["energy"]["values"], serde_json::json!([1.0, 0.25]));
+        let other = &timeline["tracks"][1]["song"];
+        assert!(
+            other["problem"]
+                .as_str()
+                .unwrap()
+                .contains("There is no analysis of 'other.wav'")
+        );
+        assert_eq!(timeline["tracks"][2]["song"], serde_json::Value::Null);
     }
 
     #[test]

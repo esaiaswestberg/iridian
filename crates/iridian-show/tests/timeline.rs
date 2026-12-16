@@ -335,9 +335,8 @@ fn a_show_can_be_seen_at_a_time_offline() {
     )
     .unwrap();
     // Its transport follows audio, which there is none of here.
-    let verse = TimeInput::Marker {
-        marker: "verse".into(),
-    };
+    let verse: TimeInput =
+        serde_json::from_str(r#"{ "song": "assets/song.flac", "section": "verse" }"#).unwrap();
     let verse = verse.resolve(&run.show().time).unwrap();
     assert_eq!(verse, 16.0);
     run.play_from(verse + 0.5, None).unwrap();

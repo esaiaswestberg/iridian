@@ -386,6 +386,26 @@ export interface Track {
   file: string
   start: number
   location: Location | null
+  /** If it is a song. */
+  song: Song | null
+}
+
+/** What is known of a song from its analysis. Times are on the timeline, in seconds. */
+export interface Song {
+  /** The path of its analysis. */
+  analysis: string
+  /** Why there is no analysis, if there is none. */
+  problem: string | null
+  bars: { bar: number; time: number }[]
+  sections: {
+    start: number
+    end: number | null
+    label: string
+    kind: string | null
+    confidence: number | null
+  }[]
+  /** How loud it is, from 0 to 1. */
+  energy: { name: string; rate: number; values: number[] } | null
 }
 
 export interface Waveform {

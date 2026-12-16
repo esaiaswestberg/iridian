@@ -1,0 +1,48 @@
+{
+  "$schema": "../../../packages/sdk/analysis.schema.json",
+  "version": 1,
+  "provider": {
+    "name": "scripts/example-song.py"
+  },
+  "duration": 64.0,
+  "tempo": [
+    {
+      "at": 0,
+      "bpm": 120,
+      "bar": 1
+    }
+  ],
+  "sections": [
+    {
+      "bar": 1,
+      "kind": "intro"
+    },
+    {
+      "bar": 9,
+      "kind": "verse"
+    },
+    {
+      "bar": 17,
+      "kind": "chorus"
+    },
+    {
+      "bar": 25,
+      "kind": "outro"
+    }
+  ],
+  "levels": {
+    "rate": 10,
+    "curves": {
+      "mix": "011222334455667778899ABABCCCDEDEEGGFHIHIJIJHIIHIIIIIIHIIHJIJIIHJHIIIHJIHJHIIJHJIIIIIIJIJIIIIIIIIHJIIJHIJIIIIIHIJHIJIHIIIIHIIIIIIHIIHJIJIIIIIHIIIHJHIIIIIIHJHIIIHzVTQSxVSQRyUTQSyVSQRwWRQRzURTRyWSQQxWRQSyVSQRxVTQSyVRRRxVTQRyXQSRzUTQRzTSRRxYQRSxVSQRyUTQSyVSQRxVSRR-VTSQxWRQQyVQSTzVTRQxVTQSyVRRRxVTQRyVSQSyVRTPzURQSyVTPSxVRSQ-VVSS-WVSSzVUSR_VVSSzVTSS_VUURzYUSRzVTST-WUSRzWVSS-WVSS-WUSRzXTSR_UWTR-VUSTyYUSS-WVSSzVUSR_VVSSzWUSR-XVSQzWTTS-WUURzXVSRzWVSS-WVSS-WUSRzWVSS-XTVQ-VVRT-VVSRzXSURIIIIIJIJIIIIIIIIHJIIJHIJIIIIIHIJHIJIHIIIIHIIIIIIHIIHJIJIIIIIHIIIHJHIIIIIIHJHIIIHIHIHHHGGGGGFGFFFEFDEDDDCCDCBCCBBBAAAAA9A9898887877766666555544443333222221111100"
+    }
+  },
+  "hits": {
+    "kick": [
+      16.0, 16.5, 17.0, 17.5, 18.0, 18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0, 22.5, 23.0,
+      23.5, 24.0, 24.5, 25.0, 25.5, 26.0, 26.5, 27.0, 27.5, 28.0, 28.5, 29.0, 29.5, 30.0, 30.5,
+      31.0, 31.5, 32.0, 32.5, 33.0, 33.5, 34.0, 34.5, 35.0, 35.5, 36.0, 36.5, 37.0, 37.5, 38.0,
+      38.5, 39.0, 39.5, 40.0, 40.5, 41.0, 41.5, 42.0, 42.5, 43.0, 43.5, 44.0, 44.5, 45.0, 45.5,
+      46.0, 46.5, 47.0, 47.5
+    ]
+  }
+}
