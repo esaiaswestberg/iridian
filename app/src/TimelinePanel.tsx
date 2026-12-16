@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   play,
+  type Song,
   type Timeline,
   type TimelineEvent,
   type Track,
@@ -98,7 +99,11 @@ export function TimelinePanel() {
   const tempoTop = RULER
   const markersTop = tempoTop + (timeline.tempo.changes.length > 0 ? LANE : 0)
   const tracksTop = markersTop + (timeline.markers.length > 0 ? LANE : 0)
-  const eventsTop = tracksTop + timeline.tracks.length * TRACK
+  const trackTops = timeline.tracks.reduce<number[]>(
+    (tops, track, i) => [...tops, tops[i]! + trackHeight(track)],
+    [tracksTop],
+  )
+  const eventsTop = trackTops[timeline.tracks.length]!
   const height = eventsTop + lanes.count * LANE + 4
 
   return (
@@ -153,7 +158,7 @@ export function TimelinePanel() {
               track={track}
               waveform={waveforms[track.file]}
               view={view}
-              top={tracksTop + i * TRACK}
+              top={trackTops[i]!}
             />
           ))}
           {timeline.events.map(
@@ -402,14 +407,21 @@ function Tempo({ timeline, view, top }: { timeline: Timeline; view: View; top: n
   )
 }
 
+/** How tall a track is: songs have a lane for their sections. */
+function trackHeight(track: Track) {
+  return TRACK + (track.song?.problem === null ? LANE : 0)
+}
+
 function TrackRow(props: {
   track: Track
   waveform: Waveform | string | undefined
   view: View
   top: number
 }) {
-  const { track, waveform, view, top } = props
+  const { track, waveform, view } = props
   const { left, width, scale } = view
+  const song = track.song?.problem === null ? track.song : undefined
+  const top = props.top + (song ? LANE : 0)
   const canvas = useRef<HTMLCanvasElement>(null)
   const known = typeof waveform === 'object' ? waveform : undefined
   const x = track.start * scale
@@ -417,30 +429,47 @@ function TrackRow(props: {
   const from = Math.max(x, left)
   const to = Math.min(x + (known?.duration ?? 0) * scale, left + width)
   const shown = Math.max(Math.ceil(to - from), 0)
+  const energy = song?.energy
 
   useEffect(() => {
     const element = canvas.current
     const context = element?.getContext('2d')
     if (!element || !context || !known) return
     const ratio = window.devicePixelRatio
+    const height = TRACK - 4
     element.width = shown * ratio
-    element.height = (TRACK - 4) * ratio
+    element.height = height * ratio
     context.scale(ratio, ratio)
+    // How loud the song is, from the bottom, behind the waveform.
+    if (energy) {
+      context.fillStyle = 'rgba(232, 176, 75, 0.28)'
+      const perPixel = energy.rate / scale
+      for (let i = 0; i < shown; i++) {
+        const first = Math.floor((from - x + i) * perPixel)
+        const end = Math.max(Math.floor((from - x + i + 1) * perPixel), first + 1)
+        let level = 0
+        for (let n = first; n < end; n++) level = Math.max(level, energy.values[n] ?? 0)
+        context.fillRect(i, height * (1 - level), 1, height * level)
+      }
+    }
     context.fillStyle = '#5b8fd9'
-    const middle = (TRACK - 4) / 2
+    const middle = height / 2
     const perPixel = known.peaks.length / known.duration / scale
     for (let i = 0; i < shown; i++) {
       const first = Math.floor((from - x + i) * perPixel)
       const end = Math.max(Math.floor((from - x + i + 1) * perPixel), first + 1)
       let peak = 0
       for (let n = first; n < end; n++) peak = Math.max(peak, known.peaks[n] ?? 0)
-      const height = Math.max((peak / 255) * middle, 0.5)
-      context.fillRect(i, middle - height, 1, height * 2)
+      const size = Math.max((peak / 255) * middle, 0.5)
+      context.fillRect(i, middle - size, 1, size * 2)
     }
-  }, [known, from, x, shown, scale])
+  }, [known, energy, from, x, shown, scale])
 
+  const status = known ? '' : typeof waveform === 'string' ? ': could not be read' : ': reading…'
+  const problem = track.song?.problem
   return (
     <>
+      {song && <SongLanes song={song} view={view} top={props.top} end={to / scale} />}
       <canvas
         ref={canvas}
         className="timeline-waveform"
@@ -453,14 +482,65 @@ function TrackRow(props: {
         left={x}
         top={top + 2}
         location={track.location}
-        title={typeof waveform === 'string' ? waveform : ''}
-        text={
-          track.file +
-          (known ? '' : typeof waveform === 'string' ? ': could not be read' : ': reading…')
-        }
+        title={[typeof waveform === 'string' ? waveform : '', problem ?? '']
+          .filter(Boolean)
+          .join('\n')}
+        text={track.file + (status || (problem ? ': not analysed' : ''))}
       />
     </>
   )
+}
+
+/** The sections of a song above it, and its bars across it. */
+function SongLanes(props: { song: Song; view: View; top: number; end: number }) {
+  const { song, view, top, end } = props
+  const { scale } = view
+  const bars = song.bars.filter(({ time }) => visible(view, time, time, 0))
+  // Every second, fourth and so on, if they are too close.
+  const gap =
+    bars.length > 1 ? ((bars.at(-1)!.time - bars[0]!.time) / (bars.length - 1)) * scale : 64
+  const step = 2 ** Math.max(0, Math.ceil(Math.log2(12 / gap)))
+  const every = 2 ** Math.max(0, Math.ceil(Math.log2(48 / (gap * step))))
+  return (
+    <>
+      {song.sections
+        .filter((section) => visible(view, section.start, section.end ?? end, 0))
+        .map((section) => (
+          <Label
+            key={section.start}
+            className={section.kind ? `timeline-section ${section.kind}` : 'timeline-section'}
+            left={section.start * scale}
+            top={top}
+            width={Math.max(((section.end ?? end) - section.start) * scale, 4)}
+            location={null}
+            title={sectionTitle(section, song.analysis)}
+            text={section.label}
+          />
+        ))}
+      {bars
+        .filter(({ bar }) => (bar - 1) % step === 0)
+        .map(({ bar, time }) => {
+          const labelled = (bar - 1) % (step * every) === 0
+          return (
+            <span
+              key={time}
+              className={labelled ? 'timeline-song-bar labelled' : 'timeline-song-bar'}
+              style={{ left: time * scale, top: top + LANE, height: TRACK }}
+            >
+              {labelled && <small>{bar}</small>}
+            </span>
+          )
+        })}
+    </>
+  )
+}
+
+function sectionTitle(section: Song['sections'][number], analysis: string) {
+  const sure =
+    section.confidence === null
+      ? ''
+      : ` (${Math.round(section.confidence * 100)}% sure of the kind)`
+  return `${section.label}${sure}\nFrom ${analysis}`
 }
 
 function Label(props: {

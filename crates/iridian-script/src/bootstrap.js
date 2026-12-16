@@ -133,6 +133,7 @@
     setEvent: (event, actions) => ops.op_set_event(event, actions),
     declareStage: (element) => ops.op_declare_stage(element, ...caller()),
     declareTrack: (track) => ops.op_declare_track(track, ...caller()),
+    declareSong: (track) => ops.op_declare_song(track, ...caller()),
     declareMarker: (name, time) => ops.op_declare_marker(name, time, ...caller()),
     declareTempoMap: (map) => ops.op_declare_tempo_map(map, ...caller()),
     declareTransport: (transport) => ops.op_declare_transport(transport),

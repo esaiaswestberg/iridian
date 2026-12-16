@@ -1666,6 +1666,44 @@ input::placeholder {
   background: var(--raised);
 }
 
+.timeline-section {
+  margin: 0;
+  border-left: 2px solid var(--muted);
+  border-radius: 0;
+  color: var(--text);
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  cursor: default;
+}
+
+.timeline-section:is(.chorus, .drop) {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
+}
+
+.timeline-section:is(.build, .pre-chorus) {
+  border-color: var(--tempo);
+  background: color-mix(in srgb, var(--tempo) 16%, transparent);
+}
+
+.timeline-song-bar {
+  position: absolute;
+  z-index: 1;
+  border-left: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  pointer-events: none;
+}
+
+.timeline-song-bar.labelled {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.timeline-song-bar small {
+  position: absolute;
+  bottom: 1px;
+  padding-left: 3px;
+  font-size: 10px;
+  color: var(--faint);
+}
+
 .timeline-track {
   margin: 0;
   background: color-mix(in srgb, var(--raised) 69%, transparent);

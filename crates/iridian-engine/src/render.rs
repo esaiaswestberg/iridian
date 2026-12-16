@@ -299,6 +299,7 @@ impl Renderer {
             transport: TransportStatus {
                 fired: self.timeline.fired,
                 recent: self.timeline.recent.clone(),
+                tracks: show.tracks.starts.clone(),
                 ..self.transport.status(time.as_secs_f64())
             },
         }

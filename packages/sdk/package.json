@@ -22,6 +22,7 @@
   },
   "files": [
     "dist",
+    "analysis.schema.json",
     "iridian.schema.json"
   ],
   "scripts": {

@@ -1,7 +1,7 @@
 //! What the SDK can call.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -11,6 +11,7 @@ use deno_core::{ModuleSpecifier, OpState, op2, v8};
 use deno_error::JsErrorBox;
 use iridian_core::{
     ControlDeclaration, ControlKey, Location, StageElement, SurfaceDeclaration, Surfaces,
+    analysis::{self, Analysis, SectionKind},
     audio::AudioFeatures,
     control::{ControlInput, ControlValue},
     generator::{Generated, Generator},
@@ -570,6 +571,108 @@ fn op_declare_track(
     context.tracks.push(track);
 }
 
+/// Like `op_declare_track`, with the analysis of the song, which it returns for the SDK. Nothing if there is
+/// none yet. Throws if there is one that is wrong.
+#[op2]
+#[serde]
+fn op_declare_song(
+    state: &mut OpState,
+    #[serde] mut track: TrackDeclaration,
+    #[string] url: &str,
+    #[smi] line: u32,
+    #[smi] column: u32,
+) -> Result<Option<SongInfo>, JsErrorBox> {
+    let context = state.borrow_mut::<Context>();
+    track.declared_at = locate(&context.project, url, line.into(), column.into());
+    let path = analysis::path_for(&track.file);
+    let inside = std::path::Path::new(&path).components().all(|part| {
+        matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    });
+    if !inside {
+        return Err(JsErrorBox::type_error(format!(
+            "A song must be a path in the project, such as 'assets/song.wav', not '{}'",
+            track.file
+        )));
+    }
+    let text = match std::fs::read_to_string(context.project.join(&path)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            track.analysis = Some(Err(format!(
+                "There is no analysis of '{}' yet. It goes in '{path}'",
+                track.file
+            )));
+            context.tracks.push(track);
+            return Ok(None);
+        }
+        Err(error) => {
+            return Err(JsErrorBox::generic(format!(
+                "{path} could not be read: {error}"
+            )));
+        }
+    };
+    let found = serde_json::from_str::<Analysis>(&text)
+        .map_err(|error| error.to_string())
+        .and_then(|analysis| analysis.check().map(|()| analysis));
+    let analysis = found.map_err(|error| JsErrorBox::generic(format!("{path}: {error}")))?;
+    let info = SongInfo::from(&analysis);
+    track.analysis = Some(Ok(Arc::new(analysis)));
+    context.tracks.push(track);
+    Ok(Some(info))
+}
+
+/// What the SDK knows of a song. Matches `SongInfo` in packages/sdk/src/bridge.ts.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SongInfo {
+    duration: Option<f64>,
+    sections: Vec<SectionInfo>,
+    /// Values per second.
+    level_rate: f64,
+    levels: BTreeMap<String, Vec<f32>>,
+    hits: BTreeMap<String, Vec<f64>>,
+}
+
+#[derive(serde::Serialize)]
+struct SectionInfo {
+    start: f64,
+    end: Option<f64>,
+    kind: Option<&'static str>,
+    name: Option<String>,
+    label: String,
+    confidence: Option<f64>,
+}
+
+impl From<&Analysis> for SongInfo {
+    fn from(analysis: &Analysis) -> Self {
+        let sections = analysis.sections().into_iter().map(|placed| SectionInfo {
+            start: placed.start,
+            end: placed.end,
+            kind: placed.section.kind.map(SectionKind::name),
+            name: placed.section.name.clone(),
+            label: placed.label(),
+            confidence: placed.section.confidence,
+        });
+        let levels = analysis.levels.as_ref();
+        Self {
+            duration: analysis.end(),
+            sections: sections.collect(),
+            level_rate: levels.map_or(1.0, |levels| levels.rate),
+            levels: levels
+                .map(|levels| {
+                    let curves = levels.curves.iter();
+                    curves
+                        .map(|(name, curve)| (name.clone(), curve.values()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            hits: analysis.hits.clone(),
+        }
+    }
+}
+
 #[op2]
 fn op_declare_stage(
     state: &mut OpState,
@@ -1112,6 +1215,13 @@ struct TransportInfo {
     signal: ClockSignal,
     fired: u64,
     recent: Vec<String>,
+    tracks: Vec<TrackInfo>,
+}
+
+#[derive(serde::Serialize)]
+struct TrackInfo {
+    file: Arc<str>,
+    start: f64,
 }
 
 #[derive(serde::Serialize)]
@@ -1174,6 +1284,15 @@ fn op_now(state: &mut OpState) -> MomentInfo {
                 .iter()
                 .map(|name| name.to_string())
                 .collect(),
+            tracks: now
+                .transport
+                .tracks
+                .iter()
+                .map(|(file, start)| TrackInfo {
+                    file: file.clone(),
+                    start: *start,
+                })
+                .collect(),
         },
     }
 }
@@ -1198,6 +1317,7 @@ deno_core::extension!(
         op_declare_event,
         op_set_event,
         op_declare_marker,
+        op_declare_song,
         op_declare_tempo_map,
         op_declare_stage,
         op_declare_track,

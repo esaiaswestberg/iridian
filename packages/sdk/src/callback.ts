@@ -31,6 +31,7 @@ const START: Moment = {
     signal: 'none',
     fired: 0,
     recent: [],
+    tracks: [],
   },
 }
 let current = insideIridian ? bridge().now() : START

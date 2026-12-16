@@ -333,6 +333,7 @@ impl Transport {
             fired: 0,
             recent: VecDeque::new(),
             looped: self.range,
+            tracks: Default::default(),
         }
     }
 }

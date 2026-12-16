@@ -1,9 +1,11 @@
-"""Makes the song of examples/timecoded-show: 32 bars at 120 BPM.
+"""Makes the song of examples/timecoded-show: 32 bars at 120 BPM, and its analysis.
 
-python3 scripts/example-song.py song.wav
+python3 scripts/example-song.py song.wav examples/timecoded-show/assets/song.analysis.json
 afconvert -f flac -d flac song.wav examples/timecoded-show/assets/song.flac
+pnpm prettier --write examples/timecoded-show/assets/song.analysis.json
 """
 
+import json
 import struct
 import sys
 import wave
@@ -33,3 +35,34 @@ with wave.open(sys.argv[1], "wb") as file:
     file.setsampwidth(2)
     file.setframerate(RATE)
     file.writeframes(b"".join(struct.pack("<h", int(x * 32000)) for x in samples))
+
+# What is known of it: its bars, its four parts, how loud it is and its kicks.
+LEVELS = 10  # A second.
+ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+window = RATE // LEVELS
+loudness = [
+    (sum(x * x for x in samples[i : i + window]) / window) ** 0.5
+    for i in range(0, len(samples), window)
+]
+loudest = max(loudness)
+analysis = {
+    "$schema": "../../../packages/sdk/analysis.schema.json",
+    "version": 1,
+    "provider": {"name": "scripts/example-song.py"},
+    "duration": len(samples) / RATE,
+    "tempo": [{"at": 0, "bpm": 120, "bar": 1}],
+    "sections": [
+        {"bar": 1, "kind": "intro"},
+        {"bar": 9, "kind": "verse"},
+        {"bar": 17, "kind": "chorus"},
+        {"bar": 25, "kind": "outro"},
+    ],
+    "levels": {
+        "rate": LEVELS,
+        "curves": {"mix": "".join(ALPHABET[round(x / loudest * 63)] for x in loudness)},
+    },
+    "hits": {"kick": [beat * BEAT / RATE for beat in range(32, 96)]},
+}
+with open(sys.argv[2], "w") as file:
+    json.dump(analysis, file, indent=2)
+    file.write("\n")

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Analysis of a song",
+  "description": "What is known of an audio file, in a file next to it: `assets/song.wav` has `assets/song.analysis.json`. Times are in seconds from the start of the audio.",
+  "type": "object",
+  "required": ["version"],
+  "patternProperties": {
+    "^x-": { "description": "Anything else, which Iridian ignores." }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "duration": {
+      "type": "number",
+      "minimum": 0,
+      "description": "How long the audio is, in seconds."
+    },
+    "provider": {
+      "type": "object",
+      "description": "What made it.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "tempo": {
+      "type": "array",
+      "description": "Parts of the song with a steady tempo, in order, each with the number of its first bar. An edit that cuts a bar short starts a new one.",
+      "items": {
+        "type": "object",
+        "required": ["at", "bpm", "bar"],
+        "additionalProperties": false,
+        "properties": {
+          "at": { "type": "number", "description": "Where its first bar starts." },
+          "bpm": { "type": "number", "minimum": 1, "maximum": 999 },
+          "bar": { "type": "integer", "description": "The number of its first bar." },
+          "beatsPerBar": { "type": "integer", "minimum": 1, "default": 4 }
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "items": { "type": "number" },
+      "description": "Where beats were heard, if they were looked for."
+    },
+    "downbeats": {
+      "type": "array",
+      "items": { "type": "number" },
+      "description": "Where the first beats of bars were heard, if they were looked for."
+    },
+    "sections": {
+      "type": "array",
+      "description": "In order. Each lasts until the next, and the last until the end.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [{ "required": ["at"] }, { "required": ["bar"] }],
+        "properties": {
+          "at": { "type": "number", "description": "Where it starts. Either this or `bar`." },
+          "bar": { "type": "number", "description": "The bar it starts at, of `tempo`." },
+          "kind": {
+            "enum": [
+              "intro",
+              "verse",
+              "pre-chorus",
+              "chorus",
+              "bridge",
+              "build",
+              "drop",
+              "breakdown",
+              "outro"
+            ]
+          },
+          "name": { "type": "string", "description": "Such as `Verse 2` or `Rap`." },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How sure what made it is of the kind."
+          }
+        }
+      }
+    },
+    "levels": {
+      "type": "object",
+      "description": "How loud parts of the song are, from 0 to 1.",
+      "required": ["rate", "curves"],
+      "additionalProperties": false,
+      "properties": {
+        "rate": { "type": "number", "exclusiveMinimum": 0, "description": "Values per second." },
+        "curves": {
+          "type": "object",
+          "description": "By name, such as `mix`, `vocals` or `low`.",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": { "type": "number", "minimum": 0, "maximum": 1 }
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9A-Za-z_-]*$",
+                "description": "One character a value, from `0` for 0 to `_` for 1: 0-9, A-Z, a-z, - and _."
+              }
+            ]
+          }
+        }
+      }
+    },
+    "hits": {
+      "type": "object",
+      "description": "Times of hits, in order, by what they are hits of, such as `kick`.",
+      "additionalProperties": { "type": "array", "items": { "type": "number" } }
+    }
+  }
+}

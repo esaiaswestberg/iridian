@@ -71,6 +71,70 @@ They are only played while the source of the transport is `'audio'`. The transpo
 
 The audio device is the one chosen in the system settings, unless you name one: `track('assets/song1.wav', { output: 'MacBook Pro Speakers' })`. All tracks have to use the same one. If it is unplugged, the show goes on without sound. When it is back, the sound joins in.
 
+## Songs
+
+`song()` puts audio on the timeline as `track()` does, and knows the song's bars and sections, how loud it is and when there are hits, from its **analysis**: a file next to the audio, such as `assets/song1.analysis.json` for `assets/song1.wav`.
+
+```ts
+import { bar, section, song } from '@iridian-dmx/sdk'
+
+const opener = song('assets/song1.wav')
+opener.at(section('chorus', 2), () => song1.goTo('Intro'))
+opener.at(bar(33, 3), () => wave.start())
+opener.during(section('bridge'), () => strobes.strobe.set(10))
+opener.between(bar(48), opener.sectionEnd('outro'), () => strobes.dimmer.set(0.2))
+```
+
+In a song's `at()` and `between()`, `bar(17)` is bar 17 of the song, wherever the song is on the timeline, and a number is seconds from its start. `section('chorus', 2)` is the second chorus: a section is found by its name, or else by its kind. `opener.bar(17)`, `opener.section('chorus')` and `opener.time(12)` are points in that song for anywhere a time goes, such as `transport.seek()`.
+
+Bars and sections are looked up in the analysis every time the code loads, and Iridian loads it again when the analysis changes, so moving a section in the analysis moves what is at it. A bar or a section that is not there is an error, where it is used.
+
+How loud parts of the song are, and its hits, can drive values:
+
+```ts
+const kicks = opener.hits('kick')
+strobes.dimmer.set(() => 0.3 + 0.7 * kicks.flash(0.2))
+strobes.tilt.set(() => 20 + 40 * opener.level('vocals', 0.3))
+```
+
+- `level(name, smooth)` is from 0 to 1 where the transport is, the average over the last `smooth` seconds. Light that follows a level exactly flickers.
+- `hits(name)` has the `times` of the hits, `since()` the last, `count()` up to now, and `flash(decay)`, which is 1 at a hit and falls to 0 over `decay` seconds.
+- `opener.sections`, `opener.duration`, `opener.levels` and `opener.hitNames` say what the analysis has.
+
+Without an analysis, a song plays as a track, has no bars or sections, and is never loud. There is a warning when the code loads.
+
+### The analysis file
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/esaiaswestberg/iridian/main/packages/sdk/analysis.schema.json",
+  "version": 1,
+  "duration": 238.4,
+  "tempo": [
+    { "at": 0.52, "bpm": 128, "bar": 1 },
+    { "at": 120.43, "bpm": 128, "bar": 65 }
+  ],
+  "sections": [
+    { "at": 0, "kind": "intro" },
+    { "bar": 9, "kind": "verse" },
+    { "bar": 25, "kind": "chorus", "confidence": 0.8 },
+    { "bar": 41, "kind": "verse", "name": "Rap" }
+  ],
+  "levels": { "rate": 10, "curves": { "mix": "0012345...", "vocals": [0, 0.1, 0.4] } },
+  "hits": { "kick": [0.52, 0.99, 1.46] }
+}
+```
+
+Times are in seconds from the start of the audio.
+
+- `tempo` has the parts of the song with a steady tempo, each with the number of its first bar and its `beatsPerBar` (4 if not given). Where an edit cuts a bar short, the next part starts with the next bar.
+- A section starts `at` a time or at a `bar`, and lasts until the next one. Its `kind` is one of `intro`, `verse`, `pre-chorus`, `chorus`, `bridge`, `build`, `drop`, `breakdown` and `outro`. It can have a `name` as well, or instead. `confidence` is how sure what made it is of the kind.
+- `levels` are from 0 to 1, `rate` a second: either numbers, or a string of one character each, from `0` for 0 to `_` for 1 (`0`–`9`, `A`–`Z`, `a`–`z`, `-`, `_`).
+- `hits` are the times of hits, by what they are hits of.
+- Keys of your own start with `x-`.
+
+You can write it by hand, or correct what made it: the timeline shows the bars and sections. [packages/sdk/analysis.schema.json](../../packages/sdk/analysis.schema.json) describes it for editors.
+
 ## Scheduling with `at()`
 
 ```ts
@@ -111,7 +175,7 @@ When `tempo.source = 'timeline'`, the tempo map drives `tempo`: beats and bars a
 The timeline panel shows:
 
 - the transport position and timecode,
-- audio track waveforms,
+- audio track waveforms, and for songs their sections, bars and how loud they are,
 - `at()` events and `between()` ranges as markers and bars, labelled with the source file and line (click to jump to the code),
 - markers and tempo map.
 
