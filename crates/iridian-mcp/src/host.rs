@@ -144,6 +144,13 @@ pub trait Host: Send + Sync + 'static {
     /// time.
     fn confirm(&self, title: &str, message: &str) -> bool;
 
+    /// Analyses a song of the project, `file` from the project, and writes its analysis next to it.
+    /// Asks the user first if there is one already, and before a program that the project names runs
+    /// for the first time. `provider` is `iridian` for the analyser in Iridian, `project` for the one
+    /// that `iridian.json` names, or nothing for that one if there is one. Returns where the analysis
+    /// was written, from the project. Blocks until it is done, which can take minutes.
+    fn analyse(&self, file: &str, provider: Option<&str>) -> Result<String, String>;
+
     /// The fixture types of the project that runs, with their modes, attributes and ranges.
     fn fixtures(&self) -> Result<serde_json::Value, String>;
 

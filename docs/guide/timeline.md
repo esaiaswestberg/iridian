@@ -103,6 +103,37 @@ strobes.tilt.set(() => 20 + 40 * opener.level('vocals', 0.3))
 
 Without an analysis, a song plays as a track, has no bars or sections, and is never loud. There is a warning when the code loads.
 
+### Analysing a song
+
+**Analyse** in the timeline panel's toolbar listens to a song and writes its analysis. If the song has one already, the button says **Analyse again**, and Iridian asks first: what you corrected in the file would be lost. AI assistants can analyse songs too, with the tool `analyze_audio`.
+
+Iridian's own analyser takes a moment and needs nothing else. It finds:
+
+- the tempo and the bars, with changes of tempo and edits. Bar 1 is the first bar that starts with the audio or after it, counted back from the first beat that is heard.
+- sections where the music changes, and a guess of each one's kind, with how sure it is. A part that comes back and is the loudest is taken for the chorus.
+- the levels `mix`, `low` (up to 250 Hz), `mid` and `high` (from 4 kHz).
+- the hits `kick`, `snare`, `hat`, `accent` (a strong onset), `riser` (the start of a build of the highs into a section) and `silence` (the start of a gap).
+
+It is right about the beat in most songs with drums, and less often about sections and their kinds, which are for you or an AI assistant to correct. It counts 4 beats to a bar, and takes a tempo of 160 BPM or more for half of it, unless kicks are on every beat. Kicks, snares and hats are found in the whole mix, so a bass note can pass for a kick.
+
+The analysis says which audio it was made from. When the audio changes, the timeline says **Changed**, and there is a warning when the code loads, as the bars may no longer be where the music has them.
+
+### Analysing with a program of your own
+
+A project can name a program to analyse songs with instead, in `iridian.json`:
+
+```json
+{ "analysis": { "provider": "python3 tools/analyse.py {file}" } }
+```
+
+It is a command for the shell, or a list of the program and its arguments, such as `["python3", "tools/analyse.py", "{file}"]`. `{file}` is the path of the audio, and it runs in the project's folder. Iridian asks before it runs for the first time, as it can do anything that you can.
+
+- It prints the analysis on stdout, as JSON in the format below.
+- It may print how far it is on stderr, a line of JSON each: `{"stage": "Separating stems", "progress": 0.4}`, with `progress` from 0 to 1. Other lines on stderr are shown if it fails.
+- It fails with a code other than 0.
+
+Iridian checks what it prints, adds `audio`, and writes the file. Keys of the program's own, which start with `x-`, are kept.
+
 ### The analysis file
 
 ```json
@@ -131,6 +162,7 @@ Times are in seconds from the start of the audio.
 - A section starts `at` a time or at a `bar`, and lasts until the next one. Its `kind` is one of `intro`, `verse`, `pre-chorus`, `chorus`, `bridge`, `build`, `drop`, `breakdown` and `outro`. It can have a `name` as well, or instead. `confidence` is how sure what made it is of the kind.
 - `levels` are from 0 to 1, `rate` a second: either numbers, or a string of one character each, from `0` for 0 to `_` for 1 (`0`–`9`, `A`–`Z`, `a`–`z`, `-`, `_`).
 - `hits` are the times of hits, by what they are hits of.
+- `audio` is the size and SHA-256 of the audio it was made from, which Iridian adds, to tell when the audio changes.
 - Keys of your own start with `x-`.
 
 You can write it by hand, or correct what made it: the timeline shows the bars and sections. [packages/sdk/analysis.schema.json](../../packages/sdk/analysis.schema.json) describes it for editors.
@@ -175,7 +207,7 @@ When `tempo.source = 'timeline'`, the tempo map drives `tempo`: beats and bars a
 The timeline panel shows:
 
 - the transport position and timecode,
-- audio track waveforms, and for songs their sections, bars and how loud they are,
+- audio track waveforms, and for songs their sections, bars and how loud they are, with **Analyse** for each,
 - `at()` events and `between()` ranges as markers and bars, labelled with the source file and line (click to jump to the code),
 - markers and tempo map.
 

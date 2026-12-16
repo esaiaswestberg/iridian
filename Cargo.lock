@@ -2801,6 +2801,7 @@ dependencies = [
  "iridian-core",
  "realfft",
  "rtrb",
+ "serde_json",
  "symphonia",
  "tempfile",
 ]
@@ -2828,6 +2829,7 @@ dependencies = [
  "iridian-fixtures",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
@@ -2908,6 +2910,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "getrandom 0.3.4",
+ "iridian-core",
  "iridian-project",
  "reqwest",
  "rmcp",

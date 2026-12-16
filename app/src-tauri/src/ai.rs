@@ -115,6 +115,28 @@ pub fn apply(app: &AppHandle) {
     }
 }
 
+/// Asks the user in a sheet on the window, with buttons `yes` and `no`. Blocks until they answer.
+/// False if they say no, or do not answer in time.
+pub fn ask(app: &AppHandle, title: &str, message: &str, yes: &str, no: &str) -> bool {
+    // A sheet on the window. Without a parent, rfd uses CFUserNotificationDisplayAlert, whose
+    // "default button" answer is 0, which is also what it reads when no answer came: that would
+    // count as consent.
+    let Some(window) = app.get_webview_window("main") else {
+        return false;
+    };
+    let (tx, rx) = mpsc::channel();
+    app.dialog()
+        .message(message)
+        .parent(&window)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()))
+        .show(move |yes| {
+            let _ = tx.send(yes);
+        });
+    rx.recv_timeout(ASK_TIMEOUT).unwrap_or(false)
+}
+
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_config_dir().map_err(|e| e.to_string())
 }
@@ -307,27 +329,11 @@ impl Host for AppHost {
     }
 
     fn confirm(&self, title: &str, message: &str) -> bool {
-        // A sheet on the window. Without a parent, rfd uses CFUserNotificationDisplayAlert, whose
-        // "default button" answer is 0, which is also what it reads when no answer came: that would
-        // count as consent.
-        let Some(window) = self.app.get_webview_window("main") else {
-            return false;
-        };
-        let (tx, rx) = mpsc::channel();
-        self.app
-            .dialog()
-            .message(message)
-            .parent(&window)
-            .title(title)
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Allow".into(),
-                "Don't Allow".into(),
-            ))
-            .show(move |yes| {
-                let _ = tx.send(yes);
-            });
-        rx.recv_timeout(ASK_TIMEOUT).unwrap_or(false)
+        ask(&self.app, title, message, "Allow", "Don't Allow")
+    }
+
+    fn analyse(&self, file: &str, provider: Option<&str>) -> Result<String, String> {
+        crate::analysis::analyse_song(&self.app, file, provider)
     }
 
     fn fixtures(&self) -> Result<Value, String> {

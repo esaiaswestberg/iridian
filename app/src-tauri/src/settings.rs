@@ -19,6 +19,16 @@ pub struct Settings {
     pub ai_integration: bool,
     /// Where the MCP server listens, on 127.0.0.1.
     pub ai_port: u16,
+    /// The programs that projects name to analyse songs with, which the user has allowed to run.
+    pub allowed_providers: Vec<AllowedProvider>,
+}
+
+/// A program that a project names to analyse songs with, which the user has allowed to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowedProvider {
+    pub project: PathBuf,
+    /// As it is written in `iridian.json`.
+    pub command: String,
 }
 
 impl Default for Settings {
@@ -30,6 +40,7 @@ impl Default for Settings {
             check_updates: true,
             ai_integration: false,
             ai_port: iridian_mcp::DEFAULT_PORT,
+            allowed_providers: Vec::new(),
         }
     }
 }

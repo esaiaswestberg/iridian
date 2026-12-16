@@ -2,6 +2,7 @@
 
 mod activity;
 mod ai;
+mod analysis;
 mod appearance;
 mod code;
 mod crash;
@@ -63,6 +64,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ai::ai_config,
+            analysis::analyse_audio,
+            analysis::stop_analysis,
             ai::new_ai_token,
             ai::set_ai_integration,
             ai::set_ai_port,
@@ -141,6 +144,7 @@ pub fn run() {
             let type_checker = TypeChecker::find(&app.path().resource_dir()?);
             let can_update = updates::can_update(app.handle());
             app.manage(render::Renders::default());
+            app.manage(analysis::Analyses::default());
             app.manage(State::new(
                 recent,
                 type_checker,

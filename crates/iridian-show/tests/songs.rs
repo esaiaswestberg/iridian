@@ -202,3 +202,18 @@ fn changing_the_analysis_loads_the_code_again() {
         "{warnings:?}"
     );
 }
+
+#[test]
+fn a_song_that_changed_since_it_was_analysed_is_warned_of() {
+    let rig = rig("sdk.song('assets/song.wav')");
+    rig.save_file("assets/song.wav", "the audio as it is now");
+    let analysis = r#"{ "version": 1, "audio": { "bytes": 3, "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" } }"#;
+    rig.save_file("assets/song.analysis.json", analysis);
+    let _session = rig.open();
+    wait("a warning", || {
+        let warnings = rig.messages(LogLevel::Warn);
+        warnings
+            .iter()
+            .any(|w| w.contains("has changed since it was analysed"))
+    });
+}

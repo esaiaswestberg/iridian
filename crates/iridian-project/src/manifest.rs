@@ -51,6 +51,39 @@ pub struct Manifest {
     /// Whether control values are kept between launches.
     #[serde(default = "default_persist_state")]
     pub persist_state: bool,
+    /// How songs are analysed.
+    #[serde(default)]
+    pub analysis: AnalysisConfig,
+}
+
+/// How songs are analysed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnalysisConfig {
+    /// A program that analyses a song instead of Iridian: it prints the analysis as JSON on stdout.
+    /// Either a command for the shell, such as `python3 tools/analyse.py {file}`, or the program and
+    /// its arguments, such as `["python3", "tools/analyse.py", "{file}"]`. `{file}` is the path of
+    /// the audio, and the command runs in the project's folder. Iridian asks before it first runs.
+    #[serde(default)]
+    pub provider: Option<ProviderCommand>,
+}
+
+/// A command that analyses songs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ProviderCommand {
+    Shell(String),
+    Program(Vec<String>),
+}
+
+impl ProviderCommand {
+    /// As it is written, to show to the user.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Shell(command) => command.clone(),
+            Self::Program(parts) => parts.join(" "),
+        }
+    }
 }
 
 fn default_entry() -> String {
@@ -378,6 +411,30 @@ mod tests {
         fs::create_dir(dir.path().join(".iridian")).unwrap();
         fs::write(dir.path().join(LOCAL_FILE), r#"{ "outputs": [] }"#).unwrap();
         assert_eq!(edit(0, None, Some(a())).unwrap_err().file, LOCAL_FILE);
+    }
+
+    #[test]
+    fn an_analysis_provider_is_a_command() {
+        let manifest = load(
+            r#"{ "name": "x", "analysis": { "provider": "python3 a.py {file}" } }"#,
+            None,
+        )
+        .unwrap();
+        let provider = manifest.analysis.provider.unwrap();
+        assert_eq!(
+            provider,
+            ProviderCommand::Shell("python3 a.py {file}".into())
+        );
+        let manifest = load(
+            r#"{ "name": "x", "analysis": { "provider": ["a", "{file}"] } }"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(manifest.analysis.provider.unwrap().describe(), "a {file}");
+        assert_eq!(
+            load(r#"{ "name": "x" }"#, None).unwrap().analysis.provider,
+            None
+        );
     }
 
     #[test]

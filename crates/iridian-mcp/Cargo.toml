@@ -14,8 +14,10 @@ workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 getrandom = "0.3"
+iridian-core = { path = "../iridian-core" }
 iridian-project = { version = "1.0.0", path = "../iridian-project" }
-reqwest = { version = "0.13", default-features = false }
+# With TLS, for import_audio; its crypto provider is installed by `bridge::install_crypto`.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 # Only for its crypto provider: see `bridge::install_crypto`.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rmcp = { version = "3.14.0", default-features = false, features = [

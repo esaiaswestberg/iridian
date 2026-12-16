@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  type AnalysisProgress,
+  analyseAudio,
+  onAnalysis,
   play,
+  stopAnalysis,
   type Song,
   type Timeline,
   type TimelineEvent,
@@ -110,6 +114,7 @@ export function TimelinePanel() {
     <div className="timeline">
       <div className="log-controls">
         <TransportControls />
+        <AnalyseControls tracks={timeline.tracks} />
         <span className="spacer" />
         <label>
           <input
@@ -489,6 +494,77 @@ function TrackRow(props: {
       />
     </>
   )
+}
+
+/** For each audio file: Analyse, or how its analysis is going. */
+function AnalyseControls(props: { tracks: Track[] }) {
+  const analyses = useAnalyses()
+  const [problems, setProblems] = useState<Record<string, string>>({})
+  const files = [...new Set(props.tracks.map((track) => track.file))]
+  return files.map((file) => {
+    const song = props.tracks.find((track) => track.file === file)?.song
+    const analysed = song?.problem === null
+    const name = files.length > 1 ? ` ${file.split('/').at(-1)}` : ''
+    const running = analyses[file]
+    if (running && !running.outcome) {
+      const done = running.progress === null ? '' : ` ${Math.round(running.progress * 100)}%`
+      return (
+        <span key={file} className="timeline-analysing" role="status">
+          {running.stage}…{done}
+          <button type="button" onClick={() => void stopAnalysis(file)}>
+            Stop
+          </button>
+        </span>
+      )
+    }
+    const problem = running?.outcome === 'failed' ? running.error : problems[file]
+    const start = () => {
+      setProblems((others) => ({ ...others, [file]: '' }))
+      analyseAudio(file).catch((error: unknown) => {
+        const message = String(error)
+        // Saying no is not a problem.
+        if (!message.startsWith('The user did not'))
+          setProblems((others) => ({ ...others, [file]: message }))
+      })
+    }
+    return (
+      <span key={file} className="timeline-analyse">
+        <button
+          type="button"
+          title={
+            analysed
+              ? `Find the bars, sections, levels and hits of ${file} again, replacing ${song.analysis}`
+              : `Find the bars, sections, levels and hits of ${file}`
+          }
+          onClick={start}
+        >
+          {analysed ? `Analyse${name} again` : `Analyse${name}`}
+        </button>
+        {song?.stale && (
+          <span className="warning" title={`${file} has changed since it was analysed`}>
+            Changed
+          </span>
+        )}
+        {problem && (
+          <span className="error" title={problem}>
+            {running?.outcome === 'failed' ? 'Analysis failed' : 'Not analysed'}
+          </span>
+        )}
+      </span>
+    )
+  })
+}
+
+/** How the analyses of songs are going, by song. */
+function useAnalyses() {
+  const [analyses, setAnalyses] = useState<Record<string, AnalysisProgress>>({})
+  useEffect(() => {
+    const unlisten = onAnalysis((progress) =>
+      setAnalyses((others) => ({ ...others, [progress.file]: progress })),
+    )
+    return () => void unlisten.then((stop) => stop())
+  }, [])
+  return analyses
 }
 
 /** The sections of a song above it, and its bars across it. */

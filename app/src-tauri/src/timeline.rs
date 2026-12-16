@@ -77,6 +77,10 @@ struct SongView {
     analysis: String,
     /// Why there is none, if there is none.
     problem: Option<String>,
+    /// Whether the audio has changed since it was analysed.
+    stale: bool,
+    /// What made the analysis.
+    provider: Option<String>,
     bars: Vec<BarView>,
     sections: Vec<SectionView>,
     /// How loud it is: the level `mix`, or else the first.
@@ -110,7 +114,7 @@ struct EnergyView {
 const ENERGY_RATE: f64 = 25.0;
 
 impl SongView {
-    fn new(song: &SongTimes) -> Self {
+    fn new(song: &SongTimes, project: &Path) -> Self {
         let analysis_path = analysis::path_for(&song.file);
         let analysis = match &song.analysis {
             Ok(analysis) => analysis,
@@ -118,6 +122,8 @@ impl SongView {
                 return Self {
                     analysis: analysis_path,
                     problem: Some(problem.clone()),
+                    stale: false,
+                    provider: None,
                     bars: Vec::new(),
                     sections: Vec::new(),
                     energy: None,
@@ -161,6 +167,8 @@ impl SongView {
         Self {
             analysis: analysis_path,
             problem: None,
+            stale: iridian_show::analyse::stale(project, &song.file, analysis),
+            provider: analysis.provider.as_ref().map(|p| p.name.clone()),
             bars: bars.collect(),
             sections: sections.collect(),
             energy,
@@ -168,8 +176,9 @@ impl SongView {
     }
 }
 
-impl From<&ShowGraph> for TimelineView {
-    fn from(show: &ShowGraph) -> Self {
+impl TimelineView {
+    /// Of a show of the project at `project`.
+    pub fn new(show: &ShowGraph, project: &Path) -> Self {
         let timecode = |time| Timecode::at(time, show.time.rate).to_string();
         let events = show.timeline.events.iter().map(|event| EventView {
             time: event.time,
@@ -196,7 +205,7 @@ impl From<&ShowGraph> for TimelineView {
                 file: track.file.clone(),
                 start: track.start,
                 location: track.declared_at.clone(),
-                song: song.map(SongView::new),
+                song: song.map(|song| SongView::new(song, project)),
             }
         });
         Self {
@@ -312,7 +321,7 @@ at(1.5, () => transport.pause())
 between({ bar: 2 }, transport.markers.chorus, () => par.dimmer.set(1))
 track('song.wav', { start: 2 })",
         );
-        let timeline = TimelineView::from(&*session.show());
+        let timeline = TimelineView::new(&session.show(), session.project());
         let timeline = serde_json::to_value(timeline).unwrap();
         assert_eq!(timeline["events"][0]["time"], 1.5);
         assert_eq!(timeline["events"][0]["timecode"], "00:00:01:15");
@@ -357,7 +366,7 @@ track('plain.wav')",
             assert!(loaded.elapsed() < std::time::Duration::from_secs(10));
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let timeline = TimelineView::from(&*session.show());
+        let timeline = TimelineView::new(&session.show(), session.project());
         let timeline = serde_json::to_value(timeline).unwrap();
         let song = &timeline["tracks"][0]["song"];
         assert_eq!(song["analysis"], "song.analysis.json");

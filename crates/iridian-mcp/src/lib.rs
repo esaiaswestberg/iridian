@@ -7,6 +7,7 @@ mod docs;
 mod files;
 mod host;
 mod server;
+mod songs;
 
 use std::{
     io,
