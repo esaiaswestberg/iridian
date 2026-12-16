@@ -31,3 +31,4 @@ Each significant, hard-to-reverse decision gets an ADR. Copy [0000-template.md](
 | [0025](0025-npm-scope.md) | npm scope `@iridian-dmx` |
 | [0026](0026-own-runners.md) | Our own runners for CI, for the owner's own code, with GitHub's as a fallback |
 | [0027](0027-mcp-server.md) | AI assistants program shows through an MCP server in the app |
+| [0028](0028-first-party-modules.md) | Large optional features are first-party modules, installed from the settings |
