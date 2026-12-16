@@ -1,6 +1,6 @@
 # ADR-0028: Large optional features are first-party modules, installed from the settings
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 ## Context
