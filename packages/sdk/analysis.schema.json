@@ -26,6 +26,16 @@
         "version": { "type": "string" }
       }
     },
+    "audio": {
+      "type": "object",
+      "description": "The audio it was made from, to tell when that changes.",
+      "required": ["bytes", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "tempo": {
       "type": "array",
       "description": "Parts of the song with a steady tempo, in order, each with the number of its first bar. An edit that cuts a bar short starts a new one.",

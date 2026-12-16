@@ -40,6 +40,7 @@ use crate::{
     docs::{self, Docs},
     files::{self, ProjectPath},
     host::{Camera, Host, LoadReport, Render, SpanRequest, Time, TransportCommand},
+    songs::{self, ImportAudio, SongTime},
 };
 
 /// A client counts as connected for this long after it asked something.
@@ -466,6 +467,27 @@ pub struct Loop {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct AnalyzeAudio {
+    /// The song, from the project's folder, such as `assets/song.wav`.
+    file: String,
+    /// `iridian` for Iridian's own analyser, or `project` for the program that iridian.json names.
+    /// If left out, that program if there is one, or else Iridian's.
+    provider: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct GetAnalysis {
+    /// The song, such as `assets/song.wav`, or its analysis, such as `assets/song.analysis.json`.
+    file: String,
+    /// Where to start, in the song: seconds from its start, or {"bar": 17}. Its start if left out.
+    from: Option<SongTime>,
+    /// Where to end, as from, not included. Its end if left out.
+    to: Option<SongTime>,
+    /// Which of tempo, bars, sections, levels, hits and beats. All but beats if left out.
+    features: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct Task {
     /// What the user wants to do, if known.
     task: Option<String>,
@@ -587,6 +609,110 @@ impl Iridian {
                 Ok(None)
             })
             .await
+    }
+
+    #[tool(
+        description = "Analyses a song of the open project, and writes what was found next to it, as assets/song.analysis.json for assets/song.wav: its tempo and bars, sections with a guess of each one's kind, levels (mix, low, mid, high) and hits (kick, snare, hat, accent, riser, silence). The show reloads with it, so that the song's bars and sections can be used in code. Iridian asks the user first if the song has an analysis already, as corrections made to it would be lost, and before a program that iridian.json names runs for the first time. Can take minutes with a provider other than Iridian's own.",
+        annotations(destructive_hint = true)
+    )]
+    async fn analyze_audio(
+        &self,
+        Parameters(input): Parameters<AnalyzeAudio>,
+    ) -> Result<String, String> {
+        let project = self.shared.project()?;
+        let file = ProjectPath::parse(&input.file)?;
+        files::found(&project, &file)?;
+        let song = file.as_str().to_owned();
+        let provider = input.provider;
+        let written = blocking(&self.shared.host, move |host| {
+            host.analyse(&song, provider.as_deref())
+        })
+        .await??;
+        let analysis = songs::read(&project, &written)?;
+        let provider = analysis
+            .provider
+            .as_ref()
+            .map(|p| format!(" with {}", p.name))
+            .unwrap_or_default();
+        Ok(format!(
+            "Analysed {file}{provider}, and wrote {written}. The show reloads with it.\n{}The kinds of sections are guesses, each with a confidence from 0 to 1. Listen, and correct sections (and the tempo, if bars are off) in {written} with edit_file. get_analysis gives the details of a part of the song.",
+            songs::summary(&analysis)
+        ))
+    }
+
+    #[tool(
+        description = "What the analysis of a song says, for a part of it: the tempo, where bars start, sections with their kinds and bars, levels (from 0 to 1, a few values a second) and the times of hits, in seconds from the start of the song. Narrow it down with from, to and features, as all of a song is long.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_analysis(
+        &self,
+        Parameters(input): Parameters<GetAnalysis>,
+    ) -> Result<String, String> {
+        let project = self.shared.project()?;
+        let file = ProjectPath::parse(&input.file)?;
+        let (song, path) = songs::song_and_analysis(&file);
+        let analysis = songs::read(&project, &path)?;
+        let song = match file.as_str().ends_with(".analysis.json") {
+            true => songs::find_song(&project, &song),
+            false => Some(song),
+        };
+        let from = input.from.map(|t| t.seconds(&analysis)).transpose()?;
+        let to = input.to.map(|t| t.seconds(&analysis)).transpose()?;
+        let features = input.features.unwrap_or_default();
+        let mut found = songs::report(&analysis, from, to, &features)?;
+        let mut head = serde_json::Map::new();
+        if let Some(song) = &song {
+            head.insert("song".into(), song.clone().into());
+        }
+        head.insert("analysis".into(), path.clone().into());
+        if let Some(provider) = &analysis.provider {
+            head.insert("provider".into(), provider.name.clone().into());
+        }
+        if let Some(duration) = analysis.end() {
+            head.insert("duration".into(), duration.into());
+        }
+        if song.and_then(|song| songs::stale(&project, &song, &analysis)) == Some(true) {
+            head.insert(
+                "stale".into(),
+                "The song changed since it was analysed, so this may be off. Analyse it again with analyze_audio".into(),
+            );
+        }
+        head.append(&mut found);
+        Ok(serde_json::to_string(&head).unwrap_or_default())
+    }
+
+    #[tool(
+        description = "Puts an audio file into the open project, from a path on this Mac or a URL, so that it can be played and analysed. It goes in assets/ by default. A download asks the user first.",
+        annotations(destructive_hint = false)
+    )]
+    async fn import_audio(
+        &self,
+        Parameters(input): Parameters<ImportAudio>,
+    ) -> Result<String, String> {
+        let project = self.shared.project()?;
+        let source = input.source.trim().to_owned();
+        let file = songs::destination(&project, &source, input.to.as_deref())?;
+        let size = if source.starts_with("http://") || source.starts_with("https://") {
+            let host = self.shared.host.clone();
+            let message =
+                format!("An AI assistant wants to download {source} into the project, as {file}.");
+            let agreed =
+                tokio::task::spawn_blocking(move || host.confirm("Download a song?", &message))
+                    .await
+                    .unwrap_or(false);
+            if !agreed {
+                return Err(format!(
+                    "The user did not agree to download {source}, so nothing was downloaded"
+                ));
+            }
+            songs::download(&project, &source, &file).await?
+        } else {
+            songs::copy(&project, &source, &file)?
+        };
+        let megabytes = size as f64 / 1e6;
+        Ok(format!(
+            "Put {file} ({megabytes:.1} MB) in the project. Play it with song('{file}') or track('{file}'), and analyse it with analyze_audio."
+        ))
     }
 
     #[tool(

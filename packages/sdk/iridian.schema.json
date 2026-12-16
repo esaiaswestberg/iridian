@@ -49,6 +49,10 @@
       "type": "boolean",
       "description": "Whether control values are kept between launches.",
       "default": true
+    },
+    "analysis": {
+      "$ref": "#/$defs/AnalysisConfig",
+      "description": "How songs are analysed."
     }
   },
   "required": ["name"],
@@ -598,6 +602,38 @@
         }
       },
       "description": "Where sound comes from."
+    },
+    "AnalysisConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderCommand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A program that analyses a song instead of Iridian: it prints the analysis as JSON on stdout.\nEither a command for the shell, such as `python3 tools/analyse.py {file}`, or the program and\nits arguments, such as `[\"python3\", \"tools/analyse.py\", \"{file}\"]`. `{file}` is the path of\nthe audio, and the command runs in the project's folder. Iridian asks before it first runs."
+        }
+      },
+      "description": "How songs are analysed."
+    },
+    "ProviderCommand": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "description": "A command that analyses songs."
     }
   }
 }

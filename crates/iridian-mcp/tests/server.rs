@@ -72,6 +72,13 @@ impl Host for App {
         self.asked.fetch_add(1, SeqCst);
         self.agree.load(SeqCst)
     }
+    fn analyse(&self, file: &str, _provider: Option<&str>) -> Result<String, String> {
+        let path = iridian_core::analysis::path_for(file);
+        let analysis = r#"{ "version": 1, "duration": 8, "provider": { "name": "test" }, "tempo": [{ "at": 0, "bpm": 120, "bar": 1 }], "sections": [{ "bar": 1, "kind": "intro", "confidence": 0.5 }, { "bar": 3, "kind": "chorus", "confidence": 0.8 }] }"#;
+        let project = self.project.lock().unwrap().clone().ok_or("no project")?;
+        std::fs::write(project.join(&path), analysis).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
     fn fixtures(&self) -> Result<Value, String> {
         Ok(json!({ "Generic RGB": { "modes": ["3ch"] } }))
     }
@@ -497,6 +504,93 @@ async fn files_are_deleted_only_if_the_user_agrees() {
     assert_eq!(setup.app.asked.load(SeqCst), 2);
 }
 
+/// Serves `body` once, over plain HTTP, and returns its URL.
+fn serve_once(body: &'static [u8]) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        let _ = stream.read(&mut request);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(body).unwrap();
+    });
+    format!("http://{address}/songs/Other%20Song.flac")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn songs_are_imported_analysed_and_read() {
+    let setup = setup();
+    let client = connect(&setup).await;
+    let outside = setup.project.parent().unwrap().join("song.wav");
+    fs::write(&outside, b"RIFF....WAVE").unwrap();
+    let source = outside.to_str().unwrap();
+    let (text, error) = call(&client, "import_audio", json!({ "source": source })).await;
+    assert!(!error, "{text}");
+    assert!(text.contains("Put assets/song.wav"), "{text}");
+    assert_eq!(
+        fs::read(setup.project.join("assets/song.wav")).unwrap(),
+        b"RIFF....WAVE"
+    );
+    let (text, error) = call(&client, "import_audio", json!({ "source": source })).await;
+    assert!(error && text.contains("already"), "{text}");
+
+    // A download, once the user agrees.
+    let url = serve_once(b"fLaC");
+    let (text, error) = call(&client, "import_audio", json!({ "source": url })).await;
+    assert!(error && text.contains("did not agree"), "{text}");
+    setup.app.agree.store(true, SeqCst);
+    let (text, error) = call(&client, "import_audio", json!({ "source": url })).await;
+    assert!(!error, "{text}");
+    assert_eq!(
+        fs::read(setup.project.join("assets/Other Song.flac")).unwrap(),
+        b"fLaC"
+    );
+
+    let (text, error) = call(
+        &client,
+        "get_analysis",
+        json!({ "file": "assets/song.wav" }),
+    )
+    .await;
+    assert!(error && text.contains("analyze_audio"), "{text}");
+    let (text, error) = call(
+        &client,
+        "analyze_audio",
+        json!({ "file": "assets/song.wav" }),
+    )
+    .await;
+    assert!(!error, "{text}");
+    assert!(text.contains("wrote assets/song.analysis.json"), "{text}");
+    assert!(
+        text.contains("intro at bar 1 (0.5), chorus at bar 3 (0.8)"),
+        "{text}"
+    );
+    let args = json!({ "file": "assets/song.analysis.json", "from": { "bar": 3 }, "features": ["sections", "bars"] });
+    let (text, error) = call(&client, "get_analysis", args).await;
+    assert!(!error, "{text}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(found["song"], "assets/song.wav");
+    assert_eq!(found["from"], 4.0);
+    assert_eq!(found["bars"], json!([[3, 4.0], [4, 6.0]]));
+    assert_eq!(found["sections"][0]["kind"], "chorus");
+    assert!(found.get("tempo").is_none());
+
+    setup.app.locked.store(true, SeqCst);
+    let (text, error) = call(
+        &client,
+        "analyze_audio",
+        json!({ "file": "assets/song.wav" }),
+    )
+    .await;
+    assert!(error && text.contains("Show Lock"), "{text}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn docs_typings_fixtures_and_prompts_are_given() {
     let setup = setup();
@@ -599,7 +693,7 @@ async fn the_bridge_offers_everything_before_the_app_runs_and_finds_it_when_it_d
 
     // Without the app: the same tools, the prompt and the docs, and tools that say why they fail.
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 21);
     assert_eq!(client.list_all_prompts().await.unwrap().len(), 1);
     let resources = client.list_all_resources().await.unwrap();
     assert!(

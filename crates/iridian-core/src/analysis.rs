@@ -3,7 +3,7 @@
 //! It is in a file next to the audio, `<name>.analysis.json`, in the format of
 //! packages/sdk/analysis.schema.json. Times in it are in seconds from the start of the audio.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
@@ -39,6 +39,9 @@ pub struct Analysis {
     /// What made it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<Provider>,
+    /// The audio it was made from, to tell when that changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioFile>,
     /// Parts of the song with a steady tempo, each with the number of its first bar. An edit that cuts
     /// a bar short starts a new one.
     #[serde(default)]
@@ -68,6 +71,66 @@ pub struct Provider {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+}
+
+/// How an audio file is now. Hashing a whole file takes a moment, so what was found is kept for as
+/// long as the file's size and time of change stay the same.
+pub fn fingerprint(path: &Path) -> std::io::Result<AudioFile> {
+    use std::{
+        io::Read,
+        sync::{Mutex, OnceLock},
+        time::SystemTime,
+    };
+
+    use sha2::{Digest, Sha256};
+
+    type Known = Vec<(std::path::PathBuf, u64, SystemTime, AudioFile)>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let metadata = std::fs::metadata(path)?;
+    let (bytes, modified) = (metadata.len(), metadata.modified()?);
+    let known = KNOWN.get_or_init(Mutex::default);
+    let found = known
+        .lock()
+        .expect("not poisoned")
+        .iter()
+        .find_map(|(p, b, m, audio)| {
+            (p == path && *b == bytes && *m == modified).then(|| audio.clone())
+        });
+    if let Some(audio) = found {
+        return Ok(audio);
+    }
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let sha256 = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let audio = AudioFile { bytes, sha256 };
+    let mut known = known.lock().expect("not poisoned");
+    known.retain(|(p, ..)| p != path);
+    if known.len() >= 64 {
+        known.remove(0);
+    }
+    known.push((path.to_owned(), bytes, modified, audio.clone()));
+    Ok(audio)
+}
+
+/// An audio file, as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioFile {
+    pub bytes: u64,
+    /// Of all of it, in lowercase hexadecimal.
+    pub sha256: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -171,6 +234,13 @@ pub enum Curve {
 }
 
 impl Curve {
+    /// As text, one character a value. Values are clamped to 0 to 1.
+    pub fn encode(values: &[f64]) -> Self {
+        let alphabet = ALPHABET.as_bytes();
+        let character = |v: &f64| alphabet[(v.clamp(0.0, 1.0) * 63.0).round() as usize] as char;
+        Self::Text(values.iter().map(character).collect())
+    }
+
     pub fn values(&self) -> Vec<f32> {
         match self {
             Self::Text(text) => text
@@ -478,6 +548,7 @@ mod tests {
             version: VERSION,
             duration: Some(240.0),
             provider: None,
+            audio: None,
             tempo: tempo
                 .iter()
                 .map(|&(at, bpm, bar)| TempoSegment {
@@ -813,6 +884,23 @@ mod format {
         );
     }
 
+    #[test]
+    fn audio_is_known_by_its_bytes() {
+        let dir = std::env::temp_dir().join(format!("iridian-fingerprint-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.wav");
+        std::fs::write(&path, b"abc").unwrap();
+        let audio = fingerprint(&path).unwrap();
+        assert_eq!(audio.bytes, 3);
+        assert_eq!(
+            audio.sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        std::fs::write(&path, b"abcd").unwrap();
+        assert_eq!(fingerprint(&path).unwrap().bytes, 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// packages/sdk/analysis.schema.json is written by hand, and has to match.
     #[test]
     fn the_published_schema_has_the_same_keys() {
@@ -839,6 +927,10 @@ mod format {
             provider: Some(Provider {
                 name: String::new(),
                 version: Some(String::new()),
+            }),
+            audio: Some(AudioFile {
+                bytes: 1,
+                sha256: String::new(),
             }),
             tempo: vec![TempoSegment {
                 at: 0.0,
@@ -871,6 +963,7 @@ mod format {
         let properties = &schema["properties"];
         assert_eq!(keys(&schema), own(&written));
         assert_eq!(keys(&properties["provider"]), own(&written["provider"]));
+        assert_eq!(keys(&properties["audio"]), own(&written["audio"]));
         assert_eq!(
             keys(&properties["tempo"]["items"]),
             own(&written["tempo"][0])

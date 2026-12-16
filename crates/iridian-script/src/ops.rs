@@ -617,6 +617,19 @@ fn op_declare_song(
         .map_err(|error| error.to_string())
         .and_then(|analysis| analysis.check().map(|()| analysis));
     let analysis = found.map_err(|error| JsErrorBox::generic(format!("{path}: {error}")))?;
+    if let Some(was) = &analysis.audio {
+        let now = analysis::fingerprint(&context.project.join(&track.file));
+        if now.is_ok_and(|now| now != *was) {
+            (context.log)(LogEntry {
+                level: LogLevel::Warn,
+                message: format!(
+                    "'{}' has changed since it was analysed, so its bars and sections may be off. Analyse it again",
+                    track.file
+                ),
+                location: track.declared_at.clone(),
+            });
+        }
+    }
     let info = SongInfo::from(&analysis);
     track.analysis = Some(Ok(Arc::new(analysis)));
     context.tracks.push(track);

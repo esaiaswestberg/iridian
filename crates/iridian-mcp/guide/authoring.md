@@ -340,6 +340,14 @@ pars.dimmer.set(() => 0.3 + 0.7 * kicks.flash(0.2))
 - `anthem.level(name, smooth)` is how loud a part is now, 0 to 1. Smooth it (0.2–0.5 s), or the light flickers. `anthem.hits(name).flash(decay)` is 1 at a hit, falling to 0.
 - The analysis is the user's: change sections in it only when they ask, and say what you changed.
 
+To get an analysis:
+
+1. `import_audio` puts a song into `assets/`, from a path on the Mac or a URL that the user gives. A download asks the user first.
+2. `analyze_audio` analyses it, and returns a summary: the tempo, the bars, the sections with the guess of each one's kind and how sure it is, and the hits and levels that were found. It asks the user before it replaces an analysis that is there, which may have their corrections. Analyse again only when the user asks, or when the audio changed (`get_analysis` says it is `stale`).
+3. `get_analysis` gives the details for a part of the song: `from` and `to` in seconds or as `{"bar": 17}`, and the `features` you need (`tempo`, `bars`, `sections`, `levels`, `hits`, `beats`). Levels give a few values a second, from 0 to 1, which show where the song builds and drops.
+
+Kinds of sections are guesses: a low confidence (under 0.5) often means wrong. Check them against the levels and hits, and against what the user says of the song, before you program by them. Bars are usually right in songs with drums. When the first bar or the tempo is off, every bar after is off too: say so to the user rather than programming around it.
+
 See `iridian://docs/guide/timeline`.
 
 ## Coordinates, pan and tilt

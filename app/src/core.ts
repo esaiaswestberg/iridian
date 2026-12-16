@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
 import type { LightColor } from './surfaces'
 
@@ -396,6 +397,10 @@ export interface Song {
   analysis: string
   /** Why there is no analysis, if there is none. */
   problem: string | null
+  /** Whether the audio has changed since it was analysed. */
+  stale: boolean
+  /** What made the analysis. */
+  provider: string | null
   bars: { bar: number; time: number }[]
   sections: {
     start: number
@@ -851,4 +856,33 @@ export function setBlackout(on: boolean) {
 /** Enables or disables all outputs at once. */
 export function setOutputsEnabled(enabled: boolean) {
   void invoke('set_outputs_enabled', { enabled })
+}
+
+/** How the analysis of a song is going. */
+export interface AnalysisProgress {
+  /** The song, from the project. */
+  file: string
+  stage: string
+  /** From 0 to 1, if it is known. */
+  progress: number | null
+  /** Once it is over. */
+  outcome: 'done' | 'failed' | 'stopped' | null
+  error: string | null
+}
+
+/**
+ * Analyses a song of the project and writes its analysis next to it. The app asks the user first if
+ * there is one already. Resolves to the path of the analysis.
+ */
+export function analyseAudio(file: string) {
+  return invoke<string>('analyse_audio', { file })
+}
+
+export function stopAnalysis(file: string) {
+  return invoke<void>('stop_analysis', { file })
+}
+
+/** Is told how analyses go, until it is unlistened. */
+export function onAnalysis(listener: (progress: AnalysisProgress) => void): Promise<UnlistenFn> {
+  return listen<AnalysisProgress>('analysis', (event) => listener(event.payload))
 }

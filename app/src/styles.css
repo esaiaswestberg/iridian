@@ -1559,6 +1559,19 @@ input::placeholder {
   flex: 1;
 }
 
+.timeline-analyse,
+.timeline-analysing {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.timeline-analysing {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .timeline-play {
   min-width: 64px;
   background: var(--line);

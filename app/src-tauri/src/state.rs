@@ -238,9 +238,11 @@ impl State {
             let _ = ui.channel.send(Event::State(Box::new(snapshot.clone())));
             ui.last = Some(snapshot);
         }
-        let show = {
+        let (show, project) = {
             let open = self.open.lock().unwrap();
-            open.as_ref().map(|open| open.session.show())
+            let open = open.as_ref();
+            let show = open.map(|open| open.session.show());
+            (show, open.map(|open| open.session.project().to_owned()))
         };
         // A new version of the show is another object, as this one is kept.
         if show.as_ref().map(Arc::as_ptr) != ui.show.as_ref().map(Arc::as_ptr) {
@@ -248,7 +250,11 @@ impl State {
             let _ = ui.channel.send(Event::Rig(rig));
             let scene = show.as_deref().map(SceneView::from).unwrap_or_default();
             let _ = ui.channel.send(Event::Scene(scene));
-            let timeline = show.as_deref().map(TimelineView::from).unwrap_or_default();
+            let timeline = show
+                .as_deref()
+                .zip(project.as_deref())
+                .map(|(show, project)| TimelineView::new(show, project))
+                .unwrap_or_default();
             let _ = ui.channel.send(Event::Timeline(timeline));
             ui.show = show;
         }
